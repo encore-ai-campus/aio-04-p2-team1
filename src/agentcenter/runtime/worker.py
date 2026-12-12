@@ -19,6 +19,34 @@ logger = logging.getLogger("agentcenter.runtime.worker")
 
 JOB_KIND = storeio.RUNTIME_JOB_KIND
 
+# 단일 챗봇 저장 설정을 맞춘 조직(프로세스당 1회). 저장 설정(프롬프트·도구 목록·도구 행)은 준비
+# API나 첫 자동 준비에서만 갱신돼, 재시작해도 코드의 새 프롬프트·새 도구가 반영되지 않았다
+# (2026-12-13 확인: 12-12 판 그대로). 실행을 시작할 때 설정을 읽기 전에 한 번 맞춘다.
+_ASSISTANT_SYNCED: set[tuple[int, str]] = set()
+
+
+def _sync_assistant_once(
+    store: Any, settings: Any, org: str, agent_def: dict[str, Any]
+) -> dict[str, Any]:
+    """조직마다 한 번 `ensure_assistant_agent`로 저장 설정을 코드 판에 맞추고 다시 읽는다.
+
+    사용자가 고친 프롬프트는 덮어쓰지 않는다(이전 기본 판 해시와 같을 때만 교체). 맞추지 못해도
+    (도구 목록을 직접 바꾼 경우 등) 실행은 저장된 설정 그대로 계속한다. 세션 기록에는 프롬프트가
+    저장되지 않으므로 진행 중인 세션은 다음 질문부터 새 설정을 쓴다."""
+    key = (id(store), org)
+    if key in _ASSISTANT_SYNCED:
+        return agent_def
+    _ASSISTANT_SYNCED.add(key)
+    from .assistant_graph import ensure_assistant_agent
+
+    model = str(getattr(settings, "llm_model", "") or "") or str(agent_def.get("model") or "")
+    try:
+        ensure_assistant_agent(store, org, model)
+    except Exception as e:  # 실행을 막지 않는다 — 다음 프로세스 시작 때 다시 시도
+        logger.warning("assistant settings sync skipped org=%s: %s", org, type(e).__name__)
+        return agent_def
+    return storeio.get_agent_definition(store, str(agent_def.get("id") or "")) or agent_def
+
 
 def _run_has_progress(
     store: Any, *, organization_id: str, session_id: str, run_id: str
@@ -87,6 +115,7 @@ def handle_runtime_run(store: Any, settings: Any, job: dict[str, Any]) -> None:
 
     if str(agent_def.get("name") or "") == ASSISTANT_NAME:
         # 단일 챗봇 에이전트 — LangGraph 그래프로 실행한다(역할별 도구·검증·교정).
+        agent_def = _sync_assistant_once(store, settings, org, agent_def)
         if resume:  # 쓰기 도구가 없어 승인 재개는 없다 — 재시도는 처음부터 다시 실행한다
             task = storeio.find_run_task(
                 store, organization_id=org, session_id=runtime_sid, run_id=run_id

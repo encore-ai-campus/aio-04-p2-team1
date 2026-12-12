@@ -296,7 +296,7 @@ def test_router_orders_own_routes_before_org_routes() -> None:
         agent("Conversation Assistant", ["conversation_read_own", "conversation_search_own"]),
         agent(MONITOR_AGENT_NAME, MONITOR_TOOLS_OWN),
         agent(MONITOR_ADMIN_AGENT_NAME, MONITOR_TOOLS_ADMIN),
-        agent("Conversation Administrator", ["conversation_read_admin", "rag_search"]),
+        agent("Conversation Administrator", ["conversation_read_admin"]),
     ]
     viewer = router.candidates_for(agents, role="viewer", scope_kind="session")
     assert [c.route.key for c in viewer] == ["conversation_own", "monitoring_own"]
@@ -764,3 +764,115 @@ def test_ensure_syncs_saved_model_of_builtin_agents_to_setting(store) -> None:
     assert ids == again
     models = {str(a["name"]): str(a["model"]) for a in store.list_agent_definitions(d["oid"])}
     assert set(models.values()) == {"gpt-4.1-mini"}, models
+
+
+# ---- 2026-12-13 1213-LG18 도구 추가(P1·A6·P3·A4·P5·A2·관리자 감사) ----
+
+
+def _turns(store, d, n_per=2):
+    """viewer 머신에 대화 턴 3개(30분 간격), operator 머신에 1개."""
+    now = datetime.now(UTC)
+    with store.tx() as c:
+        rows = c.execute(
+            "SELECT s.id AS sid, m.id AS mid, m.owner_user_id AS owner FROM agent_sessions s "
+            "JOIN agents a ON a.id=s.agent_id JOIN machines m ON m.id=a.machine_id "
+            "WHERE s.organization_id=? ORDER BY s.title",
+            (d["oid"],),
+        ).fetchall()
+    sess = {r["owner"]: (r["sid"], r["mid"]) for r in rows}
+    out = []
+    for owner, count in ((d["uid"], 3), (d["opid"], 1)):
+        sid, mid = sess[owner]
+        conn = store.create_connector(d["oid"], mid, f"hash-{owner}")
+        for i in range(count):
+            store.upsert_conversation_turn(
+                organization_id=d["oid"], agent_id="a", agent_session_id=sid,
+                connector_id=str(conn["id"]), turn_key=f"{owner}-{i}", retention_days=30,
+                fields={"turn_no": i + 1, "user_text": f"질문 {owner[:4]} {i}",
+                        "commentary_text": "", "final_answer_text": f"답 {i}",
+                        "status": "complete", "content_hash": f"h{owner}{i}",
+                        "extractor_version": "t",
+                        "occurred_at": _iso(now - timedelta(minutes=30 * (count - i))),
+                        "parent_external_session_id": "", "branch_turn_no": None},
+            )  # fmt: skip
+        out.append(sid)
+    return out
+
+
+def test_list_turns_orders_by_time_scopes_and_audits_admin(store) -> None:
+    from agentcenter.runtime.conversation.listing import list_turns
+
+    d = _seed(store)
+    d["opid"] = d["operator"][5:]
+    _turns(store, d)
+    own = list_turns(store, d["oid"], d["viewer"], {"day_offset": 0}, scope="own")
+    assert own["total"] == 3 and [t["turn_no"] for t in own["turns"]] == [3, 2, 1]  # 최근부터
+    assert own["turns"][0]["session_title"]  # 세션 정보가 붙는다
+    last = list_turns(store, d["oid"], d["viewer"], {"order": "desc", "limit": 1}, scope="own")
+    assert last["shown"] == 1 and last["turns"][0]["turn_no"] == 3
+    now = datetime.now(UTC)
+    window = {
+        "since": _iso(now - timedelta(minutes=75)),
+        "until": _iso(now - timedelta(minutes=45)),
+    }
+    timed = list_turns(store, d["oid"], d["viewer"], window, scope="own")
+    assert [t["turn_no"] for t in timed["turns"]] == [2]  # 시각 구간
+    with pytest.raises(ValueError):
+        list_turns(store, d["oid"], d["viewer"], {**window, "day_offset": 0}, scope="own")
+    org = list_turns(store, d["oid"], d["operator"], {"day_offset": 0}, scope="admin")
+    assert org["total"] == 4 and all("owner" in t for t in org["turns"])
+    with store.tx() as c:
+        n = c.execute("SELECT COUNT(*) AS n FROM audit_logs WHERE action='conversation_list'"
+                      ).fetchone()["n"]  # fmt: skip
+    assert n == 1  # 관리자 조회만 기록
+
+
+def test_usage_group_by_and_compare_previous(store) -> None:
+    d = _seed(store)
+    day = mq.usage_summary(store, d["oid"], d["operator"], {"last_days": 2, "group_by": "day"},
+                           scope="admin")  # fmt: skip
+    assert sum(b["records"] for b in day["by_day"]) == day["totals"]["records"]
+    sess = mq.usage_summary(store, d["oid"], d["operator"],
+                            {"last_days": 1, "group_by": "session"}, scope="admin")  # fmt: skip
+    assert sess["by_session"][0]["session_id"] and sess["by_session"][0]["name"]
+    cmp = mq.usage_summary(store, d["oid"], d["operator"],
+                           {"day_offset": 0, "compare_previous": True}, scope="admin")  # fmt: skip
+    assert cmp["previous_totals"]["records"] == 0
+    assert cmp["change"]["total_tokens"] == (cmp["totals"]["total_tokens"] or 0)
+    with pytest.raises(ValueError):
+        mq.usage_summary(store, d["oid"], d["operator"], {"group_by": "x"}, scope="admin")
+
+
+def test_runs_show_reasoning_effort_and_overview_is_admin_only(store) -> None:
+    d = _seed(store)
+    with store.tx() as c:
+        c.execute("UPDATE runs SET reasoning_effort='high' WHERE id=?", (d["own_run"],))
+    runs = mq.list_runs(store, d["oid"], d["viewer"], {"last_days": 1}, scope="own")
+    assert any(r["reasoning_effort"] == "high" for r in runs["runs"])
+    ov = mq.org_overview(store, d["oid"], d["operator"], {}, scope="admin")
+    assert ov["today"]["sessions"] >= 1 and "state_counts" in ov["runs_now"]
+    assert ov["collectors"]["silent_minutes"] == 30
+    with pytest.raises(PermissionError):
+        mq.org_overview(store, d["oid"], d["viewer"], {}, scope="admin")
+
+
+def test_new_tools_are_declared_and_admin_monitor_queries_are_audited(store) -> None:
+    d = _seed(store)
+    ensure_builtin_agents(store, d["oid"], "m")
+    names = {t["name"] for t in store.list_runtime_tools(d["oid"])}
+    assert {"conversation_list_turns_own", "conversation_list_turns_admin",
+            "monitor_overview_admin"} <= names  # fmt: skip
+    assert min_role_of("conversation_list_turns_own") == "viewer"
+    assert min_role_of("monitor_overview_admin") == "operator"
+    reg = ToolRegistry(
+        store,
+        organization_id=d["oid"],
+        agent_def={"tools": ["monitor_overview_admin", "monitor_usage_own"]},
+    )
+    assert reg.execute("monitor_overview_admin", {}, run_ctx={"actor": d["operator"]}).ok
+    assert reg.execute("monitor_usage_own", {}, run_ctx={"actor": d["viewer"]}).ok
+    with store.tx() as c:
+        rows = c.execute(
+            "SELECT redacted_details AS details FROM audit_logs WHERE action='monitor_admin_query'"
+        ).fetchall()
+    assert len(rows) == 1 and "monitor_overview_admin" in str(rows[0]["details"])

@@ -142,6 +142,7 @@ class ConversationsMixin:
         *,
         preprocess_version: str = "legacy",
         turn_ids: list[str] | None = None,
+        after: tuple[str, str] | None = None,
     ) -> list[dict[str, Any]]:
         """임베딩이 없거나 낡은(content_hash 불일치) 완결 턴 — PostgreSQL 전용.
 
@@ -156,12 +157,19 @@ class ConversationsMixin:
             raise ValueError("invalid backfill turn ids")
         if preprocess_version == "legacy" and turn_ids is not None:
             raise ValueError("bounded backfill requires a new preprocessing version")
+        if after is not None and (
+            preprocess_version == "legacy"
+            or not isinstance(after, tuple)
+            or len(after) != 2
+            or any(not isinstance(x, str) or not x for x in after)
+        ):
+            raise ValueError("invalid versioned embedding cursor")
         tables = self._existing_tables()
         if preprocess_version != "legacy":
             if "conversation_turn_vector_versions" not in tables:
                 raise RuntimeError("conversation vector versions schema unavailable")
             rows = self._conn.execute(
-                "SELECT t.id,t.content_hash,t.user_text,t.final_answer_text"
+                "SELECT t.id,t.content_hash,t.user_text,t.final_answer_text,t.updated_at"
                 " FROM conversation_turns t"
                 " LEFT JOIN conversation_turn_vector_versions v"
                 " ON v.turn_id=t.id AND v.model=? AND v.preprocess_version=?"
@@ -169,6 +177,7 @@ class ConversationsMixin:
                 " AND (btrim(t.user_text)<>'' OR btrim(t.final_answer_text)<>'')"
                 " AND (v.turn_id IS NULL OR v.content_hash<>t.content_hash)"
                 " AND (?::text[] IS NULL OR t.id=ANY(?::text[]))"
+                " AND (?::text IS NULL OR (t.updated_at,t.id)>(?::text,?::text))"
                 " ORDER BY t.updated_at,t.id LIMIT ?",
                 (
                     model,
@@ -176,6 +185,9 @@ class ConversationsMixin:
                     now_iso or _iso(_now()),
                     turn_ids,
                     turn_ids,
+                    after[0] if after else None,
+                    after[0] if after else None,
+                    after[1] if after else None,
                     int(limit),
                 ),
             ).fetchall()

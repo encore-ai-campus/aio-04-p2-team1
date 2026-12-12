@@ -9,9 +9,10 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
 from dotenv import load_dotenv
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -76,11 +77,28 @@ class Settings(BaseSettings):
     conversation_search_preprocess_version: Literal["legacy", "format-v1"] = "legacy"
     # Explicit opt-in after confirming the legacy model/input provenance.
     conversation_reuse_legacy_vectors: bool = False
+    # Explicitly forbid model calls in the format-v1 ingestion path.
+    conversation_embedding_reuse_only: bool = False
+
+    @model_validator(mode="after")
+    def validate_embedding_reuse_only(self) -> Self:
+        if self.conversation_embedding_reuse_only and (
+            self.conversation_embedding_preprocess_version != "format-v1"
+            or not self.conversation_reuse_legacy_vectors
+        ):
+            raise ValueError("reuse-only requires format-v1 and legacy vector reuse")
+        return self
+
     # 실행 진행 안내 SSE(SV06-S1-a) — DB 조회 주기와 연결 유지 한도(초)
     runtime_stream_poll_seconds: float = 0.4  # AGENTCENTER_RUNTIME_STREAM_POLL_SECONDS
     runtime_stream_max_seconds: float = 900.0  # AGENTCENTER_RUNTIME_STREAM_MAX_SECONDS
     runtime_router_timeout_seconds: float = 8.0  # AGENTCENTER_RUNTIME_ROUTER_TIMEOUT_SECONDS
     runtime_router_model: str = ""  # AGENTCENTER_RUNTIME_ROUTER_MODEL (비면 LLM 모델→에이전트 모델)
+    # 1213-LG21 검증 LLM 생략 — 주장이 모두 값·인용이고 규칙표 대조를 통과하면 검증 LLM을 건너뛴다.
+    # 처음엔 끈 채 두 판정을 함께 기록해 비교했고(생략 가능 3건 모두 검증 LLM도 통과), 1213-LG25
+    # 사용자 결정으로 켠다. 생략 여부는 verify_rules 이벤트(would_skip)에 계속 남는다.
+    # AGENTCENTER_RUNTIME_VERIFY_SKIP_ENABLED=false 로 끌 수 있다.
+    runtime_verify_skip_enabled: bool = True
     # 대화 도우미의 DB 전용 조회 도구(모니터·대화 원문) 한 번의 쿼리 시간 제한. 0이면 끈다.
     # AGENTCENTER_RUNTIME_TOOL_QUERY_TIMEOUT_SECONDS
     runtime_tool_query_timeout_seconds: float = 10.0

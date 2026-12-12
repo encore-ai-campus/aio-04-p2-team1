@@ -1,9 +1,7 @@
-"""SV05-DB: corpus_chunks pgvector 전환 — 마이그레이션 장부·검색 분기·SQLite 무영향."""
+"""SV05-DB: corpus_chunks pgvector 전환 — 마이그레이션 장부·SQLite 무영향."""
 
 import json
-from types import SimpleNamespace
 
-from agentcenter.runtime import rag
 from agentcenter.store.db import Store
 
 VEC = [0.1] * 1536
@@ -84,56 +82,6 @@ def test_pre_merge_ledger_numbers_are_moved_up(tmp_path):
         assert got["skill_package_identity"] == 17 and got["user_role"] == 18
     finally:
         db.close()
-
-
-class PgStore:
-    _pg = True
-
-    def __init__(self, rows):
-        self.rows, self.calls = rows, []
-
-    def search_corpus_vectors(self, org, vector, model, *, top_k=5):
-        self.calls.append((org, len(vector), model, top_k))
-        return self.rows
-
-    def list_corpus_chunks_with_embeddings(self, org, limit=1000):
-        return [
-            {"id": "py", "organization_id": org, "document_id": "d", "chunk_index": 0,
-             "content": "python path", "embedding": EMB}
-        ]  # fmt: skip
-
-
-def _cfg(monkeypatch, model="m"):
-    s = SimpleNamespace(
-        llm_embedding_model=model, embedding_base_url="https://e.test/v1", embedding_api_key="k"
-    )
-    monkeypatch.setattr("agentcenter.config.get_settings", lambda: s)
-
-
-def test_pg_search_uses_pgvector_applies_threshold_and_org(monkeypatch):
-    _cfg(monkeypatch)
-
-    def hit(i, org, score):
-        return {
-            "id": i, "organization_id": org, "document_id": "d", "chunk_index": 1,
-            "content": i.upper(), "score": score,
-        }  # fmt: skip
-
-    rows = [hit("a", "org", 0.9), hit("b", "org", 0.2), hit("c", "other", 0.95)]
-    store = PgStore(rows)
-    out = rag.search_corpus(store, "org", VEC, top_k=5, threshold=0.5)
-    assert [r["chunk_id"] for r in out] == ["a"]  # 임계값 미만·타 조직 제외
-    assert store.calls == [("org", 1536, "m", 5)]
-
-
-def test_pg_search_falls_back_to_python_when_unavailable(monkeypatch):
-    _cfg(monkeypatch)
-    store = PgStore(None)  # search_corpus_vectors가 None → 폴백
-    out = rag.search_corpus(store, "org", [1.0, 0.0], top_k=3)
-    assert [r["chunk_id"] for r in out] == ["py"]
-    # 임베딩 설정이 없어도 폴백
-    _cfg(monkeypatch, model="")
-    assert [r["chunk_id"] for r in rag.search_corpus(PgStore([]), "org", [1.0, 0.0])] == ["py"]
 
 
 def test_chunk_size_500_overlap_125():

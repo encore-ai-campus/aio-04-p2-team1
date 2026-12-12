@@ -76,8 +76,10 @@ def test_descriptions_override_without_touching_input_schema() -> None:
         "스킬레이더 조회는 아직 이 챗봇에 연결되지 않았습니다",
         "근거: 세션 <session_id> · 턴 <turn_no> · \"원문 문장\"",
         "한 줄에는 턴 하나만", "본문에는 세션 id와 턴 번호를 쓰지 않습니다",
+        "final_answer", "{결과id.항목}", "conditions", "snippet_user·snippet_answer",
+        "한 번에 모아 읽습니다",
         "owned_machines가 0이면", "내부 설정은 공개할 수 없습니다", "period.label",
-        "모델 필터가 없음", "이번 요청에서 검색된 후보 턴만", "오늘(한국 시간)", "90일 전 하루까지",
+        "모델 필터가 없음", "검색·시간순 목록에 나온 턴만", "오늘(한국 시간)", "90일 전 하루까지",
     ],
 )  # fmt: skip
 def test_prompt_contains_required_rules(must: str) -> None:
@@ -106,7 +108,7 @@ def test_boundary_notices_are_verbatim_in_the_prompt() -> None:
 def test_prompt_lists_wrong_body_reference_examples() -> None:
     for example in ('"(턴 94)"', '"(110번 턴)"', '"689e67f0 세션에서"', "답 맨 끝에 한 번만"):
         assert example in spec.PROMPT
-    assert len(spec.LEGACY_PROMPT_SHA256) == 10
+    assert len(spec.LEGACY_PROMPT_SHA256) == 16
 
 
 def test_today_label_matches_notice() -> None:

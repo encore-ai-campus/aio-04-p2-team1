@@ -6,7 +6,7 @@ import json
 
 from agentcenter.runtime.conversation.setup import (
     _PROMPT_ADMIN,
-    _PROMPT_ADMIN_BASE,
+    _PROMPT_ADMIN_WITH_RAG,
     ensure_conversation_agents,
 )
 from agentcenter.runtime.tool_policy import PERSONAL_TOOLS, may_start, min_role_of
@@ -33,7 +33,7 @@ def test_viewer_can_start_only_builtin_personal_agent_with_viewer_tools() -> Non
 def test_admin_agent_and_unknown_tools_are_operator_only() -> None:
     admin = _agent(
         "Conversation Administrator",
-        ["conversation_read_admin", "conversation_search_admin", "rag_search"],
+        ["conversation_read_admin", "conversation_search_admin"],
     )
     assert not may_start(admin, role="viewer", scope_kind="session")
     assert may_start(admin, role="operator", scope_kind="session")
@@ -58,49 +58,33 @@ def test_user_bound_tools_need_a_login_session_even_for_operator() -> None:
         "monitor_runs_own",
         "monitor_usage_own",
         "monitor_session_detail_own",
+        "conversation_list_turns_own",
     }
 
 
-def test_ensure_adds_rag_search_to_admin_only(tmp_path) -> None:
+def test_ensure_removes_rag_search_from_admin_but_keeps_custom_prompt(tmp_path) -> None:
+    """2026-12-13 rag_search 삭제 — 이전 기본 관리자 정의에서 문서 검색 도구·규칙을 뺀다."""
     db = Store(tmp_path / "t.db")
     try:
         oid = str(db.create_organization("PolicyOrg")["id"])
         ids = ensure_conversation_agents(db, oid, "m")
-        assert "tool_rag" in ids
-        own = db.get_agent_definition(ids["agent_own"])
-        admin = db.get_agent_definition(ids["agent_admin"])
-        assert own is not None and admin is not None
-        assert "rag_search" not in own["tools"] and "rag_search" in admin["tools"]
-        assert admin["system_prompt"] == _PROMPT_ADMIN
-        rag = next(t for t in db.list_runtime_tools(oid) if t["name"] == "rag_search")
-        assert rag["side_effect"] == "read" and rag["executor"] == "builtin:rag_search"
-    finally:
-        db.close()
-
-
-def test_ensure_upgrades_default_pre_sv08_admin_but_keeps_custom_prompt(tmp_path) -> None:
-    db = Store(tmp_path / "t.db")
-    try:
-        oid = str(db.create_organization("UpgradeOrg")["id"])
-        ids = ensure_conversation_agents(db, oid, "m")
-        old = ["conversation_read_admin", "conversation_search_admin"]
-        # SV08-2 이전 기본 정의로 되돌려 놓는다.
+        assert "tool_rag" not in ids
+        wanted = ["conversation_read_admin", "conversation_search_admin"]
         db.update_agent_definition(
-            ids["agent_admin"], fields={"tools": old, "system_prompt": _PROMPT_ADMIN_BASE}
-        )
-        again = ensure_conversation_agents(db, oid, "m")
-        assert again["agent_admin"] == ids["agent_admin"]
-        admin = db.get_agent_definition(ids["agent_admin"])
-        assert admin is not None
-        assert "rag_search" in admin["tools"] and admin["system_prompt"] == _PROMPT_ADMIN
-
-        # 운영자가 프롬프트를 고친 정의는 도구만 추가하고 프롬프트는 보존한다.
-        db.update_agent_definition(
-            ids["agent_admin"], fields={"tools": old, "system_prompt": "CUSTOM"}
+            ids["agent_admin"],
+            fields={"tools": [*wanted, "rag_search"], "system_prompt": _PROMPT_ADMIN_WITH_RAG},
         )
         ensure_conversation_agents(db, oid, "m")
         admin = db.get_agent_definition(ids["agent_admin"])
         assert admin is not None
-        assert "rag_search" in admin["tools"] and admin["system_prompt"] == "CUSTOM"
+        assert json.loads(admin["tools"]) == wanted and admin["system_prompt"] == _PROMPT_ADMIN
+        # 운영자가 고친 프롬프트는 도구만 빼고 보존한다.
+        db.update_agent_definition(
+            ids["agent_admin"], fields={"tools": [*wanted, "rag_search"], "system_prompt": "CUSTOM"}
+        )
+        ensure_conversation_agents(db, oid, "m")
+        admin = db.get_agent_definition(ids["agent_admin"])
+        assert admin is not None
+        assert json.loads(admin["tools"]) == wanted and admin["system_prompt"] == "CUSTOM"
     finally:
         db.close()

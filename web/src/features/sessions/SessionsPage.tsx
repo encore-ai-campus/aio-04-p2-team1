@@ -185,12 +185,16 @@ export default function SessionsPage() {
     (s) =>
       s.client_name !== "local-agent" &&
       s.client_name !== "agentcenter-runtime" &&
-      s.client_name !== "codex-auto-review" &&
-      (s as SessionView & { last_model?: string | null }).last_model !== "codex-auto-review" &&
       !s.external_session_id?.startsWith("host:") &&
-      !s.external_session_id?.startsWith("runtime:"),
+      !s.external_session_id?.startsWith("runtime:") &&
+      !(s as SessionView & { is_review_thread?: boolean }).is_review_thread,
   );
   const next = list.data?.next_cursor ?? null;
+  useEffect(() => {
+    if (!list.loading && list.data && items.length === 0 && next) {
+      push(next);
+    }
+  }, [list.loading, list.data, items.length, next, push]);
   const runItems = runs.data?.items ?? [];
   const current = currentSession(items, selected);
   const summary = summarizeSessions(items);

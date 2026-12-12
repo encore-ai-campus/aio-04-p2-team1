@@ -238,8 +238,92 @@ def test_rerank_never_receives_below_point_four_and_rejects_invented_quote(monke
     out = run(FakeStore([dict(row(1), score=0.4), dict(row(2), score=0.3999)]),
               "user:a", {"query": "q"},
               settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
-    assert out["results"] == []
+    assert out["results"][0]["turn_id"] == "t1"
+    assert out["results"][0]["score"] == 0.4
+    assert out["results"][0]["evidence_verified"] is False
+    assert out["results"][0]["source_verification_required"] is True
+    assert "evidence_quote" not in out["results"][0]
+    assert "rerank_score" not in out["results"][0]
     assert out["rerank"]["rejected_count"] == 1
+    assert out["rerank"]["status"] == "no_verified_evidence"
+
+
+def test_verified_quote_offsets_and_scores_survive_without_mutating_source(monkeypatch):
+    import copy
+
+    source = dict(row(1), final_answer_text="원문🙂\n```\na  b\n```\n끝")
+    before = copy.deepcopy(source)
+    quote = "a  b"
+    monkeypatch.setattr(srch, "_rerank_request", lambda *a: {
+        "ranked": [{"id": 0, "relevance": 0.9, "field": "answer", "quote": quote}],
+    })
+    out = run(FakeStore([source]), "user:a", {"query": "q"},
+              settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
+    hit = out["results"][0]
+    assert source == before
+    assert hit["evidence_verified"] is True and hit["source_verification_required"] is False
+    assert source["final_answer_text"][hit["evidence_start"]:hit["evidence_end"]] == quote
+    assert hit["evidence_field"] == "answer"
+    assert hit["score"] == 0.5 and hit["rerank_score"] == 0.9
+    assert hit["score_scope"] == out["score_scope"] == "turn"
+    assert out["candidate_pool"][0]["session_title"] == source["session_title"]
+    assert out["candidate_pool"][0]["session_started_at"] == source["session_started_at"]
+    assert out["candidate_pool"][0]["agent"] == source["agent"]
+
+
+def test_partial_bad_rerank_items_do_not_discard_verified_items(monkeypatch):
+    monkeypatch.setattr(srch, "_rerank_request", lambda *a: {
+        "ranked": [
+            {"id": 0, "relevance": 0.8, "field": "answer", "quote": "a"},
+            {"id": 1, "relevance": 0.9, "field": "answer", "quote": "invented"},
+            {"id": 1, "relevance": "bad", "field": "answer", "quote": "a"},
+            {"id": 1, "relevance": 0.9, "field": [], "quote": "a"},
+            None,
+        ],
+        "usage": {"tokens_in": 12, "tokens_out": 3},
+    })
+    out = run(FakeStore([row(1), row(2)]), "user:a", {"query": "q"},
+              settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
+    assert [r["turn_id"] for r in out["results"]] == ["t1"]
+    assert out["rerank"]["accepted_count"] == 1 and out["rerank"]["rejected_count"] == 4
+    assert out["rerank"]["usage"] == {"tokens_in": 12, "tokens_out": 3}
+    assert len(out["candidate_pool"]) == 2
+
+
+def test_explicit_no_evidence_response_still_returns_no_results(monkeypatch):
+    monkeypatch.setattr(srch, "_rerank_request", lambda *a: {"ranked": []})
+    out = run(FakeStore([row(1)]), "user:a", {"query": "q"},
+              settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
+    assert out["results"] == [] and "candidate_pool" not in out
+    assert out["rerank"]["status"] == "ok" and out["rerank"]["rejected_count"] == 0
+
+
+def test_invalid_response_retains_reported_usage_and_read_required_candidates(monkeypatch):
+    monkeypatch.setattr(srch, "_rerank_request", lambda *a: {
+        "usage": {"tokens_in": 12, "tokens_out": 3},
+    })
+    out = run(FakeStore([row(1)]), "user:a", {"query": "q"},
+              settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
+    assert out["rerank"]["status"] == "invalid_response"
+    assert out["rerank"]["usage"] == {"tokens_in": 12, "tokens_out": 3}
+    assert out["results"][0]["source_verification_required"] is True
+    assert out["results"][0]["evidence_verified"] is False
+    assert "evidence_quote" not in out["results"][0]
+
+
+@pytest.mark.parametrize("ranked", [
+    [None], [{"id": 999, "field": "answer", "quote": "a", "relevance": 1}],
+    [{"id": 0, "field": "answer", "quote": "a", "relevance": True}],
+    [{"id": 0, "field": "answer", "quote": "a", "relevance": float("nan")}],
+])
+def test_unverifiable_response_falls_back_without_promoting_evidence(monkeypatch, ranked):
+    monkeypatch.setattr(srch, "_rerank_request", lambda *a: {"ranked": ranked})
+    out = run(FakeStore([row(1)]), "user:a", {"query": "q"},
+              settings=SimpleNamespace(**vars(SETTINGS), llm_model="test-model"))
+    assert out["results"][0]["score"] == 0.5
+    assert out["results"][0]["evidence_verified"] is False
+    assert "evidence_quote" not in out["results"][0]
+    assert out["rerank"]["fallback"] == "cosine"
 
 
 def test_rerank_deadline_falls_back_without_waiting_for_worker(monkeypatch):
@@ -339,7 +423,7 @@ def test_has_more_top_k_clamp_and_empty_result():
     run(store, "user:a", {"query": "q", "top_k": 99})
     assert store.cur.log[-1][1][-1] == srch.CANDIDATE_LIMIT
     assert run(FakeStore(), "user:a", {"query": "q"}) == {
-        "results": [], "has_more": False, "preprocess_version": "legacy",
+        "results": [], "has_more": False, "preprocess_version": "legacy", "score_scope": "turn",
     }
 
 

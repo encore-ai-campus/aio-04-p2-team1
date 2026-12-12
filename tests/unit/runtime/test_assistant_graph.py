@@ -94,7 +94,10 @@ def _nodes(events: list[dict]) -> list[dict]:
 
 
 def _tool_names(provider) -> set[str]:
-    return {t["function"]["name"] for t in provider.calls[0]["tools"]}
+    # final_answer는 그래프가 늘 붙이는 최종 답 도구(1213-LG19) — 저장 도구 묶음 비교에서 뺀다.
+    names = {t["function"]["name"] for t in provider.calls[0]["tools"]}
+    assert "final_answer" in names
+    return names - {"final_answer"}
 
 
 _RUNS_CALL = {"content": "", "tool_calls": [{"name": "monitor_sessions_own", "arguments": {}}]}
@@ -404,7 +407,7 @@ def test_ensure_is_idempotent_and_refuses_different_definition(store) -> None:
     assert ag.ensure_assistant_agent(store, d["oid"], "m") == d["agent"]
     row = store.get_agent_definition(d["agent"])
     assert json.loads(row["tools"]) == ag.OWN_TOOLS
-    store.update_agent_definition(d["agent"], fields={"tools": ["rag_search"]})
+    store.update_agent_definition(d["agent"], fields={"tools": ["unknown_tool"]})
     with pytest.raises(ValueError):
         ag.ensure_assistant_agent(store, d["oid"], "m")
 
@@ -907,7 +910,7 @@ def test_ensure_upgrades_previous_tool_list_but_refuses_others(store) -> None:
     assert ag.ensure_assistant_agent(store, d["oid"], "fake-model") == d["agent"]
     saved = json.loads(store.get_agent_definition(d["agent"])["tools"])
     assert saved == ag.OWN_TOOLS
-    store.update_agent_definition(d["agent"], fields={"tools": [*old, "rag_search"]})
+    store.update_agent_definition(d["agent"], fields={"tools": [*old, "unknown_tool"]})
     with pytest.raises(ValueError, match="tool list differs"):
         ag.ensure_assistant_agent(store, d["oid"], "fake-model")
 
@@ -1331,3 +1334,151 @@ def test_below_floor_empty_search_forces_one_retry(store, monkeypatch) -> None:
     assert queries == ["로그인", "랭그래프 LangGraph 구현"]  # 두 번째는 바뀐 검색어
     assert [n["node"] for n in _nodes(events)].count("search_retry") == 1  # 실행당 1회
     assert len(provider.calls) == 4
+
+
+# ---- 1212-LG16 검색 결과의 검증된 인용문을 근거로 인정 ----
+
+
+def test_verified_search_quote_grounds_answer_without_reading(store, monkeypatch) -> None:
+    from agentcenter.runtime.conversation import search
+    from agentcenter.runtime.tools import ToolRegistry
+
+    quote = "오늘은 LangGraph만 보겠습니다. 다른 담당이 수정 중인 파일은 건드리지 않습니다."
+    hit = {"turn_id": "t34", "session_id": "s1", "turn_no": 34, "score": 0.49,
+           "session_title": "LangGraph_agent_구현_261211", "evidence_quote": quote}  # fmt: skip
+    monkeypatch.setattr(
+        search, "search_conversations",
+        lambda *a, **kw: {"results": [hit], "candidate_pool": [hit], "has_more": False},
+    )  # fmt: skip
+    d = _seed(store)
+    reg = ToolRegistry(
+        store, organization_id=d["oid"], agent_def={"tools": ag.tools_for_role("viewer")}
+    )
+    reg.execute("conversation_search_own", {"query": "랭그래프 LangGraph 구현"},
+                run_ctx={"actor": d["viewer"]})  # fmt: skip
+    ok = f'세션 이름은 「LangGraph_agent_구현_261211」입니다.\n근거: 세션 s1 · 턴 34 · "{quote}"'
+    assert reg.ground_conversation_answer(ok).startswith("세션 이름은")
+    assert reg.grounding_diagnostics()["reason"] == "ok"
+    # 인용문에 없는 문장은 여전히 막는다.
+    bad = '세션 이름은 X입니다.\n근거: 세션 s1 · 턴 34 · "LangGraph 작업을 모두 끝냈습니다"'
+    reg.ground_conversation_answer(bad)
+    assert reg.grounding_diagnostics()["reason"] == "quote_mismatch"
+    # 상태 왕복(체크포인터) 뒤에도 인용 근거가 남는다.
+    again = ToolRegistry(
+        store, organization_id=d["oid"], agent_def={"tools": ag.tools_for_role("viewer")}
+    )
+    again.load_conversation_state(json.loads(json.dumps(reg.export_conversation_state())))
+    again.ground_conversation_answer(ok)
+    assert again.grounding_diagnostics()["reason"] == "ok"
+
+
+# ---- 2026-12-13 1213-LG19~21 구조화된 최종 답·규칙표·조건부 검증 ----
+
+
+def _final(answer: str, claims: list) -> dict:
+    return {"content": "", "tool_calls": [
+        {"name": "final_answer", "arguments": {"answer": answer, "claims": claims}}
+    ]}  # fmt: skip
+
+
+def test_final_answer_fills_values_and_appends_sources(store, monkeypatch) -> None:
+    d = _seed(store)
+    claim = {"kind": "value", "topic": "session_count", "ref": "r1.total"}
+    provider, run, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 몇 개야",
+        responses=[_RUNS_CALL, _final("{r1.period.label} 세션은 {r1.total}개입니다.", [claim])],
+    )  # fmt: skip
+    assert run["status"] == "completed"
+    answer = msgs[-1]["content"]
+    assert "세션은 1개입니다." in answer and "{" not in answer
+    assert "\n\n근거\n- 조회: 본인 기록 · " in answer and answer.rstrip().endswith("세션")
+    rules = [n for n in _nodes(events) if n["node"] == "verify_rules"]
+    assert rules and rules[0]["passed"] and rules[0]["would_skip"]
+    assert any(n["node"] == "verify_start" for n in _nodes(events))  # 생략은 아직 꺼짐(병행 기록)
+    assert "result_id=r1" in provider.calls[1]["messages"][-1]["content"]
+
+
+def test_rule_violation_returns_feedback_as_tool_result_without_llm(store, monkeypatch) -> None:
+    d = _seed(store)
+    bad = _final("세션 제목은 {r1.sessions[0].title}, 토큰은 1,234개입니다.", [
+        {"kind": "value", "topic": "usage", "ref": "r1.sessions[0].title"},
+    ])  # fmt: skip
+    good = _final("세션은 {r1.total}개입니다.", [
+        {"kind": "value", "topic": "session_count", "ref": "r1.total"},
+    ])  # fmt: skip
+    provider, run, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 몇 개야",
+        responses=[_RUNS_CALL, bad, good],
+        settings=SimpleNamespace(runtime_verify_skip_enabled=True),
+    )  # fmt: skip
+    assert run["status"] == "completed" and msgs[-1]["content"].startswith("세션은 1개입니다.")
+    first = [n for n in _nodes(events) if n["node"] == "verify"][0]
+    assert first["passed"] is False and "1,234" in first["problem"] and "usage" in first["problem"]
+    fed = provider.calls[2]["messages"][-1]
+    assert fed["role"] == "tool" and "[검증 피드백]" in fed["content"]
+    assert not any(n["node"] == "verify_start" for n in _nodes(events))  # 생략 켬 → LLM 없음
+
+
+def test_worker_syncs_stale_saved_settings_before_the_first_run(store, monkeypatch) -> None:
+    """재시작 뒤 저장 설정이 옛 판이어도 첫 실행 전에 새 프롬프트·도구로 맞춘다(2026-12-13)."""
+    d = _seed(store)
+    store.update_agent_definition(
+        d["agent"], fields={"system_prompt": ag._PROMPT_V1, "tools": ag.OWN_TOOLS[:-1]}
+    )
+    provider, run, _, _ = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 알려줘",
+        responses=[_RUNS_CALL, "오늘 세션은 1개입니다."],
+    )  # fmt: skip
+    assert run["status"] == "completed"
+    saved = store.get_agent_definition(d["agent"])
+    assert json.loads(saved["tools"]) == ag.OWN_TOOLS and saved["system_prompt"] == ag.PROMPT
+    assert provider.calls[0]["messages"][0]["content"].startswith(ag.PROMPT)
+    assert "conversation_list_turns_own" in _tool_names(provider)
+
+
+def test_tools_are_required_and_text_answers_get_placeholders_filled(store, monkeypatch) -> None:
+    """도구를 줄 때는 반드시 부르게 하고(final_answer로 끝냄), 글 답의 자리 표시도 채운다."""
+    d = _seed(store)
+    provider, run, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 몇 개야",
+        responses=[_RUNS_CALL, "세션은 {r1.nope}개입니다.", "세션은 {r1.total}개입니다."],
+    )  # fmt: skip
+    assert all(c["tool_choice"] == "required" for c in provider.calls)
+    assert run["status"] == "completed" and msgs[-1]["content"] == "세션은 1개입니다."
+    first = [n for n in _nodes(events) if n["node"] == "verify"][0]
+    assert first["passed"] is False and "r1.nope" in first["problem"]
+
+
+def test_search_tools_drop_after_two_empty_searches_and_failed_calls_are_not_rerun(
+    store, monkeypatch
+) -> None:
+    """빈 검색 반복·실패한 같은 호출 반복을 막는다(1213-LG24)."""
+    from agentcenter.runtime.conversation import search
+
+    monkeypatch.setattr(
+        search, "search_conversations",
+        lambda *a, **kw: {"results": [], "has_more": False, "below_min_score": 0},
+    )  # fmt: skip
+    d = _seed(store)
+
+    def call(name, args):
+        return {"content": "", "tool_calls": [{"name": name, "arguments": args}]}
+
+    bad = call("monitor_sessions_own", {"day_offset": "어제"})
+    provider, run, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="유사도 관련 작업 세션 이름",
+        responses=[
+            call("conversation_search_own", {"query": "유사도 작업"}),
+            call("conversation_search_own", {"query": "similarity 작업"}),
+            bad, bad,
+            _final("찾지 못했습니다.", [{"kind": "not_found", "ref": "r1.results"}]),
+        ],
+    )  # fmt: skip
+    assert run["status"] == "completed"
+    offered = [{t["function"]["name"] for t in c["tools"]} for c in provider.calls]
+    assert "conversation_search_own" in offered[1]
+    assert "conversation_search_own" not in offered[2]
+    results = [e["payload"] for e in events if e["type"] == "runtime.tool_result"]
+    again = [r for r in results if r["tool"] == "monitor_sessions_own"]
+    assert len(again) == 2 and again[1]["reused"] and again[1]["ok"] is False
+    assert "같은 호출이 이미 실패했습니다" in provider.calls[4]["messages"][-1]["content"]

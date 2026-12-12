@@ -198,7 +198,17 @@ _MONITOR_EXECUTORS = {
     for scope in ("own", "admin")
 }
 _MONITOR_EXECUTORS["builtin:org_members_admin"] = ("list_members", "admin")
+_MONITOR_EXECUTORS["builtin:monitor_overview_admin"] = ("org_overview", "admin")  # 1213 A2
 
+
+# 인용을 대조할 원문 칸 — 읽은 턴, 검색의 검증된 인용, 시간순 목록 앞부분(2026-12-13).
+_QUOTE_FIELDS = (
+    "user_text",
+    "final_answer_text",
+    "evidence_quote",
+    "snippet_user",
+    "snippet_answer",
+)
 
 class ToolRegistry:
     """조직 tool 목록 + agent allowlist 노출 + 실행 게이트."""
@@ -268,16 +278,35 @@ class ToolRegistry:
         return [r for tid, r in getattr(self, "_conversation_candidates", {}).items()
                 if tid not in read]
 
-    def conversation_feedback(self) -> str:
+    def conversation_feedback(self, final: bool = False) -> str:
+        """원문 검사 실패 안내. final=True는 final_answer 경로(quote 주장), 아니면 글 답 경로.
+
+        어느 인용이 틀렸는지는 위치(몇 번째·세션·턴)만 알린다 — 이 문장은 검증 이벤트에도 남으므로
+        인용 글(사용자 대화 내용)은 넣지 않는다(1213-LG26)."""
         info = self.grounding_diagnostics()
         pending = self.unread_conversation_candidates()
         ids = [{"session_id": r["session_id"], "turn_id": r["turn_id"]} for r in pending[:20]]
+        where = getattr(self, "_last_bad_citation", None)
+        spot = ""
+        if where:
+            if info.get("reason") == "quote_mismatch":
+                why = "그 턴의 원문과 글자 그대로 일치하지 않습니다."
+            else:
+                why = "이번 실행에서 읽거나 검색된 턴이 아닙니다."
+            spot = f" {where[0]}번째 인용(세션 {where[1]} · 턴 {where[2]})이 {why}"
+        head = "원문 검사가 통과하지 않았습니다. 사유=" + str(info.get("reason")) + "." + spot
+        pool = json.dumps(ids, ensure_ascii=False)
+        tail = f" 미조회 후보도 검토한 뒤 근거가 없다고 판단하세요. 미조회 후보={pool}."
+        if final:
+            fix = (
+                " 틀린 quote 주장은 읽은 원문에서 문장을 그대로 다시 옮기거나, 원문에 없으면 그 "
+                "주장과 본문 문장을 빼고 final_answer를 다시 내세요."
+            )
+            return head + fix + tail
         return (
-            "원문 검사가 통과하지 않았습니다. 사유=" + str(info.get("reason"))
-            + ". 조회한 원문만 근거로 답하고 정확한 인용을 붙이세요. "
-            + "미조회 후보도 검토한 뒤 근거가 없다고 판단하세요. 미조회 후보="
-            + json.dumps(ids, ensure_ascii=False)
-            + '. 대화 답변은 {"answer":"본문","citations":[{"session_id":"...",'
+            head + " 조회한 원문이나 검색 결과의 evidence_quote만 근거로 답하고 "
+            + "정확한 인용을 붙이세요." + tail
+            + ' 대화 답변은 {"answer":"본문","citations":[{"session_id":"...",'
             + '"turn_no":1,"quote":"원문 그대로"}]} JSON으로도 낼 수 있습니다.'
         )
 
@@ -289,19 +318,38 @@ class ToolRegistry:
             return content
         if not isinstance(data, dict) or "candidate_pool" not in data:
             return content
-        out = {k: data[k] for k in ("has_more", "rerank", "candidate_count", "candidate_limit")
+        out = {k: data[k] for k in (
+            "has_more", "rerank", "candidate_count", "candidate_limit",
+            "preprocess_version", "score_scope",
+        )
                if k in data}
         keys = ("turn_id", "session_id", "turn_no", "score", "occurred_at", "owner",
-                "session_title", "snippet_user", "snippet_answer")
-        out["results"] = [{k: r[k] for k in keys if k in r} for r in data.get("results", [])]
+                "session_title", "session_started_at", "agent", "evidence_quote",
+                "evidence_field", "evidence_start", "evidence_end", "evidence_verified",
+                "rerank_score", "score_scope", "source_verification_required",
+                "snippet_user", "snippet_answer")
+        results = [{k: r[k] for k in keys if k in r} for r in data.get("results", [])]
         out["candidate_columns"] = [
-            "turn_id", "session_id", "turn_no", "cosine", "user", "answer"
+            "turn_id", "session_id", "turn_no", "cosine", "user", "answer",
+            "session_title", "session_started_at", "agent", "session_title_truncated",
         ]
         pool = data["candidate_pool"][:20]
-        for length in (80, 40, 0):
+        for length, title_limit in ((80, 160), (40, 160), (0, 80), (0, 0)):
+            out["results"] = []
+            for result in results:
+                item = dict(result)
+                title = str(item.get("session_title") or "")
+                item["session_title"] = title[:title_limit]
+                item["session_title_truncated"] = len(title) > title_limit
+                out["results"].append(item)
             out["candidates"] = [[r["turn_id"], r["session_id"], r["turn_no"], r["score"],
                                   str(r.get("snippet_user", ""))[:length],
-                                  str(r.get("snippet_answer", ""))[:length]] for r in pool]
+                                  str(r.get("snippet_answer", ""))[:length],
+                                  str(r.get("session_title") or "")[:title_limit],
+                                  str(r.get("session_started_at") or "")[:40],
+                                  str(r.get("agent") or "")[:40],
+                                  len(str(r.get("session_title") or "")) > title_limit]
+                                 for r in pool]
             text = json.dumps(out, ensure_ascii=False)
             if len(text) <= 7900:
                 return text
@@ -314,6 +362,32 @@ class ToolRegistry:
         sources = [s for s in self._conversation_sources if (
             not self._conversation_sessions or s["session_id"] in self._conversation_sessions
         )]
+        # 검색 결과의 검증된 인용문(evidence_quote)도 근거로 인정한다(1212-LG16). 세션 이름·시각처럼
+        # 검색 결과의 세션 정보로 답할 수 있는 질문은 원문 읽기·교정 없이 끝낼 수 있다.
+        # 시간순 목록의 앞부분(원문 처음 160자, 원문을 그대로 자른 글)도 인용 근거로 인정한다
+        # (2026-12-13 사용자 결정). 답 전체 요약은 원문 읽기가 필요하다 — 검증 LLM이 본다.
+        sources += [
+            {"id": c["turn_id"], "session_id": c["session_id"], "turn_no": c["turn_no"],
+             "evidence_quote": c["evidence_quote"]}
+            for c in self._conversation_candidates.values() if c.get("evidence_quote")
+        ]  # fmt: skip
+        # 검색 후보의 미리보기는 근거로 쓰지 않는다(읽지 않은 후보 복구 흐름 유지) — 목록 것만.
+        # 목록만 보고 시각·제목을 답한 글 답은 지금처럼 원문 검사 대상이 아니다(인용을 붙였을 때만).
+        listed = [
+            {"id": c["turn_id"], "session_id": c["session_id"], "turn_no": c["turn_no"],
+             "snippet_user": c.get("snippet_user") or "",
+             "snippet_answer": c.get("snippet_answer") or ""}
+            for c in self._conversation_candidates.values() if c.get("listed")
+        ]  # fmt: skip
+        if listed and (
+            sources
+            or self._conversation_search is not None
+            or re.search(r'"citations"|근거\s*:\s*세션', answer)
+        ):
+            sources += listed
+
+        self._last_bad_citation: tuple[int, str, str] | None = None
+
         def finish(reason: str, rendered: str | None = None, checked: int = 0) -> str:
             self._last_grounding = {
                 "reason": reason, "valid": rendered is not None, "checked_citations": checked,
@@ -363,13 +437,14 @@ class ToolRegistry:
                           else "no_candidates")
         fixed = answer
         canonical = []
-        for sid, turn, quote in entries:
+        for pos, (sid, turn, quote) in enumerate(entries, 1):
             matching = [s for s in sources if s["session_id"] == sid and str(s["turn_no"]) == turn]
             if not matching:
+                self._last_bad_citation = (pos, sid, turn)
                 return finish("unknown_source")
             literal = None
             for source in matching:
-                for field in ("user_text", "final_answer_text"):
+                for field in _QUOTE_FIELDS:
                     text = str(source.get(field) or "")
                     if not quote.strip() or len(quote) > 500:
                         continue
@@ -386,6 +461,7 @@ class ToolRegistry:
                 if literal is not None:
                     break
             if literal is None:
+                self._last_bad_citation = (pos, sid, turn)
                 return finish("quote_mismatch")
             fixed = fixed.replace(quote, literal, 1)
             canonical.append(f'근거: 세션 {sid} · 턴 {turn} · "{literal}"')
@@ -527,22 +603,31 @@ class ToolRegistry:
     ) -> Any:
         if executor == "builtin:echo":
             return {"echo": args}
-        if executor == "builtin:rag_search":
-            return self._rag_search(args, run_ctx)
         if executor in {"builtin:conversation_read_own", "builtin:conversation_read_admin"}:
             from .conversation.queries import read_conversation
 
             session_id = str(args.get("session_id") or "")
             turn_ids = args.get("turn_ids")
-            candidates = [r["turn_id"] for r in self._conversation_candidates.values()
-                          if r["session_id"] == session_id]
+            rows = [
+                r for r in self._conversation_candidates.values() if r["session_id"] == session_id
+            ]
+            candidates = [r["turn_id"] for r in rows]
             if self._conversation_search is not None and not candidates:
                 return {"session_id": session_id, "turns": [], "has_more": False}
             if candidates:
                 if turn_ids is None:
                     turn_ids = candidates
-                elif any(t not in candidates for t in turn_ids):
-                    raise ValueError("read the searched candidate turn_ids only")
+                else:
+                    # 모델이 turn_id 대신 턴 번호("104")를 넣는 실수 — 같은 세션 후보의 턴 번호면
+                    # 그 후보의 turn_id로 바꾼다. 이미 허용된 후보 안에서만 바꾸므로 권한은 같다
+                    # (1213-LG26, 재시작 확인에서 같은 실패를 5회 반복).
+                    by_no = {str(r.get("turn_no")): r["turn_id"] for r in rows}
+                    turn_ids = [t if t in candidates else by_no.get(str(t), t) for t in turn_ids]
+                    if any(t not in candidates for t in turn_ids):
+                        raise ValueError(
+                            "read the searched candidate turn_ids only — turn_ids에는 검색·목록 "
+                            "결과의 turn_id(32자 id)를 넣으세요"
+                        )
             with query_time_limit(self._store, _tool_query_timeout()):
                 result = read_conversation(
                     self._store,
@@ -570,64 +655,68 @@ class ToolRegistry:
             )
             self._conversation_search = result
             for candidate in result.get("candidate_pool", result.get("results", [])):
-                self._conversation_candidates[candidate["turn_id"]] = candidate
+                kept = self._conversation_candidates.get(candidate["turn_id"]) or {}
+                merged = dict(candidate)
+                if kept.get("evidence_quote"):  # 앞 검색에서 검증된 인용은 잃지 않는다
+                    merged["evidence_quote"] = kept["evidence_quote"]
+                self._conversation_candidates[candidate["turn_id"]] = merged
                 self._conversation_sessions.add(candidate["session_id"])
+            # 재정렬이 낸 인용문은 search.py가 원문에 글자 그대로 있는지 확인한 뒤에만 남는다
+            # (`_rerank`의 quote in source). 그래서 원문 읽기 없이도 인용 근거로 쓴다(1212-LG16).
+            for r in result.get("results", []):
+                quote = str(r.get("evidence_quote") or "")
+                if quote:
+                    entry = self._conversation_candidates.setdefault(
+                        r["turn_id"],
+                        {"turn_id": r["turn_id"], "session_id": r["session_id"],
+                         "turn_no": r["turn_no"]},
+                    )  # fmt: skip
+                    entry["evidence_quote"] = quote
+                    self._conversation_sessions.add(r["session_id"])
             return result
+        if executor in {"builtin:conversation_list_turns_own",
+                        "builtin:conversation_list_turns_admin"}:  # fmt: skip
+            from .conversation.listing import list_turns
+
+            with query_time_limit(self._store, _tool_query_timeout()):
+                listed = list_turns(
+                    self._store, self._org, str(run_ctx.get("actor") or ""), args,
+                    scope="admin" if executor.endswith("_admin") else "own",
+                )  # fmt: skip
+            # 목록에 나온 턴은 원문 읽기 대상 후보가 된다(검색 뒤에도 읽을 수 있게).
+            for t in listed.get("turns", []):
+                entry = self._conversation_candidates.setdefault(
+                    t["turn_id"],
+                    {"turn_id": t["turn_id"], "session_id": t["session_id"],
+                     "turn_no": t["turn_no"]},
+                )  # fmt: skip
+                entry["listed"] = True
+                for k in ("session_title", "occurred_at", "snippet_user", "snippet_answer"):
+                    if t.get(k):
+                        entry[k] = str(t[k])
+                self._conversation_sessions.add(t["session_id"])
+            return listed
         if executor in _MONITOR_EXECUTORS:
             from .monitoring import queries as monitoring
 
             name, scope = _MONITOR_EXECUTORS[executor]
             fn = getattr(monitoring, name)
+            actor = str(run_ctx.get("actor") or "")
             with query_time_limit(self._store, _tool_query_timeout()):
-                return fn(
-                    self._store, self._org, str(run_ctx.get("actor") or ""), args, scope=scope
-                )
+                result = fn(self._store, self._org, actor, args, scope=scope)
+            if scope == "admin":
+                # 1213 — 관제 관리자 도구도 대화 관리자 도구처럼 조회 사실을 남긴다(내용·결과 제외).
+                storeio.record_audit(
+                    self._store,
+                    "monitor_admin_query",
+                    organization_id=self._org,
+                    actor_id=actor,
+                    details={"tool": executor.removeprefix("builtin:"),
+                             "owner": str(args.get("owner") or "")},
+                )  # fmt: skip
+            return result
         if executor.startswith("builtin:"):
             raise ValueError(f"unknown builtin executor: {executor}")
         if executor == "http" or executor.startswith("mcp:"):
             raise ValueError(f"unsupported executor in v1: {executor}")
         raise ValueError(f"unknown executor: {executor}")
-
-    def _rag_search(
-        self, args: dict[str, Any], run_ctx: dict[str, Any]
-    ) -> dict[str, Any]:
-        """builtin:rag_search — 쿼리 임베딩 → 코사인 검색 → top-k.
-
-        임베딩/검색 실패는 빈 results로 degrade — 도구 자체는 ok=True를
-        반환해 모델이 '근거 없음'으로 답할 수 있게 한다."""
-        from . import rag
-
-        query = str(
-            args.get("query") or args.get("q") or args.get("text") or ""
-        ).strip()
-        if not query:
-            return {"query": "", "results": []}
-        try:
-            top_k = int(args.get("top_k") or args.get("k") or rag.DEFAULT_TOP_K)
-        except (TypeError, ValueError):
-            top_k = rag.DEFAULT_TOP_K
-        try:
-            threshold = float(args.get("threshold") or 0.0)
-        except (TypeError, ValueError):
-            threshold = 0.0
-        org = str((run_ctx or {}).get("organization_id") or self._org)
-        vec = rag.embed_query(query)
-        hits = (
-            rag.search_corpus(
-                self._store, org, vec, top_k=max(0, top_k), threshold=threshold
-            )
-            if vec
-            else []
-        )
-        return {
-            "query": query,
-            "results": [
-                {
-                    "chunk_id": h["chunk_id"],
-                    "document_id": h["document_id"],
-                    "score": h["score"],
-                    "text": str(h.get("content") or "")[: rag.SNIPPET_LEN],
-                }
-                for h in hits
-            ],
-        }

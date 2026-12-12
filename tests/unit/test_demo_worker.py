@@ -19,7 +19,7 @@ def test_handlers_are_runtime_only_without_radar():
     assert set(selected) == {RUNTIME_JOB_KIND}
 
 
-def test_cycle_order_is_purge_embed_dispatch():
+def test_cycle_order_is_dispatch_then_purge_embed():
     calls: list[str] = []
     handlers = {RUNTIME_JOB_KIND: lambda job: None}
     out = w.run_cycle(
@@ -31,7 +31,8 @@ def test_cycle_order_is_purge_embed_dispatch():
         embed=lambda s, cfg, st: calls.append(f"embed:{s}:{cfg}"),
         dispatch=lambda s, h: calls.append(f"dispatch:{sorted(h)}") or {"done": 1},
     )
-    assert calls == ["purge:store", "embed:store:settings", f"dispatch:['{RUNTIME_JOB_KIND}']"]
+    # 1213-LG24: 질문(job)을 먼저 처리하고 정리·임베딩은 뒤에(간격마다 한 번)
+    assert calls == [f"dispatch:['{RUNTIME_JOB_KIND}']", "purge:store", "embed:store:settings"]
     assert out == {"done": 1}
 
 
@@ -46,7 +47,20 @@ def test_cycle_shares_state_between_purge_and_embed():
         embed=lambda s, cfg, st: st.__setitem__("seen_purge", "conv_purge_at" in st),
         dispatch=lambda s, h: {},
     )
-    assert state == {"conv_purge_at": 1.0, "seen_purge": True}
+    assert state["conv_purge_at"] == 1.0 and state["seen_purge"] is True
+
+
+def test_background_work_runs_at_most_once_per_interval():
+    calls: list[str] = []
+    state: dict = {}
+    for _ in range(3):
+        w.run_cycle(
+            None, None, {}, state,
+            purge=lambda s, st: calls.append("purge"),
+            embed=lambda s, cfg, st: calls.append("embed"),
+            dispatch=lambda s, h: calls.append("dispatch") or {},
+        )  # fmt: skip
+    assert calls.count("dispatch") == 3 and calls.count("embed") == 1
 
 
 @pytest.mark.parametrize("dsn", ["data/local-demo/agentcenter_demo.db", "", "sqlite:///x.db"])

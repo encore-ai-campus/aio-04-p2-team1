@@ -464,7 +464,8 @@ def list_runs(
         list_params.append(status)
     rows = _rows(
         store,
-        "SELECT r.id, r.status, r.requested_model, r.response_model, s.id AS session_id,"
+        "SELECT r.id, r.status, r.requested_model, r.response_model, r.reasoning_effort,"
+        " s.id AS session_id,"
         f" {_RUN_TIME} AS observed_at, s.title AS session_title,"
         f" CASE WHEN {_ENDED} THEN 1 ELSE 0 END AS ended,"
         f" CASE WHEN {_STALE} THEN 1 ELSE 0 END AS stale,"
@@ -492,6 +493,7 @@ def list_runs(
                 "stale": bool(r.get("stale")),
                 "status": r.get("status"),
                 "model": r.get("response_model") or r.get("requested_model") or "",
+                "reasoning_effort": r.get("reasoning_effort") or None,  # 1213 P5
                 "session_id": r.get("session_id") or "",
                 "session_title": _title(r.get("session_title")) or "(제목 없음)",
                 "client": r.get("client_name") or "",
@@ -567,15 +569,31 @@ def usage_summary(
     없으면 가격표로 추정(USD). 실제 청구액과 다를 수 있다."""
     owner, admin = resolve_scope(store, organization_id, actor, args, scope)
     win = period(args, default_days=1, max_days=MAX_USAGE_DAYS)
+    group_by = str(args.get("group_by") or "").strip()
+    if group_by and group_by not in USAGE_GROUPS:
+        raise ValueError("unknown group_by")
+    compare = args.get("compare_previous") is True
+    inclusive = _upper(args) != "<"
+    since = win["from"]
+    prev_from = ""
+    if compare:  # 1213 A4 — 같은 길이의 바로 앞 기간
+        start, end = datetime.fromisoformat(win["from"]), datetime.fromisoformat(win["to"])
+        prev_from = (start - (end - start)).isoformat()
+        since = prev_from
+    all_rows = store.list_usage_since(organization_id, since)
     rows = [
         r
-        for r in store.list_usage_since(organization_id, win["from"])
-        if (
-            str(r.get("created_at") or "") < win["to"]
-            if _upper(args) == "<"
-            else str(r.get("created_at") or "") <= win["to"]
+        for r in all_rows
+        if str(r.get("created_at") or "") >= win["from"]
+        and (
+            str(r.get("created_at") or "") <= win["to"]
+            if inclusive
+            else str(r.get("created_at") or "") < win["to"]
         )
     ]
+    prev_rows = [
+        r for r in all_rows if prev_from <= str(r.get("created_at") or "") < win["from"]
+    ] if compare else []  # fmt: skip
     run_owner: dict[str, dict[str, str]] = {}
     if admin:  # 사용자별 집계 — run을 관측한 머신의 소유자 기준
         run_owner = {
@@ -598,7 +616,28 @@ def usage_summary(
             )
         }
         rows = [r for r in rows if str(r.get("run_id") or "") in owned]
+        prev_rows = [r for r in prev_rows if str(r.get("run_id") or "") in owned]
     pricing = _pricing(store)
+    run_session: dict[str, dict[str, str]] = {}
+    if group_by in ("session", "project"):
+        run_session = {
+            str(r["id"]): {
+                "session_id": str(r.get("session_id") or ""),
+                "title": _title(r.get("title")) or "(제목 없음)",
+                "project_id": str(r.get("project_id") or ""),
+                "project": str(r.get("project_name") or "") or "(프로젝트 없음)",
+            }
+            for r in _rows(
+                store,
+                "SELECT r.id, s.id AS session_id, s.title, s.project_id, p.name AS project_name"
+                " FROM runs r"
+                " LEFT JOIN agent_sessions s ON s.id=r.session_id"
+                " AND s.organization_id=r.organization_id"
+                " LEFT JOIN projects p ON p.id=s.project_id AND p.organization_id=r.organization_id"
+                " WHERE r.organization_id=?",
+                [organization_id],
+            )
+        }
 
     def bucket() -> dict[str, Any]:
         return {"records": 0, "input_tokens": None, "output_tokens": None, "cached_tokens": None,
@@ -609,7 +648,18 @@ def usage_summary(
     by_client: dict[str, dict[str, Any]] = {}
     by_owner: dict[str, dict[str, Any]] = {}
     owner_names: dict[str, str] = {}
+    by_group: dict[str, dict[str, Any]] = {}
+    group_names: dict[str, dict[str, str]] = {}
     missing_cost = 0
+
+    def add(b: dict[str, Any], r: dict[str, Any], cost: Decimal | None, currency: str) -> None:
+        b["records"] += 1
+        for k in ("input_tokens", "output_tokens", "cached_tokens"):
+            if r.get(k) is not None:
+                b[k] = (b[k] or 0) + int(r[k])
+        if cost is not None:
+            b["cost"][currency] = b["cost"].get(currency, Decimal(0)) + cost
+
     for r in rows:
         model = str(r.get("model_key") or "") or "(미확인)"
         client = str(r.get("provider_key") or "") or "(미확인)"
@@ -621,13 +671,16 @@ def usage_summary(
             who = run_owner.get(str(r.get("run_id") or ""), _UNOWNED)
             owner_names[who["user_id"]] = who["name"]
             groups.append(by_owner.setdefault(who["user_id"], bucket()))
+        if group_by:
+            key, label = _usage_group_key(group_by, r, run_session)
+            group_names[key] = label
+            groups.append(by_group.setdefault(key, bucket()))
         for b in (total, *groups):
-            b["records"] += 1
-            for k in ("input_tokens", "output_tokens", "cached_tokens"):
-                if r.get(k) is not None:
-                    b[k] = (b[k] or 0) + int(r[k])
-            if cost is not None:
-                b["cost"][currency] = b["cost"].get(currency, Decimal(0)) + cost
+            add(b, r, cost, currency)
+    previous = bucket()
+    for r in prev_rows:
+        cost, currency = _row_cost(pricing, r)
+        add(previous, r, cost, currency)
 
     def out(name: str, b: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -648,6 +701,29 @@ def usage_summary(
         {**out(owner_names.get(uid, uid), b), "user_id": uid}
         for uid, b in sorted(by_owner.items(), key=lambda kv: -(_tokens(kv[1]) or 0))[:5]
     ]
+    extra: dict[str, Any] = {}
+    if group_by == "day":  # 날짜순 전부(최대 90일)
+        extra["by_day"] = [
+            {**out(k, by_group[k]), "date": k} for k in sorted(by_group)
+        ]  # fmt: skip
+    elif group_by:
+        ranked = sorted(by_group.items(), key=lambda kv: -(_tokens(kv[1]) or 0))[:10]
+        extra[f"by_{group_by}"] = [{**out(group_names[k]["name"], b), **group_names[k]}
+                                   for k, b in ranked]  # fmt: skip
+    if compare:
+        now_tokens, prev_tokens = _tokens(total) or 0, _tokens(previous) or 0
+        extra["previous_period"] = {"from": prev_from, "to": win["from"]}
+        extra["previous_totals"] = out("previous", previous)
+        extra["change"] = {
+            "total_tokens": now_tokens - prev_tokens,
+            "total_tokens_pct": (
+                round((now_tokens - prev_tokens) * 100 / prev_tokens, 1) if prev_tokens else None
+            ),
+            "estimated_cost": {
+                cur: f"{_cost_of(total, cur) - _cost_of(previous, cur):.4f}"
+                for cur in sorted({*total["cost"], *previous["cost"]})
+            },
+        }
     return {
         "period": win,
         **_scope_info(store, organization_id, owner, admin=admin),
@@ -655,8 +731,101 @@ def usage_summary(
         "by_model": top(by_model),
         "by_client": top(by_client),
         **({"by_owner": owners_out} if admin else {}),
+        **extra,
         "records_without_cost": missing_cost,
         "note": "비용은 기록값과 가격표 추정값의 합이며 실제 청구액과 다를 수 있다.",
+    }
+
+
+USAGE_GROUPS = ("day", "session", "project")
+
+
+def _cost_of(bucket: dict[str, Any], currency: str) -> Decimal:
+    return Decimal(bucket["cost"].get(currency, Decimal(0)))
+
+
+def _usage_group_key(
+    group_by: str, r: dict[str, Any], run_session: dict[str, dict[str, str]]
+) -> tuple[str, dict[str, str]]:
+    """1213 P3·A4 — 사용량 1건의 묶음 키와 표시 정보. 날짜는 서버 현지 날짜(기간 계산과 같다)."""
+    if group_by == "day":
+        raw = str(r.get("created_at") or "")
+        try:
+            day = datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone().date()
+        except ValueError:
+            return "(미확인)", {"name": "(미확인)"}
+        return day.isoformat(), {"name": day.isoformat()}
+    info = run_session.get(str(r.get("run_id") or ""))
+    if group_by == "session":
+        if not info or not info["session_id"]:
+            return "", {"name": "(세션 미확인)", "session_id": ""}
+        return info["session_id"], {"name": info["title"], "session_id": info["session_id"]}
+    if not info or not info["project_id"]:
+        return "", {"name": "(프로젝트 없음)", "project_id": ""}
+    return info["project_id"], {"name": info["project"], "project_id": info["project_id"]}
+
+
+# ---- 조직 현황(관리자, 1213 A2) ----
+
+COLLECTOR_SILENT_MINUTES = 30
+
+
+def org_overview(
+    store: Any,
+    organization_id: str,
+    actor: str,
+    args: dict[str, Any],
+    *,
+    scope: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """오늘 조직 현황 — 실행 상태(현재)·오늘 세션 수·토큰/비용·수집기 상태·활동 구성원.
+
+    세션·실행·사용량 도구를 따로 세 번 부르던 질문("오늘 조직 현황")을 한 번 조회로 줄인다.
+    각 값은 해당 관제 도구와 같은 함수·규칙으로 계산한다."""
+    if scope != "admin":
+        raise ValueError("org_overview is organization scope only")
+    now = now or datetime.now(UTC)
+    authorize(store, organization_id, actor, "admin")
+    runs = list_runs(store, organization_id, actor, {"state": "working", "limit": 1},
+                     scope="admin", now=now)  # fmt: skip
+    sessions = list_sessions(store, organization_id, actor, {"day_offset": 0, "limit": 1},
+                             scope="admin")  # fmt: skip
+    usage = usage_summary(store, organization_id, actor, {"day_offset": 0}, scope="admin")
+    silent_before = (now - timedelta(minutes=COLLECTOR_SILENT_MINUTES)).isoformat()
+    conn = _rows(
+        store,
+        "SELECT COUNT(*) AS total,"
+        " SUM(CASE WHEN last_seen_at IS NULL OR last_seen_at<? THEN 1 ELSE 0 END) AS silent"
+        " FROM connectors WHERE organization_id=? AND revoked_at IS NULL",
+        [silent_before, organization_id],
+    )[0]
+    active = _rows(
+        store,
+        "SELECT COUNT(DISTINCT m.owner_user_id) AS n" + _SESSION_FROM
+        + " WHERE s.organization_id=? AND m.owner_user_id IS NOT NULL"
+        " AND COALESCE(s.ended_at, s.updated_at) >= ?",
+        [organization_id, sessions["period"]["from"]],
+    )[0]  # fmt: skip
+    return {
+        "scope": "organization",
+        "now_local": runs["period"]["now_local"],
+        "runs_now": {"state_counts": runs["state_counts"], "stale_count": runs["stale_count"]},
+        "today": {
+            "period": sessions["period"],
+            "sessions": sessions["total"],
+            "active_members": int(active["n"] or 0),
+            "usage": usage["totals"],
+            "records_without_cost": usage["records_without_cost"],
+        },
+        "collectors": {
+            "total": int(conn["total"] or 0),
+            "silent": int(conn["silent"] or 0),
+            "silent_minutes": COLLECTOR_SILENT_MINUTES,
+        },
+        "note": "실행 상태는 지금 기준(대시보드 '작업 중·대기·종료'), 세션·사용량·활동 구성원은 "
+        f"오늘 기준이다. 수집기는 {COLLECTOR_SILENT_MINUTES}분 넘게 수신이 없으면 silent로 센다. "
+        "비용은 예상값이다.",
     }
 
 
