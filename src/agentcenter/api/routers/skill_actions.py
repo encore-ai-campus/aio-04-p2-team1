@@ -47,7 +47,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from ...services.skill_registration import registration_status
-from ..deps import principal_id, require_org
+from ..deps import principal_id, require_machine_owner_or_operator, require_org
 from ..idempotency import IdempotencyGuard
 from ..pagination import parse_limit as _parse_limit
 
@@ -192,7 +192,7 @@ def register(app: FastAPI, ctx: Any) -> None:
     @app.post("/api/v1/radar/repos/{full_name:path}/skill-actions", status_code=201)
     async def create_skill_action(request: Request, full_name: str) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
@@ -241,6 +241,10 @@ def register(app: FastAPI, ctx: Any) -> None:
                 request,
                 details={"field": "machine_id"},
             )
+        denied = require_machine_owner_or_operator(request, ctx, store, scope, [machine_id])
+        if denied is not None:
+            guard.release()
+            return denied
         machine = store.get_machine(machine_id)
         if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
             guard.release()
@@ -396,13 +400,22 @@ def register(app: FastAPI, ctx: Any) -> None:
     @app.post("/api/v1/radar/skill-actions/{action_id}/cancel")
     async def cancel_skill_action(request: Request, action_id: str) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
         row = store.get_skill_action(action_id)
         if row is None or str(row.get("organization_id") or "") != scope.org_id:
             return ctx.err(404, "not_found", "skill action not found", request)
+        denied = require_machine_owner_or_operator(
+            request,
+            ctx,
+            store,
+            scope,
+            [str(row.get("machine_id") or "")],
+        )
+        if denied is not None:
+            return denied
         body = await request.body()
         guard = IdempotencyGuard.begin(
             request,

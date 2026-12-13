@@ -27,6 +27,8 @@ const SkillsGraph3D = lazy(() =>
 );
 import {
   applyFilters,
+  canManageSkillMachine,
+  effectiveSkillOrgRole,
   groupExtraCount,
   groupSkillInstallations,
   groupSourceIds,
@@ -39,6 +41,7 @@ import {
   skillTopic,
   topicLabel,
   skillTopicChoices,
+  type SkillAccount,
 } from "./model";
 import { EnabledSwitch } from "./components/EnabledSwitch";
 import { InstallDialog } from "./components/InstallDialog";
@@ -118,11 +121,33 @@ export default function SkillManager() {
   const { data, loading, error, status } = useApi<SkillsResponse>(listPath, 10_000);
   const machines = useApi<Page<{ id: string; name: string; owner_user_id?: string | null }>>("/api/v1/machines?limit=200", 10_000);
   const members = useApi<{ items: { user_id: string; display_name: string; email: string; role: string }[] }>("/api/v1/org/members", false);
+  const account = useApi<SkillAccount>("/api/v1/me", false);
 
   const machineOwners = useMemo(
     () => new Map((machines.data?.items ?? []).map((m) => [m.id, m.owner_user_id ?? ""])),
     [machines.data],
   );
+  const knownMachineOwners = useMemo(() => {
+    const owners = new Map(machineOwners);
+    for (const item of data?.items ?? []) {
+      if (item.machine_id && typeof item.owner_user_id === "string" && !owners.has(item.machine_id)) {
+        owners.set(item.machine_id, item.owner_user_id);
+      }
+    }
+    return owners;
+  }, [machineOwners, data]);
+  const accountReady = !account.loading && !account.error && !!account.data?.user?.id;
+  const authzAccount = accountReady && account.data ? account.data : undefined;
+  const effectiveRole = effectiveSkillOrgRole(authzAccount);
+  const canManageMachine = (machine: string | undefined, itemOwner?: string | null) =>
+    canManageSkillMachine(authzAccount, machine, knownMachineOwners, itemOwner);
+  const manageDisabledReason = (machine: string | undefined, itemOwner?: string | null) => {
+    if (canManageMachine(machine, itemOwner)) return undefined;
+    if (account.loading) return t("common.loading");
+    if (!accountReady) return t("inlineSkill.permissionFailed");
+    return effectiveRole === "viewer" ? t("personalInstall.notOwner") : t("skills.op.forbidden");
+  };
+  const operatorReadOps = effectiveRole === "operator";
   // 사용자 필터 드롭다운은 머신을 하나라도 소유한 사용자만 표시 —
   // 머신 없는 사용자는 수집 데이터를 낼 수 없어 선택 의미가 없다.
   const machineOwnerIds = new Set(
@@ -181,12 +206,18 @@ export default function SkillManager() {
   const foundSelected = selectedGroup ? resolveInstallation(selectedGroup, selectedKey) : null;
   if (foundSelected && !error) lastSelected.current = foundSelected;
   const selected = resolveSkillDetail(selectedKey, foundSelected, lastSelected.current, loading, error);
+  const selectedManageReason = selected
+    ? manageDisabledReason(selected.machine_id, selected.owner_user_id)
+    : undefined;
   const detailDialogRef = useDialogFocus(selected !== null);
   // 카드의 삭제 버튼 → 화면 중앙 삭제 확인 팝업(상세 모달과 별개).
   // 확인창은 열 때 지목한 설치에 고정한다 — 갱신으로 primary가 바뀌어도
   // 확인한 대상과 삭제되는 대상이 달라지면 안 된다.
   const confirmGroup = confirmKey ? items.find((i) => matchesSkillKey(i, confirmKey)) ?? null : null;
   const confirmItem = confirmGroup ? resolveInstallation(confirmGroup, confirmKey) : null;
+  const confirmManageReason = confirmItem
+    ? manageDisabledReason(confirmItem.machine_id, confirmItem.owner_user_id)
+    : undefined;
   const confirmDialogRef = useDialogFocus(confirmItem !== null);
   useEffect(() => {
     if (error || (!loading && !foundSelected)) {
@@ -230,6 +261,9 @@ export default function SkillManager() {
     onAccepted?: (record: SkillOpRecord) => void,
   ): Promise<SkillOpRecord | null> => {
     if (readOnlyPreview && !(localSkillManage && (op === "set_enabled" || op === "uninstall"))) { setNotice(t("skills.previewReadOnly")); return null; }
+    const payloadMachine = String(payload.machine_id ?? "");
+    const ownershipBlocked = manageDisabledReason(payloadMachine);
+    if (ownershipBlocked) { setNotice(ownershipBlocked); return null; }
     const key = skillKey({ source_id: String(payload.source_id ?? ""), name: String(payload.name ?? ""),
       machine_id: String(payload.machine_id ?? "") });
     if (controllers.current.has(key)) return null;
@@ -282,9 +316,10 @@ export default function SkillManager() {
       <SkillDetail
         key={`${skillKey(selected)}:${deleteRequested ? "delete" : "detail"}`}
         item={selected}
-        fileActionsDisabled={readOnlyPreview}
-        disabledReason={readOnlyPreview && !localSkillManage ? t("skills.previewReadOnly") : !sources.some((s) => s.id === selected.source_id && s.machine_id === selected.machine_id && s.reachable === true)
-          ? t("skills.sourceUnavailable") : undefined}
+        fileActionsDisabled={readOnlyPreview || !operatorReadOps}
+        recoveryAvailable={operatorReadOps}
+        disabledReason={readOnlyPreview && !localSkillManage ? t("skills.previewReadOnly") : selectedManageReason ?? (!sources.some((s) => s.id === selected.source_id && s.machine_id === selected.machine_id && s.reachable === true)
+          ? t("skills.sourceUnavailable") : undefined)}
         operation={operations[skillKey(selected)]}
         initialConfirmDelete={deleteRequested}
         onOp={(op,payload)=>runOp(op,payload,op === "uninstall" ? () => {
@@ -298,7 +333,7 @@ export default function SkillManager() {
   ) : null;
 
   const confirmDelete = async () => {
-    if (!confirmItem || confirmBusy) return;
+    if (!confirmItem || confirmBusy || confirmManageReason) return;
     setConfirmBusy(true);
     let accepted = false;
     try {
@@ -328,9 +363,10 @@ export default function SkillManager() {
       <h2 id="skill-confirm-title">{t("skills.deleteDialog.title", { name: confirmItem.name })}</h2>
       <p>{t("skills.delete.body", { name: confirmItem.name })}</p>
       <p className="panel-sub">{t("skills.delete.pendingNote")}</p>
+      {confirmManageReason && <p className="notice" role="status">{confirmManageReason}</p>}
       <div className="skill-confirm-actions">
         <button type="button" disabled={confirmBusy} onClick={() => setConfirmKey(null)}>{t("skills.delete.cancel")}</button>
-        <button type="button" className="skill-danger" disabled={confirmBusy} onClick={() => void confirmDelete()}>
+        <button type="button" className="skill-danger" disabled={confirmBusy || !!confirmManageReason} onClick={() => void confirmDelete()}>
           {confirmBusy ? t("skills.detail.saving") : t("skills.delete.confirm")}
         </button>
       </div>
@@ -486,6 +522,8 @@ export default function SkillManager() {
                       const operation = operations[key];
                       const pending = !!operation && !skillOpSettled(operation);
                       const available = sources.some((s) => s.id === it.source_id && s.machine_id === it.machine_id && s.reachable === true);
+                      const manageReason = manageDisabledReason(it.machine_id, it.owner_user_id);
+                      const manageBlocked = !!manageReason;
                       // 우선순위: 수집기 선언 → 같은 스킬 설치 → 카탈로그 매치 → GitHub 수집값.
                       // GitHub 값은 표시 전용이며 위 값들을 덮어쓰지 않는다.
                       const declaredLicense = it.license?.trim() || licenseByName.get(it.name);
@@ -566,7 +604,7 @@ export default function SkillManager() {
                               </button>
                               <EnabledSwitch
                                 enabled={enabled}
-                                disabled={(readOnlyPreview && !localSkillManage) || pending || !available}
+                                disabled={(readOnlyPreview && !localSkillManage) || pending || !available || manageBlocked}
                                 label={it.name}
                                 onToggle={() => {
                                   void (async () => {
@@ -584,11 +622,12 @@ export default function SkillManager() {
                                   })();
                                 }}
                               />
-                              <button type="button" className="skill-danger" disabled={(readOnlyPreview && !localSkillManage) || pending || !available}
+                              <button type="button" className="skill-danger" disabled={(readOnlyPreview && !localSkillManage) || pending || !available || manageBlocked}
                                 onClick={() => setConfirmKey(key)}>{t("skills.detail.delete")}</button>
                             </span>
                           </footer>
                           {!available && <p className="panel-sub">{t("skills.sourceUnavailable")}</p>}
+                          {manageReason && <p className="panel-sub" role="status">{manageReason}</p>}
                           <SkillOperationStatus operation={operation} />
                         </article>
                       );
@@ -646,7 +685,7 @@ export default function SkillManager() {
       {confirmModal}
       <details className="panel" onToggle={(e) => setShowHistory(e.currentTarget.open)}>
         <summary>{t("skills.serverHistory")}</summary>
-        {showHistory && <SkillHistory key={machineId} machineId={machineId} />}
+        {showHistory && <SkillHistory key={machineId} machineId={machineId} recoveryAvailable={operatorReadOps} />}
       </details>
     </div>
   );

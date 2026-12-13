@@ -101,6 +101,49 @@ export function skillEnabled(it: SkillItem): boolean {
   return it.enabled !== false;
 }
 
+/* ---------------- 소유 머신 관리 권한 힌트 ---------------- */
+
+export interface SkillAccount {
+  user?: { id?: string; role?: string };
+  current_org_id?: string;
+  organizations?: { id: string; role: string }[];
+}
+
+const SKILL_ROLE_RANK: Record<string, number> = { viewer: 0, approver: 1, operator: 2 };
+const SKILL_USER_ROLE_TO_RBAC: Record<string, string> = { admin: "operator", lead: "approver", member: "viewer" };
+
+/** deps.py의 전역 role 승격 규칙을 UI 힌트로 복제한다.
+ *  서버 권한이 최종 판정이며, 멤버십이 없으면 전역 admin이라도 조직 권한이 없다. */
+export function effectiveSkillOrgRole(account: SkillAccount | null | undefined): string {
+  const membership = account?.organizations?.find((org) => org.id === account?.current_org_id);
+  if (!membership) return "";
+  let role = membership.role || "viewer";
+  const promoted = SKILL_USER_ROLE_TO_RBAC[account?.user?.role || ""];
+  if ((SKILL_ROLE_RANK[promoted] ?? -1) > (SKILL_ROLE_RANK[role] ?? -1)) role = promoted;
+  return role;
+}
+
+/** exact-viewer 소유 머신 또는 operator+만 mutation 버튼을 볼 수 있다는 UI 힌트.
+ *  approver는 skill-ops-authz-v1에서 의도적으로 확장하지 않는다. owner_user_id가
+ *  없는(또는 아직 로드되지 않은) 머신은 fail-closed로 비활성화한다. */
+export function canManageSkillMachine(
+  account: SkillAccount | null | undefined,
+  machineId: string | undefined,
+  ownerByMachine: Map<string, string>,
+  itemOwner?: string | null,
+): boolean {
+  const role = effectiveSkillOrgRole(account);
+  if (role === "operator") return true;
+  if (role !== "viewer") return false;
+  const userId = account?.user?.id || "";
+  if (!userId || !machineId) return false;
+  // /machines는 소유권의 canonical 디렉터리다. 페이지에 머신이 있으면
+  // inventory 행의 owner_user_id보다 우선하고, 페이지 밖 머신만 inventory
+  // 값으로 폴백한다(목록의 owner 필드는 UI 힌트일 뿐 증거가 아니다).
+  const owner = ownerByMachine.get(machineId) ?? itemOwner ?? "";
+  return owner !== "" && owner === userId;
+}
+
 export function skillTopic(it: SkillItem): string {
   return classifyTopic(it.name, it.description);
 }

@@ -21,12 +21,13 @@ from fastapi.responses import JSONResponse
 
 from ....services.approvals import approval_to_json
 from ....services.operations import (
+    _MAX_TARGETS,
     OPERATION_STATUSES,
     OperationError,
     create_operation,
     get_operation_or_error,
 )
-from ...deps import principal_id, require_org
+from ...deps import principal_id, require_machine_owner_or_operator, require_org
 from ...pagination import next_cursor
 from ...pagination import parse_cursor as _parse_cursor
 from ...pagination import parse_limit as _parse_limit
@@ -45,7 +46,7 @@ def register(app: FastAPI, ctx: Any) -> None:
     @app.post("/api/v1/operations")
     async def create_operation_route(request: Request) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
@@ -60,6 +61,21 @@ def register(app: FastAPI, ctx: Any) -> None:
             guard.release()
             return err
         assert payload is not None
+        raw_targets = payload.get("targets")
+        target_machine_ids = [
+            str(target.get("machine_id") or "")
+            for target in raw_targets
+            if isinstance(target, dict)
+        ] if isinstance(raw_targets, list) else []
+        # Oversized target lists are rejected by create_operation before any target
+        # mutation, so do not spend one machine lookup per attacker-controlled id.
+        if isinstance(raw_targets, list) and len(raw_targets) <= _MAX_TARGETS:
+            denied = require_machine_owner_or_operator(
+                request, ctx, store, scope, target_machine_ids
+            )
+            if denied is not None:
+                guard.release()
+                return denied
         try:
             result = create_operation(
                 store,

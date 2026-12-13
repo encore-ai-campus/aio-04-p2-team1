@@ -45,11 +45,12 @@ from ....services.dispatch import DispatchError, apply_operation
 from ....services.operations import (
     OperationError,
     cancel_operation,
+    operation_covered_machine_ids,
     request_scan,
     retry_operation,
 )
 from ....services.recovery import RecoveryError, execute_rollback, prepare_rollback
-from ...deps import principal_id, require_org
+from ...deps import principal_id, require_machine_owner_or_operator, require_org
 from .common import (
     _approval_error,
     _begin_guard,
@@ -61,6 +62,28 @@ from .common import (
     _recovery_error,
     _target_json,
 )
+
+
+def _existing_operation_owner_guard(
+    request: Request, ctx: Any, store: Any, scope: Any, operation_id: str
+) -> JSONResponse | None:
+    """기존 operation의 현재 target machine 소유권 검사.
+
+    대상이 없거나 operation이 조직에 없으면 여기서 판단하지 않고 기존 서비스의
+    not_found/invalid_state 의미를 유지한다. rollback 원본 target도 포함해
+    viewer가 다른 사람 머신의 쓰기 결과를 복원 명령으로 바꾸지 못하게 한다."""
+    operation = store.get_change_operation(operation_id)
+    if operation is None or str(operation.get("organization_id") or "") != scope.org_id:
+        return None
+    machine_ids = operation_covered_machine_ids(store, scope.org_id, operation_id)
+    return require_machine_owner_or_operator(
+        request,
+        ctx,
+        store,
+        scope,
+        machine_ids,
+        operation_id=operation_id,
+    )
 
 
 def register(app: FastAPI, ctx: Any) -> None:
@@ -200,13 +223,16 @@ def register(app: FastAPI, ctx: Any) -> None:
         body: {approval_id?, plan_hash?, expected_version} — expected_version은
         필수(06 §4.1 'apply 요청은 expected_version을 받는다'). CAS·명령
         원장·outbox는 services.dispatch.apply_operation의 단일 tx에서
-        원자 커밋된다(FR-005)."""
+        원자 커밋된다(FR-005). viewer는 모든 대상 머신을 현재 소유해야 한다."""
         store = request.app.state.store
         settings = request.app.state.settings
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        if denied is not None:
+            return denied
         body = await request.body()
         guard = _begin_guard(request, store, scope, body)
         if isinstance(guard, JSONResponse):
@@ -293,12 +319,15 @@ def register(app: FastAPI, ctx: Any) -> None:
         """cancel — 쓰기 전 cancelled, 쓰기 후 증거 기반 분류 (FR-010).
 
         본문은 선택 — 취소 사유는 reason 필드로 받되 상태 판정에는 쓰지
-        않는다. JSON이 아닌 본문은 422."""
+        않는다. JSON이 아닌 본문은 422. viewer는 모든 대상 머신 소유자여야 한다."""
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        if denied is not None:
+            return denied
         body = await request.body()
         guard = _begin_guard(request, store, scope, body)
         if isinstance(guard, JSONResponse):
@@ -348,13 +377,17 @@ def register(app: FastAPI, ctx: Any) -> None:
         rollback_pending.
         execute: {mode:"execute", approval_id, plan_hash, expected_version}
         → 별도 Idempotency-Key 아래 승인·해시·버전 검증 후 복원 command
-        발행, 202 rollback_pending(재조회 확인까지 상태 유지)."""
+        발행, 202 rollback_pending(재조회 확인까지 상태 유지). viewer는 모든
+        원본 대상 머신을 현재 소유해야 한다."""
         store = request.app.state.store
         settings = request.app.state.settings
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        if denied is not None:
+            return denied
         body = await request.body()
         guard = _begin_guard(request, store, scope, body)
         if isinstance(guard, JSONResponse):
@@ -489,12 +522,16 @@ def register(app: FastAPI, ctx: Any) -> None:
     @app.post("/api/v1/operations/{operation_id}/retry")
     async def retry_operation_route(operation_id: str, request: Request) -> Any:
         """retry — 실패·중단 작업을 parent_operation_id로 연결된 새
-        planned operation으로 재시도 (07 §6 '재시도는 새 ID')."""
+        planned operation으로 재시도 (07 §6 '재시도는 새 ID'). viewer는 모든
+        원본 대상 머신을 현재 소유해야 한다."""
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        if denied is not None:
+            return denied
         body = await request.body()
         guard = _begin_guard(request, store, scope, body)
         if isinstance(guard, JSONResponse):
