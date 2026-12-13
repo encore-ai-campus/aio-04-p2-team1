@@ -307,6 +307,80 @@ def test_max_tokens_rejected_is_swapped_and_remembered(monkeypatch):
     client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
 
 
+def test_sequential_param_rejections_do_not_consume_retry_budget(monkeypatch):
+    """gpt-6-luna 회귀 — max_tokens 거절 뒤 temperature 거절이 연속으로 와도
+    파라미터 폴백은 재시도 예산을 소비하지 않아 max_retries=1로 성공해야 한다.
+
+    수정 전: 폴백 continue가 attempt를 소비해 2회 연속 거절 시 루프가 고갈되고
+    last_err=None인 채 'llm call failed: None'으로 실패했다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-seq", base_url="https://llm.seq/v1", api_key="k")
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+    reject_tokens = _chat_response({}, status_code=400)
+    reject_tokens.text = (
+        '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported '
+        'with this model. Use \'max_completion_tokens\' instead."}}'
+    )
+    reject_temp = _chat_response({}, status_code=400)
+    reject_temp.text = '{"error":{"message":"`temperature` is deprecated for this model."}}'
+    ok = _chat_response({"content": "성공", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [reject_tokens, reject_temp, ok])
+    result, _ = OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+        model=model, messages=MESSAGES, tools=TOOLS
+    )
+    assert result.content == "성공"
+    assert len(calls) == 3
+    # 최종 요청은 두 파라미터가 모두 교정돼 있다
+    final = calls[2]["json"]
+    assert "max_tokens" not in final and "max_completion_tokens" in final
+    assert "temperature" not in final
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+
+
+def test_complete_sequential_param_rejections_succeed_with_budget_intact(monkeypatch):
+    """complete() 경로도 동일 — assistant_graph가 max_retries=1로 이 경로를 쓴다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-seq-plain", base_url="https://llm.seqp/v1", api_key="k")
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+    reject_tokens = _chat_response({}, status_code=400)
+    reject_tokens.text = (
+        '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported '
+        'with this model. Use \'max_completion_tokens\' instead."}}'
+    )
+    reject_temp = _chat_response({}, status_code=400)
+    reject_temp.text = '{"error":{"message":"`temperature` is deprecated for this model."}}'
+    ok = _chat_response({"content": "plain ok", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [reject_tokens, reject_temp, ok])
+    out, _usage = OpenAICompatClient(max_retries=1, backoff=0).complete(
+        model=model, system="sys", user="hi"
+    )
+    assert len(calls) == 3
+    final = calls[2]["json"]
+    assert "max_tokens" not in final and "max_completion_tokens" in final
+    assert "temperature" not in final
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+
+
+def test_transient_budget_still_bounded(monkeypatch):
+    """일시 오류(5xx) 재시도는 폴백과 무관하게 max_retries에 그대로 제한된다."""
+    model = ModelConfig(model="m-5xx", base_url="https://llm.5xx/v1", api_key="k")
+    err = _chat_response({}, status_code=500)
+    err.text = "server error"
+    calls = _fake_httpx(monkeypatch, [err, err, err])
+    with pytest.raises(LLMError):
+        OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+            model=model, messages=MESSAGES, tools=TOOLS
+        )
+    # max_retries=1 → 최대 2회 전송
+    assert len(calls) == 2
+
+
 def test_other_400_is_still_an_error(monkeypatch):
     bad = _chat_response({}, status_code=400)
     bad.text = '{"error":{"message":"invalid model"}}'
