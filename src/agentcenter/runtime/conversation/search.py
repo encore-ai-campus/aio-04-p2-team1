@@ -40,6 +40,7 @@ MAX_QUERY_CHARS = 500
 MAX_TOP_K = 3
 DEFAULT_TOP_K = 3
 CANDIDATE_LIMIT = 20
+MAX_CHUNK_CANDIDATES = 96  # Existing vector64 + lexical32; no extra search.
 SMALL_SCOPE_CHUNKS = 128
 # 시간 초과 뒤 다시 시도할 최소 남은 시간 — 이보다 적으면 다시 해도 또 넘는다(1213-LG28 D01-C).
 SEARCH_RETRY_MIN_MS = 400
@@ -160,6 +161,7 @@ def _search_chunks(
     agent: str,
     top_k: int,
     started: float,
+    echo_text: str = "",
 ) -> dict[str, Any]:
     """Real HNSW + GIN branches, identical SQL ACLs, separate score meanings."""
     from ...services.conversation_embedding import CHUNK_VERSION
@@ -451,7 +453,7 @@ def _search_chunks(
             -float(r.get("lexical_score") or 0),
             r["turn_id"],
         ),
-    )[:20]
+    )[:MAX_CHUNK_CANDIDATES]
     at = time.monotonic()
     # Recheck source hash + ACLs when hydrating, before exposing any source text.
     hydrated = []
@@ -467,7 +469,7 @@ def _search_chunks(
                 rows = c.execute(
                     "SELECT DISTINCT t.id,t.content_hash,t.agent_session_id,"
                     "t.turn_no,t.occurred_at,t.user_text,t.final_answer_text,"
-                    "a.client_name AS agent,s.title AS session_title,"
+                    "a.client_name AS agent,m.owner_user_id,s.title AS session_title,"
                     " s.started_at AS session_started_at"
                     + join.replace(
                         " WHERE ",
@@ -483,10 +485,24 @@ def _search_chunks(
             diag["database_error_stage"] = "hydrate"
             return finish(_error("vector_search_unavailable"))
         lookup = {r["id"]: dict(r) for r in rows}
+        echo = _echo_key(echo_text)
         for r in ranked:
             row = lookup.get(r["turn_id"])
             if row and row["content_hash"] == r["content_hash"]:
+                if echo and echo in _echo_key(str(row.get("final_answer_text") or "")):
+                    diag["question_echo_excluded"] = diag.get("question_echo_excluded", 0) + 1
+                    continue
                 hydrated.append({**row, **r, "id": r["turn_id"]})
+        # 질문 목록(시험 안내) 턴은 질문 표현이 달라도 걸린다 — 다른 후보가 있으면 뺀다(LG28 A).
+        listed = [h for h in hydrated if _is_question_list(h)]
+        if listed and len(listed) < len(hydrated):
+            hydrated = [h for h in hydrated if not _is_question_list(h)]
+            diag["question_list_excluded"] = len(listed)
+    diag["content_dedup_method"] = "owner_time_exact_user_answer"
+    diag["content_dedup_candidates"] = len(hydrated)
+    hydrated, duplicates = _deduplicate_sources(hydrated)
+    diag["content_duplicates_excluded"] = duplicates
+    hydrated = hydrated[:CANDIDATE_LIMIT]
     timing["hydrate_ms"] = round((time.monotonic() - at) * 1000, 2)
     rerank = {"status": "disabled_for_latency_target"}
     if hydrated and literal and getattr(settings, "conversation_chunk_rerank_enabled", False):
@@ -537,6 +553,24 @@ def _search_chunks(
     )
     _audit(store, org, actor, "admin" if admin else "own", pool[:top_k])
     return finish(out)
+
+
+def _deduplicate_sources(rows: list[Any]) -> tuple[list[Any], int]:
+    """Keep the first ranked copy of one event, without collapsing code whitespace or history."""
+    kept: list[Any] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for row in rows:
+        user = str(row.get("user_text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        answer = str(row.get("final_answer_text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        occurred_at = str(row.get("occurred_at") or "")
+        if not occurred_at or not (user or answer):
+            kept.append(row)
+            continue
+        key = (str(row.get("owner_user_id") or ""), occurred_at, user, answer)
+        if key not in seen:
+            seen.add(key)
+            kept.append(row)
+    return kept, len(rows) - len(kept)
 
 
 def _rerank_request(settings: Any, query: str, rows: list[Any], timeout: float) -> Any:
@@ -730,7 +764,10 @@ def search_conversations(
     args: dict[str, Any],
     *,
     admin: bool,
+    echo_text: str = "",
 ) -> dict[str, Any]:
+    """echo_text: 지금 질문 원문. 답 본문에 이 문장을 그대로 담은 턴(시험 질문 목록·보고 등)은
+    질문을 인용한 기록이지 답의 근거가 아니라서 뺀다(1213-LG28, 15문항 중 6건 오염)."""
     started = time.monotonic()
     user_id = authorize_user(store, organization_id, actor, admin=admin)
     scope = "admin" if admin else "own"
@@ -791,6 +828,7 @@ def search_conversations(
             agent=agent,
             top_k=top_k,
             started=started,
+            echo_text=echo_text,
         )
     try:
         version = conversation_text_version(settings, search=True)
@@ -992,6 +1030,38 @@ def search_conversations(
         out["below_min_score"] = below
         out["min_score"] = min_score
     return out
+
+
+_ECHO_STRIP = re.compile(r"[\W_]+")
+_ECHO_MIN_CHARS = 10
+
+
+def _echo_key(text: str) -> str:
+    """공백·문장부호를 뺀 비교 키. 짧은 질문(10자 미만)은 우연히 겹치므로 빈 키."""
+    key = _ECHO_STRIP.sub("", text)
+    return key if len(key) >= _ECHO_MIN_CHARS else ""
+
+
+_QUESTION_ITEM = re.compile(
+    r"(?m)^\s*(?:\d+[.)]|[-*]|\|(?:[^|\n]{0,12}\|)?)\s*\**[`\"「]?([^\n`|]{4,120}?)\?"
+)
+_QUESTION_CONTEXT = re.compile(
+    r"테스트|시험|재시작|질문\s*(?:예시|줘|목록|해\s*(?:주세요|봐))|질문해|물어보"
+)
+
+
+def _is_question_list(turn: dict[str, Any]) -> bool:
+    """시험할 질문 목록을 주고받은 턴인가 — 번호 목록·표의 질문 2개 이상 + '질문' + 시험 맥락.
+
+    운영 대화 2,328턴 실측: 해당 38턴이 모두 챗봇 시험 질문 목록이었고, 학습 세션의 질문형 소제목
+    (예: '2. 왜 사용할까?')은 시험 맥락 조건으로 걸리지 않았다(조건 없이는 42턴 오탐)."""
+    user = str(turn.get("user_text") or "")
+    answer = str(turn.get("final_answer_text") or "")
+    return (
+        len(_QUESTION_ITEM.findall(answer)) >= 2
+        and ("질문" in answer or "문항" in answer)
+        and bool(_QUESTION_CONTEXT.search(user) or _QUESTION_CONTEXT.search(answer[:400]))
+    )
 
 
 def _estimated_chunks(store: Any, c: Any) -> int:

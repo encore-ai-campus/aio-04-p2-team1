@@ -808,3 +808,121 @@ def test_small_corpus_ranks_whole_scope_exactly_instead_of_hnsw(monkeypatch):
     assert exact and "MATERIALIZED" not in exact[0]  # 임시 파일 없이 top-N 정렬
 
 
+
+
+def test_lg28_turn_quoting_the_question_in_full_answer_is_excluded(monkeypatch):
+    """답 본문 깊숙이 지금 질문을 그대로 담은 턴(시험 질문 목록)은 검색 단계에서 뺀다."""
+    store = FakeStore()
+    question = "내 대화에서 수집기 문제를 어떻게 결론 냈지?"
+    chunks = [{"turn_id": t, "content_hash": "h", "start_char": 0, "end_char": 4,
+               "chunk_text": "근거원문", "score": .6, "lexical_score": .9} for t in ("t1", "t2")]
+    meta = {**row(1), "id": "t2", "content_hash": "h",
+            "final_answer_text": "시험 질문입니다.\n1. `" + question + "`\n2. 다음"}
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        return [{**row(1), "content_hash": "h"}, meta] if "SELECT DISTINCT" in sql else chunks
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = srch.search_conversations(store, settings, ORG, "user:a", {"query": "수집기 결론"},
+                                    admin=False, echo_text=question)
+    assert [r["turn_id"] for r in out["results"]] == ["t1"]
+    assert out["search_diagnostics"]["question_echo_excluded"] == 1
+
+
+def test_lg28_question_list_turn_is_dropped_only_when_other_candidates_remain(monkeypatch):
+    listing = {"user_text": "테스트할 질문 다시 줘",
+               "final_answer_text": "질문 목록\n1. 쿠버네티스 얘기했어?\n2. 그 얘기는 언제야?"}
+    real = {"user_text": "배포", "final_answer_text": "쿠버네티스 배포를 마쳤습니다."}
+    assert srch._is_question_list(listing) and not srch._is_question_list(real)
+    assert not srch._is_question_list({"user_text": "설명해줘",
+        "final_answer_text": "질문\n1. 왜 사용할까?\n2. 어떻게 동작할까?"})  # fmt: skip
+
+
+@pytest.mark.parametrize("change", [
+    {"owner_user_id": "another-owner"},
+    {"occurred_at": "2026-12-02T00:00:00Z"},
+    {"user_text": "another question"},
+    {"final_answer_text": "another answer"},
+    {"final_answer_text": "if ready:\n    run()"},
+])
+def test_content_dedup_preserves_distinct_owner_time_question_answer_and_indentation(change):
+    original = dict(row(1), final_answer_text="if ready:\n  run()")
+    distinct = {**original, "id": "other", **change}
+    kept, removed = srch._deduplicate_sources([original, distinct])
+    assert kept == [original, distinct] and removed == 0
+
+
+def test_content_dedup_keeps_first_identity_and_only_normalizes_line_endings():
+    original = dict(row(1), user_text="question\r\nline", final_answer_text="answer\r\nline")
+    duplicate = dict(row(2), user_text="question\nline", final_answer_text="answer\nline")
+    before = [dict(original), dict(duplicate)]
+    kept, removed = srch._deduplicate_sources([original, duplicate])
+    assert kept == [original] and removed == 1
+    assert [original, duplicate] == before
+
+
+@pytest.mark.parametrize("change", [
+    {"occurred_at": None}, {"user_text": "", "final_answer_text": ""},
+])
+def test_content_dedup_keeps_missing_event_time_or_empty_source(change):
+    items = [{**row(i), **change} for i in (1, 2)]
+    assert srch._deduplicate_sources(items) == (items, 0)
+
+
+def test_chunk_content_dedup_backfills_beyond_old_twenty_candidate_cutoff(monkeypatch):
+    store = FakeStore()
+    chunks = [{"turn_id": f"t{i}", "content_hash": "h", "start_char": 0,
+               "end_char": 4, "chunk_text": "evidence", "score": .95 - i * .01}
+              for i in range(1, 25)]
+    sources = [dict(row(i), content_hash="h", final_answer_text="same" if i <= 21 else f"a{i}")
+               for i in range(1, 25)]
+    before = [dict(item) for item in sources]
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return sources
+        return [] if "WITH lexical_hits" in sql else chunks
+
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, True))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "q", "top_k": 3}, settings=settings)
+    assert [r["turn_id"] for r in out["results"]] == ["t1", "t22", "t23"]
+    assert [r["turn_id"] for r in out["candidate_pool"]] == ["t1", "t22", "t23", "t24"]
+    assert out["has_more"] and out["candidate_count"] == 4
+    diag = out["search_diagnostics"]
+    assert diag["content_duplicates_excluded"] == 20 and diag["content_dedup_candidates"] == 24
+    assert sources == before and "owner_user_id" not in out["results"][0]
+    hydration = [(q, p) for q, p in store.cur.log if "SELECT DISTINCT" in q]
+    assert len(hydration) == 1 and len(hydration[0][1][-1]) == 24
+    assert "m.owner_user_id" in hydration[0][0]
+    assert "k.content_hash=t.content_hash" in hydration[0][0]
+
+
+def test_chunk_content_dedup_ignores_stale_high_score_source_before_selecting_copy(monkeypatch):
+    store = FakeStore()
+    chunks = [{"turn_id": f"t{i}", "content_hash": "h", "start_char": 0,
+               "end_char": 4, "chunk_text": "evidence", "score": .9 - i * .1}
+              for i in (1, 2)]
+    sources = [dict(row(1), content_hash="changed"), dict(row(2), content_hash="h")]
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return sources
+        return [] if "WITH lexical_hits" in sql else chunks
+
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, True))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "q"}, settings=settings)
+    assert [r["turn_id"] for r in out["results"]] == ["t2"]
+    assert out["search_diagnostics"]["content_duplicates_excluded"] == 0
