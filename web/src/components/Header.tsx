@@ -7,11 +7,11 @@ import { Icon, LogoMark } from "./icons";
 
 /** 로컬 수집기 다운로드 — GitHub Releases 에셋. 플랫폼 미감지 시 릴리스 페이지. */
 const COLLECTOR_DOWNLOADS = {
-  macos: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-macos-universal",
-  windows: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-windows-x86_64.exe",
-  linuxX64: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-linux-x86_64",
-  linuxArm: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-linux-aarch64",
-  page: "https://github.com/dokaeby/agentcenter/releases/tag/collector-v0.1.10",
+  macos: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-macos-universal",
+  windows: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-windows-x86_64.exe",
+  linuxX64: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-linux-x86_64",
+  linuxArm: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-linux-aarch64",
+  page: "https://github.com/dokaeby/agentcenter/releases/tag/collector-v0.2.3",
 };
 
 interface CollectorTarget {
@@ -154,8 +154,28 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
   const account = useApi<{
     user: { display_name: string; email: string; role: "admin" | "lead" | "member" };
     current_org_id: string;
-    organizations: { id: string; role: string }[];
+    organizations: { id: string; name: string; role: string }[];
   }>("/api/v1/me", false);
+  // 조직 전환 — 세션의 current_org를 서버에서 바꾼 뒤 전체 리로드한다.
+  // 모든 쿼리가 조직 스코프라 부분 갱신으로는 일관성을 보장할 수 없다.
+  const onOrgSwitch = async (orgId: string, select: HTMLSelectElement) => {
+    const current = account.data?.current_org_id ?? "";
+    if (!orgId || orgId === current) return;
+    try {
+      const res = await fetch("/api/v1/me/current-org", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ org_id: orgId }),
+      });
+      if (res.ok) {
+        window.location.reload();
+        return;
+      }
+    } catch { /* 네트워크 실패 시 현재 조직 유지 */ }
+    // 실패 — controlled select는 리렌더가 없으면 사용자 선택이 그대로 남으므로 되돌린다.
+    select.value = current;
+  };
   const onLogout = async () => {
     try {
       // 302 → '/' 를 fetch가 따라간 뒤 최종 화면으로 이동한다.
@@ -192,6 +212,19 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
     )}
     <div className="office">{section}</div>
     <div className="topbar-right">
+      {(account.data?.organizations?.length ?? 0) > 1 && (
+        <label className="header-chip org-filter"><Icon name="layers" size={15} />
+          <select
+            aria-label={t("header.orgSwitch")}
+            value={account.data?.current_org_id ?? ""}
+            onChange={(e) => onOrgSwitch(e.target.value, e.target)}
+          >
+            {account.data?.organizations.map((o) => (
+              <option key={o.id} value={o.id}>{o.name || o.id.slice(0, 8)}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {machines.length > 1 && onMachine && (
         <label className="header-chip machine-filter"><Icon name="robot" size={15} />
           <select aria-label={t("header.machineFilter")} value={machineId} onChange={(e) => onMachine(e.target.value)}>

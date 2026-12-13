@@ -17,7 +17,7 @@ import re
 from urllib.parse import urlsplit
 
 # 릴리스 태그/에셋은 한 곳에서 관리 — 새 릴리스 시 env로 덮어쓸 수 있다.
-_PINNED_RELEASE = "collector-v0.2.2"
+_PINNED_RELEASE = "collector-v0.2.3"
 _RELEASE = os.environ.get("AGENTCENTER_COLLECTOR_RELEASE", _PINNED_RELEASE)
 _ASSET_BASE = (
     f"https://github.com/dokaeby/agentcenter/releases/download/{_RELEASE}"
@@ -33,13 +33,13 @@ _ASSETS = {
 # shortcut: 새 릴리스마다 이 맵을 갱신해야 한다; 미등록 에셋은 설치를 거부한다.
 _ASSET_SHA256 = {
     "agentcenter-collector-macos-universal":
-        "3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe",
+        "ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7",
     "agentcenter-collector-windows-x86_64.exe":
-        "1016414dc2ea17fdde39f154b06a899e89fcf48467b4de0c5b9f6bba0dd05b1a",
+        "013cddd5a7164e4572ddc932aa8effdb04b8d7f65ce76c7203eb09f723db8cd1",
     "agentcenter-collector-linux-x86_64":
-        "20f93d4bf3768a9936abdebefb05a4d760deddab77cc22842da232cf94dffe07",
+        "c08b806d46ab5bf4c2f3b29ac82a9d677787bac1610b04449961d3656ec8793c",
     "agentcenter-collector-linux-aarch64":
-        "b94ea48ad05036f44a4ea4f3049113d18f710a3e8dada2645a8e1870f32e66cc",
+        "a7d7df7c4eb029429db9f2fcc7a69f07b2bdbe21ccf416934c7c21c63e8c3342",
 }
 
 _OSES = {"macos", "windows", "linux"}

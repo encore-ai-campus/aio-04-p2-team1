@@ -67,6 +67,12 @@ _NO_TEMPERATURE: set[tuple[str, str]] = set()
 # `max_tokens`를 더는 받지 않는 모델(예: gpt-6-luna — max_completion_tokens 요구)은
 # 한 번 거절당하면 기억해 이후 호출부터 올바른 키로 보낸다.
 _NO_MAX_TOKENS: set[tuple[str, str]] = set()
+# reasoning이 기본인 모델(gpt-6-luna)은 chat/completions에서 함수 도구와
+# reasoning_effort를 함께 쓸 수 없다 — 거절당하면 reasoning_effort=none을
+# 명시해 도구를 쓸 수 있게 한다. 이 캐시는 complete_with_tools만 읽는다 —
+# tools=None으로 이 경로를 쓰는 호출에도 적용되지만 complete()는 무영향.
+# reasoning 없음은 비용·지연에 유리하고 도구 호출에서는 선택지가 아니라 필수다.
+_NO_REASONING_NONE: set[tuple[str, str]] = set()
 
 
 def _temperature_rejected(status: int, body: str) -> bool:
@@ -83,6 +89,18 @@ def _max_tokens_rejected(status: int, body: str) -> bool:
 def _swap_max_tokens_key(payload: dict[str, Any]) -> None:
     if "max_tokens" in payload:
         payload["max_completion_tokens"] = payload.pop("max_tokens")
+
+
+def _reasoning_tools_rejected(status: int, body: str) -> bool:
+    # "Function tools with reasoning_effort are not supported …
+    # set reasoning_effort to 'none'" — 원인(reasoning_effort)과 처방이
+    # 함께 명시될 때만. 무관한 400이 우연히 한쪽만 언급해도 오염시키지 않는다.
+    return (
+        status == 400
+        and "reasoning_effort" in body
+        and "not supported" in body
+        and "none" in body
+    )
 
 
 class LLMClient(Protocol):
@@ -209,7 +227,12 @@ class OpenAICompatClient:
             payload["response_format"] = {"type": "json_object"}
         url = f"{model.base_url.rstrip('/')}/chat/completions"
         last_err: Exception | None = None
-        for attempt in range(self._max_retries + 1):
+        # 파라미터 거절 폴백(temperature/max_tokens/json_schema)은 재시도 예산을
+        # 소비하지 않는다 — 예산(transient)은 일시 오류(429/5xx/전송 실패)에만 쓴다.
+        # 폴백은 적용 후 페이로드가 영구 수정돼 같은 호출에서 종류당 최대 1회라
+        # while 루프는 fallback만으로는 무한 반복될 수 없다.
+        transient = 0
+        while True:
             try:
                 with httpx.Client(timeout=model.timeout_seconds) as client:
                     resp = client.post(url, headers=headers, json=payload)
@@ -230,8 +253,8 @@ class OpenAICompatClient:
                     # 구형/비OpenAI 호환 제공자는 json_schema 미지원 —
                     # 게이트웨이에 따라 400 외 404/422로도 거절하므로
                     # 셋 다 폴백한다. 거부를 기억해 다음 호출부터
-                    # json_object로 바로 간다(폴백 재시도는 attempt
-                    # 1회를 소비 — max_retries=2 기준 최대 3회 호출).
+                    # json_object로 바로 간다(폴백 재시도는 재시도 예산을
+                    # 소비하지 않는다 — while 루프 주석 참조).
                     logger.info(
                         "llm %s rejected json_schema (http %s) — falling back to json_object",
                         model.model,
@@ -241,15 +264,16 @@ class OpenAICompatClient:
                     payload["response_format"] = {"type": "json_object"}
                     used_strict_schema = False
                     continue
-                if resp.status_code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
+                if resp.status_code in (429, 500, 502, 503, 504) and transient < self._max_retries:
+                    transient += 1
                     logger.warning(
                         "llm %s attempt %d/%d http %s — retrying",
                         model.model,
-                        attempt + 1,
+                        transient,
                         self._max_retries + 1,
                         resp.status_code,
                     )
-                    time.sleep(self._backoff * (2**attempt))
+                    time.sleep(self._backoff * (2 ** (transient - 1)))
                     continue
                 if resp.status_code >= 400:
                     # 업스트림 에러 본문에 secret이 섞일 수 있으므로 길이만 남긴다
@@ -268,23 +292,25 @@ class OpenAICompatClient:
                     return text, usage
             except (httpx.HTTPError, KeyError, IndexError, ValueError, ValidationError) as e:
                 last_err = e
-                if attempt < self._max_retries:
+                if transient < self._max_retries:
+                    transient += 1
                     logger.warning(
                         "llm %s attempt %d/%d failed: %s — retrying",
                         model.model,
-                        attempt + 1,
+                        transient,
                         self._max_retries + 1,
                         str(e)[:200],
                     )
-                    time.sleep(self._backoff * (2**attempt))
+                    time.sleep(self._backoff * (2 ** (transient - 1)))
                     continue
                 logger.error(
                     "llm %s failed after %d attempts: %s",
                     model.model,
-                    attempt + 1,
+                    transient + 1,
                     str(e)[:200],
                 )
-                raise LLMError(f"llm call failed after {attempt + 1} attempts: {e}") from e
+                raise LLMError(f"llm call failed after {transient + 1} attempts: {e}") from e
+        # 도달 불가 — while의 모든 경로는 return/raise/continue다.
         raise LLMError(f"llm call failed: {last_err}")
 
     def complete_with_tools(
@@ -312,12 +338,19 @@ class OpenAICompatClient:
             payload.pop("temperature")
         if (model.base_url, model.model) in _NO_MAX_TOKENS:
             _swap_max_tokens_key(payload)
+        if (model.base_url, model.model) in _NO_REASONING_NONE:
+            payload["reasoning_effort"] = "none"
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
         url = f"{model.base_url.rstrip('/')}/chat/completions"
         last_err: Exception | None = None
-        for attempt in range(self._max_retries + 1):
+        # 파라미터 거절 폴백(temperature/max_tokens/json_schema)은 재시도 예산을
+        # 소비하지 않는다 — 예산(transient)은 일시 오류(429/5xx/전송 실패)에만 쓴다.
+        # 폴백은 적용 후 페이로드가 영구 수정돼 같은 호출에서 종류당 최대 1회라
+        # while 루프는 fallback만으로는 무한 반복될 수 없다.
+        transient = 0
+        while True:
             try:
                 with httpx.Client(timeout=model.timeout_seconds) as client:
                     resp = client.post(url, headers=headers, json=payload)
@@ -334,15 +367,28 @@ class OpenAICompatClient:
                     _NO_MAX_TOKENS.add((model.base_url, model.model))
                     _swap_max_tokens_key(payload)
                     continue
-                if resp.status_code in (429, 500, 502, 503, 504) and attempt < self._max_retries:
+                if (
+                    "tools" in payload
+                    and "reasoning_effort" not in payload
+                    and _reasoning_tools_rejected(resp.status_code, resp.text)
+                ):
+                    logger.info(
+                        "llm %s rejects tools with reasoning — reasoning_effort=none 적용",
+                        model.model,
+                    )
+                    _NO_REASONING_NONE.add((model.base_url, model.model))
+                    payload["reasoning_effort"] = "none"
+                    continue
+                if resp.status_code in (429, 500, 502, 503, 504) and transient < self._max_retries:
+                    transient += 1
                     logger.warning(
                         "llm %s attempt %d/%d http %s — retrying",
                         model.model,
-                        attempt + 1,
+                        transient,
                         self._max_retries + 1,
                         resp.status_code,
                     )
-                    time.sleep(self._backoff * (2**attempt))
+                    time.sleep(self._backoff * (2 ** (transient - 1)))
                     continue
                 if resp.status_code >= 400:
                     raise LLMError(f"llm http {resp.status_code}: {resp.text[:200]!r}")
@@ -377,21 +423,23 @@ class OpenAICompatClient:
                 )
             except (httpx.HTTPError, KeyError, IndexError, ValueError, ValidationError) as e:
                 last_err = e
-                if attempt < self._max_retries:
+                if transient < self._max_retries:
+                    transient += 1
                     logger.warning(
                         "llm %s attempt %d/%d failed: %s — retrying",
                         model.model,
-                        attempt + 1,
+                        transient,
                         self._max_retries + 1,
                         str(e)[:200],
                     )
-                    time.sleep(self._backoff * (2**attempt))
+                    time.sleep(self._backoff * (2 ** (transient - 1)))
                     continue
                 logger.error(
                     "llm %s failed after %d attempts: %s",
                     model.model,
-                    attempt + 1,
+                    transient + 1,
                     str(e)[:200],
                 )
-                raise LLMError(f"llm call failed after {attempt + 1} attempts: {e}") from e
+                raise LLMError(f"llm call failed after {transient + 1} attempts: {e}") from e
+        # 도달 불가 — while의 모든 경로는 return/raise/continue다.
         raise LLMError(f"llm call failed: {last_err}")

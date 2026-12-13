@@ -23,7 +23,7 @@ KST = timezone(timedelta(hours=9))
 
 TOPICS = (
     "session_name", "session_count", "run_count", "model", "usage", "change", "time",
-    "person", "client", "partial", "none",
+    "person", "client", "skill_count", "skill", "partial", "none",
 )  # fmt: skip
 
 FINAL_ANSWER_SCHEMA: dict[str, Any] = {
@@ -135,6 +135,17 @@ RULES: dict[str, str] = {
     "time": r"(period\.\w+|.*(started_at|ended_at|occurred_at|observed_at|created_at|last_activity_at|last_seen_at|first_at))",  # noqa: E501
     "person": r"(.*owner\.\w+|filtered_owner\.\w+|members\[\]\.\w+)",
     "client": r"(.*\.(client|agent|machine)|client|collectors\.\w+)",
+    # 스킬레이더·Skill 도구(skill_tools.py) 결과 — 없으면 모델이 Skill 수를 `none`으로 분류해
+    # "값이 6라 '없음'이라고 할 수 없습니다"로 매번 거절됐다(2026-12-13 격리 실제 모델 확인).
+    "skill_count": r"(total|shown|candidate_count|(radar|catalog)\.items)",
+    "skill": (
+        r"(name|machine_\w+|source_id|enabled|version|description(_ko)?(_basis)?|relpath"
+        r"|license|file_count|size_bytes|found|status|repo|commit_sha|query"
+        r"|candidate_classification|inspection\.\w+"
+        r"|(items|candidates|blockers)(\[\](\.[\w.\[\]]+)?)?"
+        r"|(radar|catalog)\.items(\[\](\.[\w.]+)?)?"
+        r"|(handoff|checks|install)\.[\w.]+)"
+    ),
     "partial": r"(total|shown|has_more|candidate_count)",
     "none": r"(total|shown|candidate_count|.*\.total|results|candidate_pool|turns|sessions|runs)",
 }
@@ -343,8 +354,11 @@ def check_claims(
                 problems.append(f"{ref}: 값이 {value}라 '없음'이라고 할 수 없습니다")
         # 자리 표시 없이 본문에 직접 쓴 정수 값은 출처 값과 같아야 한다(1213-LG26). 날짜·금액은
         # 표기가 여러 가지라 정수만 본다(R1의 큰 수 검사는 작은 수를 보지 않는다).
+        # 0은 "없습니다"로 쓰는 게 자연스럽다 — 숫자 0을 요구하면 실제 모델이 같은 답을 반복해
+        # 검증을 포기했다(2026-12-13 격리: "어제 내가 쓴 모델" → r3.total 0).
         if (
             kind == "value" and isinstance(value, int) and not isinstance(value, bool)
+            and value != 0
             and f"{{{ref}}}" not in body
             and not re.search(rf"(?<![\d,.]){value:,}(?![\d,])|(?<![\d,.]){value}(?![\d,])",
                               _PLACEHOLDER.sub("", body))

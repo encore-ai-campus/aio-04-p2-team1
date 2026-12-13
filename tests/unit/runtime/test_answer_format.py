@@ -125,3 +125,42 @@ def test_lg28_skill_tool_values_skip_monitor_topic_rules() -> None:
     assert af.check_claims("{r1.skills[0].name}", claims, [skills]) == []
     bad = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].owner"}]
     assert af.check_claims("{r1.skills[0].owner}", bad, [skills])
+SKILLS = af.result_record(
+    "r1", "skill_list_own", {},
+    '{"scope": "own_machines", "total": 6, "shown": 6,'
+    ' "items": [{"name": "done-skill", "machine_name": "alice-pc", "enabled": true,'
+    ' "inspection": {"risk": "low"}}]}',
+)  # fmt: skip
+
+
+def test_skill_topics_accept_skill_tool_results() -> None:
+    """Skill 도구 결과는 skill_count·skill 주제로 통과한다(격리 실제 모델의 none 오분류)."""
+    ok = [
+        {"kind": "value", "topic": "skill_count", "ref": "r1.total"},
+        {"kind": "value", "topic": "skill", "ref": "r1.items[0].name"},
+        {"kind": "value", "topic": "skill", "ref": "r1.items[0].inspection.risk"},
+        {"kind": "value", "topic": "skill", "ref": "r1.items[0]"},  # 항목 전체(목록의 한 Skill)
+        {"kind": "value", "topic": "skill", "ref": "r1.items"},  # 목록 전체
+    ]
+    body = "설치된 Skill은 {r1.total}개입니다. {r1.items[0].name}"
+    assert af.check_claims(body, ok, [SKILLS]) == []
+    assert "skill_count" in af.FINAL_ANSWER_SCHEMA["function"]["parameters"]["properties"][
+        "claims"]["items"]["properties"]["topic"]["enum"]
+
+
+def test_skill_topics_keep_rule_table_strict() -> None:
+    """새 주제도 허용 항목 밖이면 거절하고, 값이 있는데 none이라 하면 그대로 거절한다."""
+    wrong_field = [{"kind": "value", "topic": "skill_count", "ref": "r1.items[0].name"}]
+    assert af.check_claims("{r1.items[0].name}", wrong_field, [SKILLS])
+    none_on_value = [{"kind": "value", "topic": "none", "ref": "r1.total"}]
+    text = " ".join(af.check_claims("{r1.total}개", none_on_value, [SKILLS]))
+    assert "'없음'이라고 할 수 없습니다" in text
+
+
+def test_zero_value_may_be_written_as_none_in_words() -> None:
+    """값 0은 숫자 대신 "없습니다"로 써도 통과한다. 0이 아닌 값은 계속 본문에 있어야 한다."""
+    empty = af.result_record("r1", "monitor_runs_own", {}, '{"total": 0, "runs": []}')
+    claims = [{"kind": "value", "topic": "run_count", "ref": "r1.total"}]
+    assert af.check_claims("어제 실행은 없습니다.", claims, [empty]) == []
+    text = " ".join(af.check_claims("실행은 없습니다.", claims, [RUNS]))
+    assert "본문에 없습니다" in text

@@ -307,6 +307,147 @@ def test_max_tokens_rejected_is_swapped_and_remembered(monkeypatch):
     client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
 
 
+def test_sequential_param_rejections_do_not_consume_retry_budget(monkeypatch):
+    """gpt-6-luna 회귀 — max_tokens 거절 뒤 temperature 거절이 연속으로 와도
+    파라미터 폴백은 재시도 예산을 소비하지 않아 max_retries=1로 성공해야 한다.
+
+    수정 전: 폴백 continue가 attempt를 소비해 2회 연속 거절 시 루프가 고갈되고
+    last_err=None인 채 'llm call failed: None'으로 실패했다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-seq", base_url="https://llm.seq/v1", api_key="k")
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+    reject_tokens = _chat_response({}, status_code=400)
+    reject_tokens.text = (
+        '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported '
+        'with this model. Use \'max_completion_tokens\' instead."}}'
+    )
+    reject_temp = _chat_response({}, status_code=400)
+    reject_temp.text = '{"error":{"message":"`temperature` is deprecated for this model."}}'
+    ok = _chat_response({"content": "성공", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [reject_tokens, reject_temp, ok])
+    result, _ = OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+        model=model, messages=MESSAGES, tools=TOOLS
+    )
+    assert result.content == "성공"
+    assert len(calls) == 3
+    # 최종 요청은 두 파라미터가 모두 교정돼 있다
+    final = calls[2]["json"]
+    assert "max_tokens" not in final and "max_completion_tokens" in final
+    assert "temperature" not in final
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+
+
+def test_complete_sequential_param_rejections_succeed_with_budget_intact(monkeypatch):
+    """complete() 경로도 동일 — assistant_graph가 max_retries=1로 이 경로를 쓴다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-seq-plain", base_url="https://llm.seqp/v1", api_key="k")
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+    reject_tokens = _chat_response({}, status_code=400)
+    reject_tokens.text = (
+        '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported '
+        'with this model. Use \'max_completion_tokens\' instead."}}'
+    )
+    reject_temp = _chat_response({}, status_code=400)
+    reject_temp.text = '{"error":{"message":"`temperature` is deprecated for this model."}}'
+    ok = _chat_response({"content": "plain ok", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [reject_tokens, reject_temp, ok])
+    out, _usage = OpenAICompatClient(max_retries=1, backoff=0).complete(
+        model=model, system="sys", user="hi"
+    )
+    assert len(calls) == 3
+    final = calls[2]["json"]
+    assert "max_tokens" not in final and "max_completion_tokens" in final
+    assert "temperature" not in final
+    client_mod._NO_MAX_TOKENS.discard((model.base_url, model.model))
+    client_mod._NO_TEMPERATURE.discard((model.base_url, model.model))
+
+
+def test_transient_budget_still_bounded(monkeypatch):
+    """일시 오류(5xx) 재시도는 폴백과 무관하게 max_retries에 그대로 제한된다."""
+    model = ModelConfig(model="m-5xx", base_url="https://llm.5xx/v1", api_key="k")
+    err = _chat_response({}, status_code=500)
+    err.text = "server error"
+    calls = _fake_httpx(monkeypatch, [err, err, err])
+    with pytest.raises(LLMError):
+        OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+            model=model, messages=MESSAGES, tools=TOOLS
+        )
+    # max_retries=1 → 최대 2회 전송
+    assert len(calls) == 2
+
+
+def test_reasoning_tools_rejected_adds_reasoning_effort_none(monkeypatch):
+    """gpt-6-luna — reasoning 기본 모델은 chat/completions에서 함수 도구 거절.
+    reasoning_effort=none을 명시해 재시도하고 기억한다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-reason", base_url="https://llm.reason/v1", api_key="k")
+    client_mod._NO_REASONING_NONE.discard((model.base_url, model.model))
+    rejected = _chat_response({}, status_code=400)
+    rejected.text = (
+        '{"error":{"message":"Function tools with reasoning_effort are not supported '
+        'for this model in /v1/chat/completions. To use function tools, use '
+        '/v1/responses or set reasoning_effort to \'none\'"}}'
+    )
+    ok = _chat_response({"content": "도구 응답", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [rejected, ok])
+    result, _ = OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+        model=model, messages=MESSAGES, tools=TOOLS
+    )
+    assert result.content == "도구 응답"
+    assert "reasoning_effort" not in calls[0]["json"]
+    assert calls[1]["json"]["reasoning_effort"] == "none"
+    # 기억했으므로 다음 호출은 처음부터 명시한다
+    calls2 = _fake_httpx(monkeypatch, [ok])
+    OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+        model=model, messages=MESSAGES, tools=TOOLS
+    )
+    assert calls2[0]["json"]["reasoning_effort"] == "none"
+    client_mod._NO_REASONING_NONE.discard((model.base_url, model.model))
+
+
+def test_triple_rejection_sequence_still_succeeds(monkeypatch):
+    """gpt-6-luna 실제 시나리오 — max_tokens→temperature→reasoning 3연속 거절 후 성공.
+    max_retries=1이어도 폴백은 예산을 소비하지 않아야 한다."""
+    from agentcenter.llm import client as client_mod
+
+    model = ModelConfig(model="m-triple", base_url="https://llm.triple/v1", api_key="k")
+    caches = (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE)
+    for cache in caches:
+        cache.discard((model.base_url, model.model))
+    r1 = _chat_response({}, status_code=400)
+    r1.text = (
+        '{"error":{"message":"Unsupported parameter: \'max_tokens\' is not supported '
+        'with this model. Use \'max_completion_tokens\' instead."}}'
+    )
+    r2 = _chat_response({}, status_code=400)
+    r2.text = '{"error":{"message":"`temperature` is deprecated for this model."}}'
+    r3 = _chat_response({}, status_code=400)
+    r3.text = (
+        '{"error":{"message":"Function tools with reasoning_effort are not supported '
+        'for this model. set reasoning_effort to \'none\'"}}'
+    )
+    ok = _chat_response({"content": "최종 성공", "tool_calls": []})
+    calls = _fake_httpx(monkeypatch, [r1, r2, r3, ok])
+    result, _ = OpenAICompatClient(max_retries=1, backoff=0).complete_with_tools(
+        model=model, messages=MESSAGES, tools=TOOLS
+    )
+    assert result.content == "최종 성공"
+    assert len(calls) == 4
+    final = calls[3]["json"]
+    assert "max_tokens" not in final and "max_completion_tokens" in final
+    assert "temperature" not in final
+    assert final["reasoning_effort"] == "none"
+    caches = (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE)
+    for cache in caches:
+        cache.discard((model.base_url, model.model))
+
+
 def test_other_400_is_still_an_error(monkeypatch):
     bad = _chat_response({}, status_code=400)
     bad.text = '{"error":{"message":"invalid model"}}'

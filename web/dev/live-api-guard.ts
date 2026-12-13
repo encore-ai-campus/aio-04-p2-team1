@@ -18,7 +18,10 @@ export function isAllowedLocalSkillRequest(value: unknown): boolean {
   if (body.op === "uninstall") return Object.keys(payload).length === 2;
   return body.op === "set_enabled" && Object.keys(payload).length === 3 && typeof payload.enabled === "boolean";
 }
-export function createLocalApiGuard() {
+export function createLocalApiGuard(
+  localOrigin = "http://127.0.0.1:5173",
+  upstreamOrigin = "https://agentcenter.tail9fdb3c.ts.net",
+) {
   // Stream is consumed for validation, then the exact validated bytes are replayed to the proxy.
   const bodies = new WeakMap<IncomingMessage, Buffer>();
   return {
@@ -39,6 +42,9 @@ export function createLocalApiGuard() {
       if (oidc || request.method !== "POST" || request.url !== "/api/v1/skills/ops"
         || !/^application\/json(?:\s*;.*)?$/i.test(request.headers["content-type"] ?? "")
         || (request.headers["content-encoding"] && request.headers["content-encoding"] !== "identity")) return deny();
+      // Check the fixed development origin before attaching the private session upstream.
+      // Never trust the incoming Host to determine which origin is trusted.
+      if (request.headers.origin !== localOrigin) return deny();
       const chunks: Buffer[] = [];
       let size = 0;
       const cleanup = () => {
@@ -66,12 +72,16 @@ export function createLocalApiGuard() {
       const body = bodies.get(incoming);
       if (!body) return;
       bodies.delete(incoming);
+      // Only a same-origin request with an allowlisted, validated body reaches this point.
+      outgoing.setHeader("origin", upstreamOrigin);
+      outgoing.removeHeader("referer");
       outgoing.removeHeader("transfer-encoding"); outgoing.setHeader("content-length", body.length);
       outgoing.write(body);
       // http-proxy pipes the ended IncomingMessage and ends the outgoing request itself.
     },
   };
 }
+
 
 
 

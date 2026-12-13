@@ -5,8 +5,8 @@ import { skillFlowEn } from "./skillFlow";
 export const en: Record<string, string> = {
   ...skillFlowEn,
   "radarAccess.checking": "Checking collector connection.",
-  "radarAccess.machine_not_registered": "Install and register a collector on your own device in this organization to view Radar.",
-  "radarAccess.collector_offline": "Your registered collector is offline. Start it on your device.",
+  "radarAccess.machine_not_registered": "No collector is connected in this organization. Install and register one on any device to unlock Radar for all members.",
+  "radarAccess.collector_offline": "The organization's registered collector is offline. Start it on the device.",
   "radarAccess.connection_expired": "The collector connection has expired. Register the collector again.",
   "radarAccess.permission_denied": "Radar access is denied. Sign in with a user account in the current organization.",
   "radarAccess.lookup_failed": "Could not check the collector connection. Please retry.",
@@ -199,6 +199,7 @@ export const en: Record<string, string> = {
   "header.installManualLink": "manual download",
   "header.installDownload": "Download collector",
   "header.machineFilter": "Machine filter",
+  "header.orgSwitch": "Switch organization",
   "header.machineAll": "All machines",
 
   // ── dashboard ──────────────────────────────────────────
@@ -1548,7 +1549,7 @@ export const en: Record<string, string> = {
   "inlineSkill.title": "Skill, candidate and install evidence",
   "inlineSkill.introOwn": "Here are your Skills:",
   "inlineSkill.introStatus": "Here are your installation request statuses:",
-  "inlineSkill.introCandidates": "Here are Skill candidates to review:",
+  "inlineSkill.introCandidates": "These Skill candidates are for review. Their availability for installation has not been confirmed.",
   "inlineSkill.introMixed": "Here are the Skills and candidates found:",
   "inlineSkill.noKoreanDescription": "No Korean description provided.",
   "inlineSkill.expand": "Show details",

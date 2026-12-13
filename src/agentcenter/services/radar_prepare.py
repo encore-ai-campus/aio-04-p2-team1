@@ -114,11 +114,13 @@ def _describe_ready(store, settings, org, repo, commit, path, version, scan):
             package_sha256=digest,
         )
     except Exception as error:
+        reason = getattr(error, "reason", "") or type(error).__name__
         logger.warning(
-            "Radar Korean description skipped repo=%s path=%s reason=%s",
+            "Radar Korean description skipped repo=%s path=%s reason=%s detail=%s",
             repo,
             path,
-            type(error).__name__,
+            reason,
+            str(error)[:200],
         )
 
 
@@ -207,11 +209,15 @@ def handle_job(store, settings, job):
                 store.update_scan_report(
                     report["id"], status="failed", risk="unknown", completeness="unknown"
                 )
+            # AssetImportError는 reason 속성이 분류다 — type(error).__name__만 찍으면
+            # 전부 "AssetImportError"로 보여 원인이 안 보인다(실제 발생한 장애).
+            reason = getattr(error, "reason", "") or type(error).__name__
             logger.warning(
-                "Radar candidate withheld repo=%s path=%s reason=%s",
+                "Radar candidate withheld repo=%s path=%s reason=%s detail=%s",
                 repo,
                 path,
-                type(error).__name__,
+                reason,
+                str(error)[:200],
             )
     else:
         # Korean descriptions never run inside the scan loop: a slow or failing model call must

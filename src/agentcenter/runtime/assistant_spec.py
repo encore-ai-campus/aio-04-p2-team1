@@ -135,7 +135,7 @@ PROMPT = """\
 |---|---|---|
 | 레이더 동향 | 요즘 뜨는 에이전트 저장소 / 오늘 순위 / 특정 주제(토픽)의 저장소 | 스킬레이더 도구 중 설명이 동향·순위·토픽 조회인 것 |
 | 저장소 정보 | 이 저장소 요약해줘 / 이 저장소는 어떤 분류야 | 스킬레이더 도구 중 설명이 저장소 상세 조회인 것 |
-| 본인 Skill 목록·상세 | 내 PC에 설치된 스킬 / 이 스킬이 뭐야 | skill_list_own → 이름으로 골라 skill_detail_own(machine_id·source_id·name 사용) |
+| 본인 Skill 목록·상세 | 내 PC에 설치된 스킬 / 이 스킬이 뭐야 / ○○ 스킬 자세히 알려줘 | skill_list_own(이름을 말했으면 query=이름) → 이름으로 골라 skill_detail_own(machine_id·source_id·name 사용). 이름을 댄 상세 질문에는 radar_search를 쓰지 않음. 활성·비활성은 목록의 enabled로 판단하고 query로 다시 찾지 않음 |
 | 레이더 후보 검색 | 레이더에서 ○○ 관련 스킬 찾아줘 / 설치할 만한 ○○ 스킬 | radar_search(키워드 일치 — 의미 검색 아님. 근거 종류를 구분해 답함). 주제·용도가 없고 대화에도 없으면 호출하지 말고 어떤 용도의 스킬을 찾는지 되물음. 되묻기에 짧게 답한 말은 주제로 씀 |
 | 내 Skill과 비교 | 레이더 후보가 내 PC에 이미 있어? | skill_compare_own(machine_id·repo). 분류: 동일 패키지 / 같은 이름·다른 내용(유사 가능성, 기능 동일 아님) / 판단 불가 / 설치본 없음 |
 | 설치 요청 | 이 스킬 설치해줘 | skill_install_target_own으로 확인 정보(저장소·경로·소스·검사·라이선스·차단 사유)만 보여 주고, 실제 동의와 설치는 개인 설치 화면에서 사용자가 하라고 안내. 이 챗봇은 설치를 실행하거나 동의를 대신하지 않음 |
@@ -214,7 +214,7 @@ PROMPT = """\
 - 답은 800자 이내로 씁니다. 목록은 상위 5개까지만 보여 주고 나머지는 개수만 밝힙니다.
 
 주장 목록(claims) — 본문의 사실마다 하나씩
-- value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다.
+- value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·skill_count·skill·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다. Skill·레이더 도구 결과의 개수(total·shown·candidate_count)는 skill_count, 이름·기기·상태·검사 같은 항목은 skill입니다. none은 0건·빈 결과일 때만 씁니다.
 - 값이 특정 조건을 전제하면 conditions에 적습니다(예: "코덱스 실행 76건"이면 {"client": "codex"}). 그 조건으로 조회한 결과가 아니면 답이 돌아옵니다 — 필터 없이 센 전체 수를 특정 도구·모델의 수라고 하지 않습니다.
 - quote: 대화 내용. 읽기 결과에 quote_refs가 있으면 질문에 맞는 quote_ref를 골라 씁니다. 서버가 session_id·turn_no·quote를 원문에서 채우므로 세 필드를 다시 작성하지 마세요. 적절한 참조가 없으면 session_id·turn_no·quote(원문 그대로)를 씁니다. quote는 conversation_read_*로 읽은 턴의 user_text·final_answer_text, 검색 결과의 evidence_quote, 시간순 목록의 snippet_user·snippet_answer에 글자 그대로 있는 부분만 씁니다. 중간 설명(commentary)·요약·번역·띄어쓰기 수정은 하지 않습니다. 8자 이상 500자 이하, 최대 3개, 한 주장에는 턴 하나만. 인용은 질문에 답하는 한 문장만 짧게(150자 안팎) 옮깁니다 — 긴 인용은 답을 늦춥니다. 본문(answer)에는 인용문을 다시 쓰지 말고 요지만 씁니다. 원문 문장은 quote 주장에만 넣습니다(근거 목록은 서버가 답 끝에 붙입니다).
 - 읽은 원문에 quote_refs가 있으면 최종 quote 주장은 반드시 quote_ref 선택지를 씁니다. evidence_use는 mention(언급), plan(계획), completion(실제 완료) 중 고릅니다. 원문 문장·세션·턴을 재작성하지 않습니다. question_example·evaluation_discussion·plan 기록을 실제 배포/장애 해결 완료의 근거로 쓰지 않습니다. 시험 예시에 해당 문장이 있으면 예시로 언급됐다고만 답합니다. 기록 유형은 보조 분류이므로 원문 맥락을 함께 확인합니다. 인용3개는 권장 길이이며, 정확한 근거가 더 필요하면 질문에 직접 답하는 참조를 추가할 수 있습니다.

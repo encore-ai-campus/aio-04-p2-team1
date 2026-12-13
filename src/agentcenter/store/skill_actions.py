@@ -232,21 +232,21 @@ class SkillActionsStoreMixin:
                 return None
         return self.get_skill_action(action_id)
 
-    def list_owned_machine_connectors(
-        self, organization_id: str, owner_user_id: str
+    def list_org_machine_connectors(
+        self, organization_id: str
     ) -> list[dict[str, Any]]:
-        """Machines owned by the user in the organization with their connectors, newest first.
+        """Machines of the organization with their connectors, newest first (radar-access-v2).
 
-        Machines without a connector appear once with connector_id NULL. Connectors of
-        other organizations are never joined."""
+        v1의 list_owned_machine_connectors와 같은 형태지만 owner 필터가 없다 —
+        조직 단위 게이트는 소유자 무관하게 조직의 모든 머신을 본다."""
         rows = self._conn.execute(
             "SELECT m.id AS machine_id, m.name AS name, c.id AS connector_id,"
             " c.revoked_at AS revoked_at, c.last_seen_at AS last_seen_at"
             " FROM machines m LEFT JOIN connectors c"
             " ON c.machine_id=m.id AND c.organization_id=m.organization_id"
-            " WHERE m.organization_id=? AND m.owner_user_id=? AND m.owner_user_id<>''"
+            " WHERE m.organization_id=?"
             " ORDER BY c.created_at DESC, c.id DESC",
-            (organization_id, owner_user_id),
+            (organization_id,),
         ).fetchall()
         return [dict(r) for r in rows]
 
