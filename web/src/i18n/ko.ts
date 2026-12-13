@@ -15,6 +15,7 @@ export const ko: Record<string, string> = {
   "skills.check.unavailable": "보안: 검사 결과 확인 불가",
   "skills.check.partial": "보안: 부분 검사 · 전체 결과 아님",
   "skills.check.inspected": "보안: 정적 검사 · 위험도 {risk} · 발견 {n}건",
+  "skills.check.dismissed": "보안: 검토 완료 · 발견 {n}건",
   "skills.check.integrity.matchesCatalog": "무결성: 원본 일치",
   "skills.check.integrity.modified": "무결성: 변형됨",
   "skills.check.integrity.noReference": "무결성: 원본 불명",

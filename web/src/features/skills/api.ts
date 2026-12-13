@@ -31,6 +31,11 @@ export interface SkillDuplicate {
   members?: {machine_id:string;source_id:string;name:string;enabled:boolean}[];
   members_truncated?: boolean;
 }
+export interface SkillReview {
+  required: boolean;
+  reasons?: string[];
+  decision?: { id?: string; decision: "keep" | "dismiss" | (string & {}); decided_by?: string; decided_at?: string } | null;
+}
 export interface SkillIntegrity {
   state: "matches_catalog" | "modified" | "no_reference";
   basis: string;
@@ -43,6 +48,7 @@ export interface SkillTranslation {
 }
 export interface SkillItem {
   inspection?: SkillInspection;
+  review?: SkillReview;
   integrity?: SkillIntegrity;
   duplicate?: SkillDuplicate | null;
   translations?: { en?: SkillTranslation | null; zh?: SkillTranslation | null };

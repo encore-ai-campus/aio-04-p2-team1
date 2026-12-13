@@ -42,3 +42,35 @@ it("renders only security and integrity chips", () => {
   expect(html.match(/<span/g)).toHaveLength(2);
   expect(html).not.toContain("중복:");
 });
+
+it("dismiss 결정은 위험 경고 대신 검토 완료로 표시한다", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    inspection={{ ...inspection, state: "risk", risk: "high", finding_count: 19 }}
+    review={{ required: false, decision: { decision: "dismiss" } }}
+  />);
+  expect(html).toContain("검토 완료");
+  expect(html).toContain("발견 19건");
+  expect(html).not.toContain("pill danger");
+  expect(html).not.toContain("위험도");
+});
+
+it("keep 결정은 기존 위험 표시를 유지한다", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    inspection={{ ...inspection, state: "risk", risk: "high", finding_count: 19 }}
+    review={{ required: false, decision: { decision: "keep" } }}
+  />);
+  expect(html).toContain("pill danger");
+  expect(html).toContain("위험도");
+});
+
+it("stale은 dismiss보다 우선한다 — 만료 경고를 숨기지 않는다", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    inspection={{ state: "uninspected", uninspected_reason: "stale", risk: null, completeness: null, finding_count: null }}
+    review={{ required: false, decision: { decision: "dismiss" } }}
+  />);
+  expect(html).toContain("만료");
+  expect(html).not.toContain("검토 완료");
+});
