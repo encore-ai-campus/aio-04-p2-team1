@@ -51,34 +51,45 @@ def _attr(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+_NORM_KEYS = frozenset({"id", "type", "function", "index", "name", "arguments", "extra"})
+
+
 def _norm_tool_calls(result: Any) -> list[dict[str, Any]]:
-    """ToolCallResult.tool_calls → [{id,name,arguments}] 정규화."""
+    """ToolCallResult.tool_calls → [{id,name,arguments[,extra]}] 정규화.
+
+    extra는 제공자 고유 필드(예: Gemini 3 thought_signature)로, 있을 때만 붙는다 —
+    _assistant_tool_message가 다음 요청에 그대로 돌려보낸다."""
     raw = _attr(result, "tool_calls", None) or []
     out: list[dict[str, Any]] = []
     for tc in raw:
         if isinstance(tc, dict):
             fn = tc.get("function")
             fn_name = fn.get("name") if isinstance(fn, dict) else ""
-            out.append(
-                {
-                    "id": str(tc.get("id") or f"call_{len(out)}"),
-                    "name": str(tc.get("name") or fn_name or ""),
-                    "arguments": tc.get("arguments")
-                    if isinstance(tc.get("arguments"), dict)
-                    else storeio.loads_json(tc.get("arguments"), {}),
-                }
-            )
+            item = {
+                "id": str(tc.get("id") or f"call_{len(out)}"),
+                "name": str(tc.get("name") or fn_name or ""),
+                "arguments": tc.get("arguments")
+                if isinstance(tc.get("arguments"), dict)
+                else storeio.loads_json(tc.get("arguments"), {}),
+            }
+            extra = {
+                **(tc.get("extra") if isinstance(tc.get("extra"), dict) else {}),
+                **{k: v for k, v in tc.items() if k not in _NORM_KEYS},
+            }
         else:
             args = _attr(tc, "arguments", {})
             if not isinstance(args, dict):
                 args = storeio.loads_json(args, {})
-            out.append(
-                {
-                    "id": str(_attr(tc, "id", "") or f"call_{len(out)}"),
-                    "name": str(_attr(tc, "name", "") or ""),
-                    "arguments": args if isinstance(args, dict) else {},
-                }
-            )
+            item = {
+                "id": str(_attr(tc, "id", "") or f"call_{len(out)}"),
+                "name": str(_attr(tc, "name", "") or ""),
+                "arguments": args if isinstance(args, dict) else {},
+            }
+            raw_extra = _attr(tc, "extra", None)
+            extra = dict(raw_extra) if isinstance(raw_extra, dict) else {}
+        if extra:
+            item["extra"] = extra
+        out.append(item)
     return [c for c in out if c["name"]]
 
 
@@ -416,6 +427,7 @@ def _assistant_tool_message(content: str, tool_calls: list[dict[str, Any]]) -> d
         "content": content,
         "tool_calls": [
             {
+                **(c.get("extra") or {}),  # 제공자 고유 필드(Gemini thought_signature) 보존
                 "id": c["id"],
                 "type": "function",
                 "function": {
