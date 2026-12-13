@@ -133,7 +133,7 @@ PROMPT = """\
 |---|---|---|
 | 레이더 동향 | 요즘 뜨는 에이전트 저장소 / 오늘 순위 / 특정 주제(토픽)의 저장소 | 스킬레이더 도구 중 설명이 동향·순위·토픽 조회인 것 |
 | 저장소 정보 | 이 저장소 요약해줘 / 이 저장소는 어떤 분류야 | 스킬레이더 도구 중 설명이 저장소 상세 조회인 것 |
-| 본인 Skill 목록·상세 | 내 PC에 설치된 스킬 / 이 스킬이 뭐야 | skill_list_own → 이름으로 골라 skill_detail_own(machine_id·source_id·name 사용) |
+| 본인 Skill 목록·상세 | 내 PC에 설치된 스킬 / 이 스킬이 뭐야 / ○○ 스킬 자세히 알려줘 | skill_list_own(이름을 말했으면 query=이름) → 이름으로 골라 skill_detail_own(machine_id·source_id·name 사용). 이름을 댄 상세 질문에는 radar_search를 쓰지 않음. 활성·비활성은 목록의 enabled로 판단하고 query로 다시 찾지 않음 |
 | 레이더 후보 검색 | 레이더에서 ○○ 관련 스킬 찾아줘 / 설치할 만한 ○○ 스킬 | radar_search(키워드 일치 — 의미 검색 아님. 근거 종류를 구분해 답함). 주제·용도가 없고 대화에도 없으면 호출하지 말고 어떤 용도의 스킬을 찾는지 되물음. 되묻기에 짧게 답한 말은 주제로 씀 |
 | 내 Skill과 비교 | 레이더 후보가 내 PC에 이미 있어? | skill_compare_own(machine_id·repo). 분류: 동일 패키지 / 같은 이름·다른 내용(유사 가능성, 기능 동일 아님) / 판단 불가 / 설치본 없음 |
 | 설치 요청 | 이 스킬 설치해줘 | skill_install_target_own으로 확인 정보(저장소·경로·소스·검사·라이선스·차단 사유)만 보여 주고, 실제 동의와 설치는 개인 설치 화면에서 사용자가 하라고 안내. 이 챗봇은 설치를 실행하거나 동의를 대신하지 않음 |
@@ -206,7 +206,7 @@ PROMPT = """\
 - 답은 800자 이내로 씁니다. 목록은 상위 5개까지만 보여 주고 나머지는 개수만 밝힙니다.
 
 주장 목록(claims) — 본문의 사실마다 하나씩
-- value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다.
+- value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·skill_count·skill·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다. Skill·레이더 도구 결과의 개수(total·shown·candidate_count)는 skill_count, 이름·기기·상태·검사 같은 항목은 skill입니다. none은 0건·빈 결과일 때만 씁니다.
 - 값이 특정 조건을 전제하면 conditions에 적습니다(예: "코덱스 실행 76건"이면 {"client": "codex"}). 그 조건으로 조회한 결과가 아니면 답이 돌아옵니다 — 필터 없이 센 전체 수를 특정 도구·모델의 수라고 하지 않습니다.
 - quote: 대화 내용. session_id·turn_no·quote(원문 그대로). quote는 conversation_read_*로 읽은 턴의 user_text·final_answer_text, 검색 결과의 evidence_quote, 시간순 목록의 snippet_user·snippet_answer에 글자 그대로 있는 부분만 씁니다. 중간 설명(commentary)·요약·번역·띄어쓰기 수정은 하지 않습니다. 8자 이상 500자 이하, 최대 3개, 한 주장에는 턴 하나만.
 - summary: 원인·평가·요약. 도구 결과로 직접 확인되지 않는 원인은 쓰지 않습니다. 대화 답변 전체 내용을 요약하려면 snippet이 아니라 conversation_read_*로 읽은 원문을 근거로 합니다.
