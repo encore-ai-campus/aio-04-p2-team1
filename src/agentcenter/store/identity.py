@@ -571,6 +571,21 @@ class IdentityStoreMixin:
             out.append(d)
         return out
 
+    def get_machine_for_update(self, machine_id: str) -> dict[str, Any] | None:
+        """tx 내 machine 행 잠금 조회 — 반드시 store.tx() 안에서 호출.
+
+        PG는 SELECT ... FOR UPDATE로 행 락을 잡아 같은 머신에 대한 동시
+        재등록의 credential 폐기·발급을 직렬화한다 — 후행 tx는 선행 커밋을
+        기다린 뒤 최신 커넥터 집합을 보고 폐기하므로 살아있는 credential이
+        1개로 수렴한다. SQLite는 FOR UPDATE가 없어 일반 SELECT로 충분하다 —
+        tx(immediate=True)의 쓰기 잠금이 같은 직렬화 역할을 한다
+        (get_command_for_update와 동일 패턴)."""
+        sql = "SELECT * FROM machines WHERE id=?"
+        if getattr(self, "_pg", False):
+            sql += " FOR UPDATE"
+        r = self._conn.execute(sql, (machine_id,)).fetchone()
+        return dict(r) if r else None
+
     def backfill_machine_fingerprint(
         self, organization_id: str, machine_id: str, fingerprint: str
     ) -> bool:

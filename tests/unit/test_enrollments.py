@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -130,14 +131,15 @@ def test_enroll_fingerprint_scoped_to_org(store: Store) -> None:
     assert store.get_machine(str(r1[0]["machine_id"])) is not None
 
 
-def test_enroll_fingerprint_replaces_previous_machine_row(store: Store) -> None:
-    """같은 하드웨어 fingerprint 재등록은 이전 머신 행을 삭제하고 새 행으로 교체한다."""
+def test_enroll_fingerprint_reuses_machine_row_preserving_data(store: Store) -> None:
+    """같은 하드웨어 fingerprint 재등록은 머신 행을 재사용한다 — 번역·검토 결정
+    같은 머신 스코프 생성 데이터를 보존하면서 credential만 회전한다."""
     org = _org(store)
     token1, _ = connector_svc.issue_enrollment(store, org["id"], None)
     first = connector_svc.enroll_with_token(
         store,
         token1,
-        machine={"name": "desktop-x", "os": "windows", "fingerprint": "fp-replace"},
+        machine={"name": "desktop-x", "os": "windows", "fingerprint": "fp-reuse"},
     )
     assert first is not None
     old_connector, _old_credential = first
@@ -145,41 +147,115 @@ def test_enroll_fingerprint_replaces_previous_machine_row(store: Store) -> None:
     old_installation = store.create_client_installation(
         str(org["id"]), machine_id=old_machine_id, client_name="old-client"
     )
+    korean_row, _op = store.create_local_korean_request(
+        str(org["id"]),
+        machine_id=old_machine_id,
+        source_id="claude",
+        name="demo-skill",
+        package_sha256="a" * 64,
+        config_version="test-v1",
+        requested_by="test",
+    )
+    decision, created = store.create_skill_inspection_decision(
+        str(org["id"]),
+        machine_id=old_machine_id,
+        source_id="claude",
+        name="demo-skill",
+        package_sha256="a" * 64,
+        rule_set_version="rules-test",
+        decision="dismiss",
+        decided_by="test",
+    )
+    assert created
 
     token2, _ = connector_svc.issue_enrollment(store, org["id"], None)
     second = connector_svc.enroll_with_token(
         store,
         token2,
-        machine={"name": "desktop-x", "os": "windows", "fingerprint": "fp-replace"},
+        machine={"name": "desktop-x", "os": "windows", "fingerprint": "fp-reuse"},
     )
     assert second is not None
     new_connector, _new_credential = second
     new_machine_id = str(new_connector["machine_id"])
 
-    assert new_machine_id != old_machine_id
-    assert store.get_machine(old_machine_id) is None
+    # 행 계승 — 같은 머신 id를 유지하고 데이터는 전부 살아있다.
+    assert new_machine_id == old_machine_id
     machines = store.list_machines(org["id"])
-    assert [str(m["id"]) for m in machines] == [new_machine_id]
-    assert machines[0]["fingerprint"] == "fp-replace"
+    assert [str(m["id"]) for m in machines] == [old_machine_id]
+    assert machines[0]["fingerprint"] == "fp-reuse"
+    assert store.get_client_installation(str(old_installation["id"])) is not None
+    surviving_korean = store.latest_local_korean(
+        str(org["id"]), machine_id=old_machine_id, source_id="claude", name="demo-skill",
+        config_version="test-v1",
+    )
+    assert surviving_korean is not None
+    assert str(surviving_korean["id"]) == str(korean_row["id"])
+    surviving_decisions = store.list_skill_inspection_decisions(str(org["id"]))
+    assert any(str(d["id"]) == str(decision["id"]) for d in surviving_decisions)
+
+    # credential 회전 — 이전 커넥터는 폐기, 새 커넥터만 활성.
     assert store.get_connector(str(old_connector["id"]))["revoked_at"] is not None
     assert store.get_connector(str(new_connector["id"]))["revoked_at"] is None
-    assert store.get_client_installation(str(old_installation["id"])) is None
+
     audits = [
         row
         for row in store.list_audit_logs(str(org["id"]))
-        if row["action"] == "machine_replaced_on_enroll"
+        if row["action"] == "machine_reused_on_enroll"
     ]
     assert len(audits) == 1
     details = audits[0]["redacted_details"]
     if isinstance(details, str):
         details = json.loads(details)
-    assert details["replaced_machine_ids"] == [old_machine_id]
-    assert details["new_machine_id"] == new_machine_id
-    assert "fp-replace" not in json.dumps(details)
+    assert details["machine_id"] == old_machine_id
+    assert details["revoked_connectors"] >= 1
+    assert "fp-reuse" not in json.dumps(details)
 
 
-def test_enroll_replaces_legacy_duplicate_fingerprint_rows(store: Store) -> None:
-    """UNIQUE 도입 전에 생긴 같은 fingerprint 중복 행도 모두 교체한다."""
+def test_enroll_insert_race_reuses_winner_and_revokes(store: Store, monkeypatch) -> None:
+    """create_machine이 UNIQUE 경합으로 실패하면 승자 행을 재사용하고
+    폐기·감사 경로를 탄다 — 마지막 커밋만 살아있는 credential이 된다."""
+    org = _org(store)
+    token1, _ = connector_svc.issue_enrollment(store, org["id"], None)
+    first = connector_svc.enroll_with_token(
+        store, token1, machine={"name": "race-pc", "os": "linux", "fingerprint": "fp-race2"}
+    )
+    assert first is not None
+    winner_connector, _ = first
+    winner_machine_id = str(winner_connector["machine_id"])
+
+    # 두 번째 등록에서 fingerprint 조회가 아무것도 못 보고(경합 시나리오)
+    # create_machine만 IntegrityError로 실패하는 상황을 흉내낸다.
+
+    def boom(*args, **kwargs):
+        raise sqlite3.IntegrityError("UNIQUE constraint failed")
+
+    monkeypatch.setattr(
+        "agentcenter.services.connectors._machines_matching_fingerprint",
+        lambda s, o, f: [],
+    )
+    monkeypatch.setattr(store, "create_machine", boom)
+
+    token2, _ = connector_svc.issue_enrollment(store, org["id"], None)
+    second = connector_svc.enroll_with_token(
+        store, token2, machine={"name": "race-pc", "os": "linux", "fingerprint": "fp-race2"}
+    )
+    assert second is not None
+    loser_connector, _ = second
+
+    # 같은 머신 행 — 승자 credential은 폐기, 패자의 새 credential만 활성.
+    assert str(loser_connector["machine_id"]) == winner_machine_id
+    assert store.get_connector(str(winner_connector["id"]))["revoked_at"] is not None
+    assert store.get_connector(str(loser_connector["id"]))["revoked_at"] is None
+    audits = [
+        row for row in store.list_audit_logs(str(org["id"]))
+        if row["action"] == "machine_reused_on_enroll"
+    ]
+    assert any("insert_race" in str(row.get("reason") or "") for row in audits)
+
+
+def test_enroll_reuses_oldest_of_legacy_duplicate_fingerprint_rows(store: Store) -> None:
+    """UNIQUE 도입 전에 생긴 같은 fingerprint 중복 행은 가장 오래된 행을
+    계승하고 나머지만 정리한다 — 중복 머신은 남지 않는다."""
     if getattr(store, "_pg", False):
         pytest.skip("SQLite legacy duplicate simulation")
     with store.tx() as conn:
@@ -196,11 +272,12 @@ def test_enroll_replaces_legacy_duplicate_fingerprint_rows(store: Store) -> None
     )
 
     assert result is not None
-    new_machine_id = str(result[0]["machine_id"])
-    assert store.get_machine(str(first["id"])) is None
+    machine_id = str(result[0]["machine_id"])
+    assert machine_id == str(first["id"])
+    assert store.get_machine(str(first["id"])) is not None
     assert store.get_machine(str(second["id"])) is None
     machines = store.list_machines(org["id"])
-    assert [str(m["id"]) for m in machines] == [new_machine_id]
+    assert [str(m["id"]) for m in machines] == [str(first["id"])]
 
 
 def test_enroll_same_hostname_without_fingerprint_does_not_replace(store: Store) -> None:
@@ -221,9 +298,9 @@ def test_enroll_same_hostname_without_fingerprint_does_not_replace(store: Store)
     assert store.get_machine(machine_ids[1]) is not None
 
 
-def test_enroll_replaces_legacy_machine_identified_by_reported_fingerprint(store: Store) -> None:
+def test_enroll_reuses_legacy_machine_identified_by_reported_fingerprint(store: Store) -> None:
     """machine.fingerprint가 비어 있는 레거시 행도 credential-bound 상태 보고의
-    fingerprint가 일치하면 같은 장치로 교체한다. hostname만 같은 다른 행은 남는다."""
+    fingerprint가 일치하면 같은 장치로 계승한다. hostname만 같은 다른 행은 남는다."""
     org = _org(store)
     legacy = store.create_machine(str(org["id"]), "desktop-x", os="windows", fingerprint="")
     legacy_connector = store.create_connector(
@@ -264,7 +341,12 @@ def test_enroll_replaces_legacy_machine_identified_by_reported_fingerprint(store
 
     assert result is not None
     new_machine_id = str(result[0]["machine_id"])
-    assert store.get_machine(str(legacy["id"])) is None
+    # 레거시 행 계승 — 같은 id를 유지하고 데이터를 보존한다.
+    assert new_machine_id == str(legacy["id"])
+    reused_row = store.get_machine(str(legacy["id"]))
+    assert reused_row is not None
+    # 계승과 함께 증명된 fingerprint가 채워져 UNIQUE 인덱스의 보호를 받는다.
+    assert reused_row["fingerprint"] == "fp-reported"
     assert store.get_machine(str(unrelated["id"])) is not None
     # machine.fingerprint가 다른 값으로 이미 바인딩된 행은 과거 상태 보고가 뒤집지 못한다.
     assert store.get_machine(str(contradictory["id"])) is not None
@@ -569,9 +651,9 @@ def test_install_key_owner_and_fingerprint_replacement_rules(store: Store) -> No
     assert store.get_machine(str(unowned[0]["machine_id"]))["owner_user_id"] == ""
 
 
-def test_install_key_replaces_ownerless_legacy_fingerprint(store: Store) -> None:
-    """owner 도입 전 등록된 fingerprint는 사용자 키 재등록에서 새 행으로
-    교체되고 그 소유자가 기록된다 — 운영 중이던 머신이 422로 막히지 않는다."""
+def test_install_key_reuses_ownerless_legacy_fingerprint(store: Store) -> None:
+    """owner 도입 전 등록된 fingerprint는 사용자 키 재등록에서 행을 계승하고
+    그 소유자가 기록된다 — 운영 중이던 머신이 422로 막히지 않는다."""
     org = _org(store)
     legacy = store.create_machine(
         str(org["id"]), "legacy-pc", os="windows", fingerprint="fp-legacy", owner_user_id=""
@@ -586,8 +668,8 @@ def test_install_key_replaces_ownerless_legacy_fingerprint(store: Store) -> None
 
     assert result is not None
     new_machine_id = str(result[0]["machine_id"])
-    assert new_machine_id != str(legacy["id"])
-    assert store.get_machine(str(legacy["id"])) is None
+    assert new_machine_id == str(legacy["id"])
+    assert store.get_machine(str(legacy["id"])) is not None
     assert store.get_machine(new_machine_id)["owner_user_id"] == str(user["id"])
 
 

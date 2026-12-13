@@ -229,9 +229,9 @@ def test_start_verify_approve_token_happy_path(store: Store, tmp_path) -> None:
     assert _audits(store, "device_enroll_consumed"), "consume audit missing"
 
 
-def test_reinstall_same_fingerprint_replaces_machine_row(store: Store, tmp_path) -> None:
+def test_reinstall_same_fingerprint_reuses_machine_row(store: Store, tmp_path) -> None:
     """재설치 시나리오 — 새 device code로 같은 fingerprint를 재등록하면
-    이전 머신 행을 삭제하고 새 행으로 교체해 중복 머신을 남기지 않는다."""
+    머신 행을 계승해 생성 데이터를 보존하고 중복 머신을 남기지 않는다."""
     org, user, sess = _operator(store, org_name="OrgReinstall", sub="op-reinstall")
     app = _make_app(store, tmp_path)
     machine_ids: list[str] = []
@@ -250,9 +250,9 @@ def test_reinstall_same_fingerprint_replaces_machine_row(store: Store, tmp_path)
             assert r.status_code == 200
             machine_ids.append(str(r.json()["machine_id"]))
 
-    # 두 번의 등록은 다른 machine_id를 반환하지만 최종 행은 새 행 하나뿐이다.
-    assert machine_ids[0] != machine_ids[1]
-    assert store.get_machine(machine_ids[0]) is None
+    # 두 번의 등록은 같은 machine_id를 반환하고 행은 하나뿐이다.
+    assert machine_ids[0] == machine_ids[1]
+    assert store.get_machine(machine_ids[0]) is not None
     machines = store.list_machines(str(org["id"]))
     assert [str(m["id"]) for m in machines] == [machine_ids[1]]
     assert machines[0]["fingerprint"] == "fp-device-1"
@@ -260,7 +260,7 @@ def test_reinstall_same_fingerprint_replaces_machine_row(store: Store, tmp_path)
     audits = [
         row
         for row in store.list_audit_logs(str(org["id"]))
-        if row["action"] == "machine_replaced_on_enroll"
+        if row["action"] == "machine_reused_on_enroll"
     ]
     assert len(audits) == 1
     assert audits[0]["actor_type"] == "user"
@@ -362,8 +362,8 @@ def test_token_rejects_malformed_credential(store: Store, tmp_path, bad) -> None
         assert r.json()["error"]["details"]["field"] == "credential"
 
 
-def test_token_ownerless_legacy_machine_is_replaced_for_approver(store: Store, tmp_path) -> None:
-    """소유자 미지정 레거시 머신은 재등록 시 새 행으로 교체되고 승인자
+def test_token_ownerless_legacy_machine_is_reused_for_approver(store: Store, tmp_path) -> None:
+    """소유자 미지정 레거시 머신은 재등록 시 행을 계승하고 승인자
     소유가 된다 — owner 도입 전 설치분이 422로 영구히 막히지 않게 한다."""
     org, user, sess = _operator(store, org_name="OrgLegacyClaim", sub="op-legacy-claim")
     legacy = store.create_machine(
@@ -386,9 +386,9 @@ def test_token_ownerless_legacy_machine_is_replaced_for_approver(store: Store, t
         )
         assert r.status_code == 200
         new_machine_id = str(r.json()["machine_id"])
-        assert new_machine_id != str(legacy["id"])
+        assert new_machine_id == str(legacy["id"])
 
-    assert store.get_machine(str(legacy["id"])) is None
+    assert store.get_machine(str(legacy["id"])) is not None
     machine = store.get_machine(new_machine_id)
     assert machine is not None
     assert machine["owner_user_id"] == str(user["id"])
