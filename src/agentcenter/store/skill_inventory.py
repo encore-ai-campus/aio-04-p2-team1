@@ -201,10 +201,12 @@ class SkillInventoryStoreMixin:
         cascade/backfill이 제거). 소유자 없는 머신은 사용자 필터에서 제외."""
         n = _clamp_limit(limit, default=500, maximum=2000)
         sql = (
-            "SELECT s.*, m.name AS machine_name, src.path AS source_path"
+            "SELECT s.*, m.name AS machine_name, m.owner_user_id AS owner_user_id,"
+            " src.path AS source_path"
             " FROM skills s"
             " INNER JOIN machines m ON m.id = s.machine_id"
             " AND m.organization_id = s.organization_id"
+            " AND m.retired_at IS NULL"
             " LEFT JOIN skill_sources src"
             "  ON src.organization_id = s.organization_id"
             " AND src.machine_id = s.machine_id"
@@ -257,6 +259,7 @@ class SkillInventoryStoreMixin:
         sql += (
             " AND EXISTS (SELECT 1 FROM machines m WHERE m.id = skills.machine_id"
             " AND m.organization_id = skills.organization_id"
+            " AND m.retired_at IS NULL"
         )
         if owner_user_id:
             sql += " AND m.owner_user_id=?"
@@ -278,6 +281,7 @@ class SkillInventoryStoreMixin:
             "SELECT src.*, m.name AS machine_name FROM skill_sources src"
             " INNER JOIN machines m ON m.id = src.machine_id"
             " AND m.organization_id = src.organization_id"
+            " AND m.retired_at IS NULL"
             " WHERE src.organization_id=?"
         )
         params: list[Any] = [organization_id]
@@ -772,16 +776,29 @@ class SkillInventoryStoreMixin:
 
     def list_skill_op_history(self, organization_id: str, *, machine_id: str = "",
                               limit: int = 20,
-                              cursor: tuple[str, str] | None = None) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM skill_ops WHERE organization_id=?"
-        params: list[Any] = [organization_id]
+                              cursor: tuple[str, str] | None = None,
+                              owner_user_id: str = "") -> list[dict[str, Any]]:
+        """skill_ops 이력 — owner_user_id가 있으면 현재도 그 사용자가 소유한
+        머신의 행만 반환한다. machines JOIN은 소유권 회수·머신 삭제 후에도
+        viewer 이력이 남지 않게 하는 의도된 필터다."""
+        if owner_user_id:
+            sql = (
+                "SELECT o.* FROM skill_ops o"
+                " INNER JOIN machines m ON m.id=o.machine_id"
+                " AND m.organization_id=o.organization_id"
+                " WHERE o.organization_id=? AND m.owner_user_id=?"
+            )
+            params: list[Any] = [organization_id, owner_user_id]
+        else:
+            sql = "SELECT o.* FROM skill_ops o WHERE o.organization_id=?"
+            params = [organization_id]
         if machine_id:
-            sql += " AND machine_id=?"
+            sql += " AND o.machine_id=?"
             params.append(machine_id)
         if cursor:
-            sql += " AND (created_at<? OR (created_at=? AND id<?))"
+            sql += " AND (o.created_at<? OR (o.created_at=? AND o.id<?))"
             params.extend((cursor[0], cursor[0], cursor[1]))
-        sql += " ORDER BY created_at DESC,id DESC LIMIT ?"
+        sql += " ORDER BY o.created_at DESC,o.id DESC LIMIT ?"
         params.append(min(max(limit, 1), 50) + 1)
         return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
 
@@ -902,6 +919,7 @@ class SkillInventoryStoreMixin:
             " AND status IN ('queued','running')"
             " AND EXISTS (SELECT 1 FROM machines m WHERE m.id = skill_ops.machine_id"
             " AND m.organization_id = skill_ops.organization_id"
+            " AND m.retired_at IS NULL"
         )
         params: list[Any] = [organization_id]
         if machine_id:

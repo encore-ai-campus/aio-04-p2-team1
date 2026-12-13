@@ -239,6 +239,7 @@ class Store(
         )
         self._run_migration(36, "search_prewarm_extension", self._migrate_search_prewarm)
         self._run_migration(37, "skill_upstream", self._migrate_skill_upstream)
+        self._run_migration(38, "machine_retirement", self._migrate_machine_retirement)
 
     @property
     def _conn(self) -> Any:

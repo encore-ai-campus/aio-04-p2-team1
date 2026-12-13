@@ -114,7 +114,7 @@ def test_enroll_unbound_token_ignores_client_org_claim(store: Store) -> None:
 
 
 def test_enroll_fingerprint_scoped_to_org(store: Store) -> None:
-    """fingerprint 교체는 조직 내부에서만 — 타 조직 같은 fp/hostname은 건드리지 않는다."""
+    """user principal/operator 증거가 없으면 타 조직 같은 fp/hostname은 건드리지 않는다."""
     org1 = _org(store, "Org1")
     org2 = _org(store, "Org2")
     t1, _ = connector_svc.issue_enrollment(store, org1["id"], None)

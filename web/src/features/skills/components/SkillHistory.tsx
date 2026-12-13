@@ -6,8 +6,8 @@ import { SkillRecovery } from "./SkillRecovery";
 import { SkillOperationStatus } from "./SkillOperationStatus";
 
 /** 서버에 보관된 결과만 조회한다. 이력 열람은 로컬 작업을 생성하지 않는다. */
-export function SkillHistory({ machineId = "", sourceId, name }: {
-  machineId?: string; sourceId?: string; name?: string;
+export function SkillHistory({ machineId = "", sourceId, name, recoveryAvailable = true }: {
+  machineId?: string; sourceId?: string; name?: string; recoveryAvailable?: boolean;
 }) {
   const [cursor, setCursor] = useState("");
   const [recovery, setRecovery] = useState<SkillOpRecord | null>(null);
@@ -26,7 +26,7 @@ export function SkillHistory({ machineId = "", sourceId, name }: {
           <SkillOperationStatus operation={op} />
           {op.result?.backup_id != null && <p className="panel-sub">{t("skills.recoveryNotice")}</p>}
           {op.result?.manual_review_required === true && <p className="notice">{t("skills.manualReview")}</p>}
-          {op.recovery_status_request && <button type="button" onClick={() => setRecovery(op)}>{t("skillFlow.recovery")}</button>}
+          {op.recovery_status_request && <button type="button" disabled={!recoveryAvailable} onClick={() => setRecovery(op)}>{t("skillFlow.recovery")}</button>}
         </li>)}</ul>
       </>}
     {recovery && <SkillRecovery record={recovery} close={() => setRecovery(null)} />}

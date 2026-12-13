@@ -1,0 +1,103 @@
+{
+  "contract_version": "machine-identity-v1",
+  "status": "accepted for implementation",
+  "scope": "Server-side machine identity resolution and stale duplicate retirement when a collector completes self-enrollment. Covers unbound one-time enrollment tokens, organization install keys, and device-code enrollment. No collector change is required because collectors already report machine.fingerprint at enrollment.",
+  "identity_evidence": {
+    "accepted": [
+      {
+        "rank": 1,
+        "kind": "direct_machine_fingerprint",
+        "source": "machines.fingerprint",
+        "meaning": "The machine row was enrolled or backfilled with this exact non-empty fingerprint."
+      },
+      {
+        "rank": 2,
+        "kind": "legacy_credential_reported_fingerprint",
+        "source": "connectors.reported_fingerprint joined through the machine's credential-bound connector",
+        "meaning": "Legacy rows with empty machines.fingerprint may match only when a credential bound to that machine previously reported the same fingerprint. The machine fingerprint is backfilled when that row is reused."
+      }
+    ],
+    "rejected": "hostname, os, host label, IP address, or client-supplied organization claims are never identity evidence. Empty fingerprints never match. Fingerprint equality is exact after the existing enrollment validation/control-character cleanup.",
+    "trust_boundary": "The fingerprint is a client claim, but it is accepted only inside an authorized enrollment flow. It is strong evidence, not proof of physical hardware: cloned VMs, copied machine IDs, or a malicious local client can collide. This is why destructive cross-organization action is additionally restricted.",
+    "exposure": "fingerprints and reported_fingerprint are internal identity data. Public machine/connector responses must not expose them. Audit entries store only fingerprint_sha256, never the raw fingerprint."
+  },
+  "retirement_model": {
+    "kind": "non-destructive tombstone, not hard delete",
+    "columns": {
+      "machines.retired_at": "NULL while live; server UTC timestamp when retired",
+      "machines.retirement_reason": "short machine-readable reason; initial value stale_duplicate_reenroll",
+      "machines.replaced_by_machine_id": "winning machine row id for this retirement"
+    },
+    "side_effects": "Retirement is atomic with enrollment completion: all unrevoked connectors of the retired machine are revoked and all unconsumed connector enrollment tokens bound to it are consumed. No machine-scoped business data is deleted. Already queued skill_ops are preserved as historical rows and become non-executable because their connectors are revoked; they are excluded from live pending counts rather than rewritten.",
+    "preserved_data": "inventory_snapshots/installed_assets, client_installations, personal_install_consents, skill rows/actions/sources/inspection decisions/Korean content, skill_ops, usage snapshots, operation history, events, conversations, and audit logs remain stored.",
+    "live_visibility": "A retired machine is excluded from live machine lookup/list semantics and cannot be selected for new operations, installs, radar access, unfiltered/current inventory views, current skill inventory, current agent fleet rows, or current usage HUD rows. Historical audit/events/conversations, skill operation history, and an explicit machine-filtered last inventory snapshot remain queryable under their existing retention and authorization rules; inherently historical machine_id filters may accept a tombstoned machine in the same organization, while live machine detail remains hidden. Recovery of a mistaken tombstone is a manual operator database procedure in v1, not a public API or automatic enrollment action.",
+    "reuse": "A tombstoned row is never resurrected by enrollment. If the same device enrolls again in that organization, fingerprint matching considers only live rows and creates/reuses a live row. The partial unique fingerprint index protects only live rows, so a tombstone does not block re-enrollment.",
+    "manual_delete": "The existing operator-initiated hard delete API is unchanged for live machines. Automatic enrollment retirement never uses hard delete."
+  },
+  "same_organization_policy": {
+    "trigger": "During unbound token/install-key/device enrollment completion, after the winning live machine row in the token/approval organization is selected or created.",
+    "winner": "If live rows in the same organization match the fingerprint, the existing winner is selected in this order: direct fingerprint binding before legacy reported-fingerprint evidence, then oldest created_at, then id. Machine-scoped data stays attached to the winner.",
+    "duplicates": "Every other live matching row in the same organization is retired immediately, even if it appears active. Within one organization the invariant is one live machine row per fingerprint; retaining parallel active rows is split-brain.",
+    "owner_protection": "A row owned by a different user is not reused or retired by another user's enrollment. Enrollment fails validation as before. An ownerless row may be claimed by the enrolling user principal under the existing ownership rule. For unbound self-enrollment, the effective enrolling/delegated user is also the initial owner when that user is an active member; operators enrolling shared machines must clear or reassign owner_user_id through the existing machine update path.",
+    "audit": "machine_reused_on_enroll records winner reuse; machine_retired_on_enroll records each retired duplicate."
+  },
+  "cross_organization_policy": {
+    "trigger": "The same enrollment-completion transaction scans active rows in other organizations for the same accepted fingerprint evidence.",
+    "default": "No cross-organization row is modified unless every condition below is true. Failure of any condition is silently skipped (the enrollment still succeeds) because revealing which organization matched would leak cross-tenant identity information.",
+    "required_conditions": [
+      "The enrollment principal is a user principal (user:<id>). api_key, connector, system, or unknown principals never trigger cross-organization retirement.",
+      "That user currently has an active operator membership in the enrolling organization, and that organization itself is active.",
+      "That user currently has an active operator membership in the duplicate row's organization, and that organization itself is active. Global user role does not substitute for either membership.",
+      "The duplicate machine owner_user_id is either empty (organization-shared/legacy row) or exactly that user's id. Rows owned by another user are never retired.",
+      "The duplicate is stale: its machine created_at and updated_at are at least 7 days old; every unrevoked connector either does not exist or has all connector activity evidence (created_at, last_seen_at, collector_status_at, runtime_observed_at) at least 7 days old; and machine-scoped authenticated ingestion evidence (inventory snapshots, events, skill sync, usage snapshots, skill-op claim/finish, or skill-action claim/finish) is also at least 7 days old. Future or malformed machine/connector timestamps count as recent/fail-safe; ingestion timestamps are server receive/update times."
+    ],
+    "action": "A qualifying stale duplicate is tombstoned in its own organization with replaced_by_machine_id pointing at the enrolling organization's winner. Its connectors are revoked and unconsumed enrollment tokens consumed in the same transaction.",
+    "why_ownerless_is_allowed": "An ownerless row is an organization-level asset rather than another user's personal machine. Because the same user must be a current operator of both organizations and the row must already be stale, retirement performs only a cleanup that the operator could already perform manually. Owner mismatch remains an absolute stop.",
+    "active_or_recent_duplicate": "A cross-organization row with recent evidence is left untouched even if it is the same physical machine. Parallel rows may temporarily exist across organizations; correctness favors avoiding data/availability loss over aggressive merging.",
+    "operator_loss": "If the user later loses either operator membership, future enrollments do not clean that organization. Already-written tombstones are not reversed.",
+    "delegated_enrollment_credentials": "For unbound one-time tokens and organization install keys, the token/key created_by user principal is treated as delegated enrollment authority while that user remains an active operator; possession of those credentials is already the same-organization enrollment trust boundary. Device-code enrollment uses the approving operator principal instead. Cross-organization retirement never expands beyond the stale/owner/operator guards above. Because install keys are reusable bearer credentials, operators must treat them as fleet-control secrets: a leaked key can enroll machines and can exercise this tightly guarded cleanup under the creator's delegated authority. If that blast radius is unacceptable for a deployment, use device-code enrollment or short-lived one-time tokens instead."
+  },
+  "bound_enrollment_tokens": {
+    "rule": "Tokens explicitly bound to a machine_id keep the existing contract: the client machine payload, including fingerprint, is ignored and no duplicate retirement is triggered.",
+    "rationale": "A bound token authorizes credential issuance for one operator-selected row, not automatic restructuring of other machine rows. Expanding that authority would be a separate contract change."
+  },
+  "audit_contract": {
+    "action": "machine_retired_on_enroll",
+    "organization_id": "the retired machine's organization (cross-organization retirement is audited where the mutation happened)",
+    "actor": "the resolved enrollment user principal when present; otherwise enrollment/system according to the existing audit actor rules",
+    "details_required_common": [
+      "machine_id",
+      "scope (same_org or cross_org)",
+      "evidence (direct_machine_fingerprint or legacy_credential_reported_fingerprint)",
+      "fingerprint_sha256",
+      "revoked_connectors",
+      "consumed_enrollments",
+      "enrollment_kind"
+    ],
+    "details_required_same_org_only": [
+      "replaced_by_machine_id",
+      "target_organization_id",
+      "enrollment_id"
+    ],
+    "cross_org_privacy": "For cross_org retirement the audit row remains in the retired machine's organization for accountability, but raw target organization ids, target machine ids, and target enrollment/token/install-key ids are deliberately omitted because they are cross-tenant identifiers. The internal tombstone column replaced_by_machine_id remains stored for manual recovery but is not exposed in enrollment responses or cross-org audit details.",
+    "details_forbidden": "raw fingerprint, credential plaintext, token plaintext, install-key plaintext, and (for cross_org audit details) raw cross-tenant target identifiers",
+    "reason": "stale_duplicate_reenroll"
+  },
+  "migration_contract": {
+    "schema": "Migration 38 machine_retirement is additive: retired_at, retirement_reason, replaced_by_machine_id. The fingerprint unique index is recreated as partial over live rows only: fingerprint <> '' AND retired_at IS NULL. Non-unique partial lookup indexes on live machine fingerprints and non-empty connector reported_fingerprint values support the bounded internal cross-organization scan.",
+    "existing_data": "No batch cleanup migration is run. Existing duplicates are retired lazily only when a future enrollment supplies matching fingerprint evidence, because a migration cannot know the winning organization, the enrolling actor, current operator consent, or whether a row is still in use.",
+    "rollback": "Tombstones are part of the machine record; restoring a mistakenly retired row is an operator recovery procedure, not an enrollment-path automatic action.",
+    "failed_migration_signal": "If migration 38 cannot be applied, /health/ready must fail until the schema is repaired. Readiness checks the actual tombstone columns and live-only partial unique index rather than bookkeeping alone. Serving without that index is not a silent accepted state because tombstone re-enrollment would otherwise hit the old strict unique index."
+  },
+  "concurrency_contract": {
+    "enrollment_serialization": "PostgreSQL enrollments presenting the same non-empty fingerprint take a transaction-scoped advisory lock keyed by that fingerprint before scanning or row locking. Collisions only serialize unrelated enrollments and do not affect correctness. SQLite relies on the outer BEGIN IMMEDIATE write transaction.",
+    "row_lock_order": "Machine rows that must be compared or retired are still locked in deterministic (organization_id, id) order as defense in depth; rows in organizations sorting after the enrolling organization are locked only after the winner is known. The fingerprint advisory lock prevents same-fingerprint enrollment insert-race winners from participating in a lock-order inversion."
+  },
+  "out_of_scope": [
+    "collector/Rust changes",
+    "merging machine-scoped rows between duplicate machine ids",
+    "hard deletion of duplicate rows or their historical data",
+    "automatic cross-organization cleanup without a new enrollment event",
+    "changing public API response shapes"
+  ]
+}

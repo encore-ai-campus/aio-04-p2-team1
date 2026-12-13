@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS machines (
   device_type TEXT NOT NULL DEFAULT 'desktop',
   project_scope TEXT NOT NULL DEFAULT '[]',
   fingerprint TEXT NOT NULL DEFAULT '',
+  -- machine-identity-v1 — 자동 중복 정리는 hard delete가 아니라 tombstone.
+  retired_at TEXT,
+  retirement_reason TEXT NOT NULL DEFAULT '',
+  replaced_by_machine_id TEXT NOT NULL DEFAULT '',
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

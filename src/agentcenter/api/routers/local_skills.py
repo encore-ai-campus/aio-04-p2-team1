@@ -49,7 +49,13 @@ from ...services import skill_inspection as inspection_svc
 from ...services.conflict_rules import manifest_of
 from ...services.rules import RULE_SET_VERSION
 from ...services.skill_registration import INSTALL_OPS, registration_status
-from ..deps import OrgScope, principal_id, require_org
+from ..deps import (
+    ROLE_RANK,
+    OrgScope,
+    principal_id,
+    require_machine_owner_or_operator,
+    require_org,
+)
 from ..pagination import next_cursor, parse_cursor
 from .collector_status import _connector_caller
 from .observability_ingest import _rate_limit_ingest
@@ -302,14 +308,43 @@ def _op_json(
     return out
 
 
+def _redact_skill_op_secrets(out: dict[str, Any]) -> dict[str, Any]:
+    """viewer/approver용 op 상세에서 파일 내용 필드를 제거.
+
+    소유 머신 op 폴링은 mutation 상태 추적에 필요하지만, 그 사실이 read_file
+    결과나 write/upload payload의 파일 본문 열람 권한을 만들지는 않는다.
+    operator+ 응답은 기존 계약대로 redact하지 않는다."""
+    payload = out.get("payload")
+    if isinstance(payload, dict):
+        payload.pop("content", None)
+        payload.pop("files", None)
+    # read_skill_doc은 조직 생성 API에는 없지만 Korean generation이 내부적으로
+    # 큐잉하는 파일 본문 읽기 op이다. 외부 모델 전송 전 scrub 경로와 무관하게
+    # viewer 상세 응답에서는 항상 결과 본문을 숨긴다.
+    if out.get("op") in svc.READ_OPS or out.get("op") == "read_skill_doc":
+        out["result"] = {}
+    else:
+        result = out.get("result")
+        if isinstance(result, dict):
+            result.pop("content", None)
+    return out
+
+
 def register(app: FastAPI, ctx: Any) -> None:
     @app.get("/api/v1/skills/history")
     def get_skill_history(request: Request, machine_id: str = "", limit: str = "20") -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        history_owner = ""
+        if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
+            # skill-ops-authz-v1 — viewer는 현재 본인 소유 머신의 이력만 본다.
+            # approver는 이 기능에서 권한을 확장하지 않으므로 기존처럼 거부한다.
+            if scope.kind != "session" or scope.role != "viewer" or not scope.user_id:
+                return ctx.err(403, "forbidden", "requires operator role or higher", request)
+            history_owner = scope.user_id
         if (
             not limit.isdecimal()
             or len(limit) > 2
@@ -318,14 +353,20 @@ def register(app: FastAPI, ctx: Any) -> None:
         ):
             return ctx.err(422, "validation_failed", "history limit must be 1..50", request)
         if machine_id:
-            machine = store.get_machine(machine_id)
+            # skill_ops는 이력 표면이다 — tombstone 머신의 과거 op도 조회할 수
+            # 있어야 하지만 조직 경계는 live 조회와 동일하게 검증한다.
+            machine = store.get_machine_including_retired(machine_id)
             if not machine or machine.get("organization_id") != scope.org_id:
                 return ctx.err(404, "not_found", "machine not found", request)
         cursor, error = parse_cursor(request, ctx)
         if error is not None:
             return error
         rows = store.list_skill_op_history(
-            scope.org_id, machine_id=machine_id, limit=int(limit), cursor=cursor
+            scope.org_id,
+            machine_id=machine_id,
+            limit=int(limit),
+            cursor=cursor,
+            owner_user_id=history_owner,
         )
         items = []
         for row in rows[: int(limit)]:
@@ -975,11 +1016,11 @@ def register(app: FastAPI, ctx: Any) -> None:
     async def post_personal_install_consent(request: Request) -> Any:
         """기기 소유자 본인의 개인 설치 동의(관리자 승인 대체, 이 경로 전용).
 
-        operator+ 사용자 세션. 소유자·소스·정적 검사(P2)·라이선스(P3)·현재값 CAS를
-        확인하고 24시간 1회용 동의를 만든다. 승인 원장·증거·카탈로그 게시는 없다."""
+        viewer+ 조직 게이트 + exact-viewer 소유 머신. 서비스 내부의 소유자·
+        소스·정적 검사(P2)·라이선스(P3)·현재값 CAS 검사는 그대로 유지한다."""
         store = request.app.state.store
         settings = getattr(request.app.state, "settings", None)
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
@@ -988,6 +1029,13 @@ def register(app: FastAPI, ctx: Any) -> None:
         if err is not None:
             return err
         assert payload is not None
+        machine_id = str(payload.get("machine_id") or "").strip()[:128]
+        if machine_id:
+            denied = require_machine_owner_or_operator(
+                request, ctx, store, scope, [machine_id]
+            )
+            if denied is not None:
+                return denied
         user_id = str(scope.user_id or "") if scope.kind == "session" else ""
         try:
             row = personal_install.create_consent(
@@ -1054,10 +1102,21 @@ def register(app: FastAPI, ctx: Any) -> None:
         target_exists. 적용은 POST /operations/{id}/apply로 따로 요청한다."""
         store = request.app.state.store
         settings = getattr(request.app.state, "settings", None)
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
+        consent = store.get_personal_install_consent(consent_id[:64])
+        if consent is not None and str(consent.get("organization_id") or "") == scope.org_id:
+            denied = require_machine_owner_or_operator(
+                request,
+                ctx,
+                store,
+                scope,
+                [str(consent.get("machine_id") or "")],
+            )
+            if denied is not None:
+                return denied
         user_id = str(scope.user_id or "") if scope.kind == "session" else ""
         try:
             result = personal_install.start_install(
@@ -1185,13 +1244,15 @@ def register(app: FastAPI, ctx: Any) -> None:
             ) if scope.role == "operator" else None,
         }
 
-    # ---- 조직 경로: op 생성·조회 (operator+ — 파일 내용·FS 변경 관련) ----
-    # read_file 결과에는 파일 본문이 실리므로 viewer에게도 열지 않는다.
+    # ---- 조직 경로: op 생성·조회 ----
+    # Mutation op은 exact-viewer machine owner에게만 연다. read_file 결과에는
+    # 파일 본문이 실리고 recovery/backup 상태도 별도 정책으로 남아 있으므로
+    # READ_OPS는 operator+를 유지한다(2026-12-10 결정 — skill-ops-authz-v1도 유지).
 
     @app.post("/api/v1/skills/ops", status_code=201)
     async def create_local_skill_op(request: Request) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
@@ -1207,6 +1268,9 @@ def register(app: FastAPI, ctx: Any) -> None:
         machine_id = str(payload.get("machine_id") or "").strip()[:128]
         op_payload = payload.get("payload")
 
+        denied = require_machine_owner_or_operator(request, ctx, store, scope, [machine_id])
+        if denied is not None:
+            return denied
         machine = store.get_machine(machine_id) if machine_id else None
         if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
             return ctx.err(
@@ -1215,6 +1279,13 @@ def register(app: FastAPI, ctx: Any) -> None:
                 "machine_id must reference a machine in this organization",
                 request,
                 details={"field": "machine_id"},
+            )
+        if op in svc.READ_OPS and ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
+            return ctx.err(
+                403,
+                "forbidden",
+                "requires operator role or higher",
+                request,
             )
         try:
             norm_payload = svc.validate_op_payload(op, op_payload)
@@ -1248,16 +1319,32 @@ def register(app: FastAPI, ctx: Any) -> None:
                 "machine_id": machine_id,
             },
         )
-        return {"op": _op_json(row, store=store)}
+        item = _op_json(row, store=store)
+        if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
+            item = _redact_skill_op_secrets(item)
+        return {"op": item}
 
     @app.get("/api/v1/skills/op/{op_id}")
     def get_local_skill_op(request: Request, op_id: str) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None
         row = store.get_skill_op(op_id)
         if row is None or str(row.get("organization_id") or "") != scope.org_id:
             return ctx.err(404, "not_found", "skill op not found", request)
-        return {"op": _op_json(row, store=store)}
+        denied = require_machine_owner_or_operator(
+            request,
+            ctx,
+            store,
+            scope,
+            [str(row.get("machine_id") or "")],
+            audit=False,
+        )
+        if denied is not None:
+            return denied
+        item = _op_json(row, store=store)
+        if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
+            item = _redact_skill_op_secrets(item)
+        return {"op": item}

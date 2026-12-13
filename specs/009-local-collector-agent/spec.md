@@ -22,7 +22,7 @@
 
 1. **Given** 관리자가 플랫폼별 설치 스크립트를 받은 상태, **When** 개인PC에서 실행하고 출력된 user code를 관리자가 승인, **Then** 수집기가 자동 등록되고 OS별 백그라운드 데몬(launchd/systemd/Windows Startup 폴더)으로 기동되며 관제센터에 머신이 표시된다.
 2. **Given** 만료된 device code나 만료·사용된 enrollment 토큰, **When** 수집기가 enroll을 시도, **Then** 명확한 오류와 함께 설치가 중단되고 민감 정보가 로그에 남지 않는다.
-3. **Given** 이미 등록된 PC에 재설치, **When** 설치 스크립트를 다시 실행, **Then** fingerprint가 같은 기존 머신 행을 재사용해 머신 스코프 생성 데이터(번역·검토 결정·인벤토리)를 보존하고 중복 머신을 남기지 않는다. split-brain 방지는 기존 커넥터 전량 폐기로 달성한다 — 재등록 후 살아있는 credential은 새로 발급된 것뿐이다. 소유자가 비어 있는 레거시 머신은 이번 승인·발급 주체를 소유자로 기록하고, 다른 사용자 소유 머신은 재사용하지 않고 거부한다.
+3. **Given** 이미 등록된 PC에 재설치, **When** 설치 스크립트를 다시 실행, **Then** fingerprint가 같은 기존 머신 행을 재사용해 머신 스코프 생성 데이터(번역·검토 결정·인벤토리)를 보존하고 활성 중복 머신을 남기지 않는다. split-brain 방지는 기존 커넥터 전량 폐기로 달성한다 — 재등록 후 살아있는 credential은 새로 발급된 것뿐이다. 중복 행은 hard delete가 아니라 tombstone으로 retire해 과거 인벤토리·운영·감사 연결을 보존한다. 소유자가 비어 있는 레거시 머신은 이번 승인·발급 주체를 소유자로 기록하고, 다른 사용자 소유 머신은 재사용하지 않고 거부한다. cross-org 중복은 `docs/machine-identity-v1.json`의 operator-in-both-orgs·stale 증거 조건을 모두 만족할 때만 retire한다.
 
 ---
 
@@ -95,6 +95,7 @@
 - **FR-010**: 기존 5개 수집기(devin/claude/codex/gemini/local)는 당분간 공존 가능해야 하며, 통합 수집기는 점진적으로 소스를 흡수한다.
 - **FR-011**: skill-actions 큐는 기존 별도 채널을 유지하고 config 채널과 독립적으로 동작해야 한다.
 - **FR-012**: 모든 신규 서버↔수집기 통신은 connector credential 인증을 사용하고, 기존 이벤트/heartbeat/command 채널과 동일한 보안 수준을 유지해야 한다.
+- **FR-013**: 등록 완료 시 fingerprint가 증명하는 stale 중복 머신은 hard delete가 아니라 tombstone으로 retire해야 한다. 같은 조직 중복은 하나의 활성 행으로 수렴하고, cross-org 중복은 `docs/machine-identity-v1.json`의 현재 operator·소유자·비활성 증거 조건을 모두 만족할 때만 retire한다. retire는 머신 스코프 업무 데이터를 삭제하지 않고 커넥터 폐기·미소비 등록 토큰 소비·감사 기록과 원자적으로 커밋돼야 한다.
 
 ### Key Entities
 
@@ -120,4 +121,4 @@
 - macOS/Linux를 1차 대상으로 하고 Windows는 동등 기능 지원을 후속 과제로 둔다(프로세스 스캔·서비스 등록 차이 존재).
 - 배포 형태는 Phase 4(embeddable zip/PyInstaller)로 분리하며, 본 spec은 Phase 1~3(통합 에이전트·config 채널·자동 등록·상태)의 서버/수집기 계약만 다룬다.
 - skill-actions는 이미 claim/result/fencing이 구현된 별도 큐로 유지하며, config 채널은 이를 참조하지 않는다.
-- 서버는 단일 조직/테넌트 운영을 전제로 하며 다중 테넌트 config 분기는 범위 밖이다.
+- 서버는 다중 조직 행을 저장할 수 있지만 config 정책 자체는 조직별 독립이다. 같은 물리 장치가 여러 조직에 중복 등록된 경우의 retire 판정은 `docs/machine-identity-v1.json`을 따른다.

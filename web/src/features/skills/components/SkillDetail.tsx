@@ -19,7 +19,7 @@ type Tab = "overview" | "inspection" | "history" | "usage" | "korean";
 const TABS: Tab[] = ["overview", "inspection", "history", "usage", "korean"];
 
 /** 로컬 상세. 삭제 접수 시 부모가 모달을 닫고 작업·인벤토리 추적을 계속한다. */
-export function SkillDetail({ item, onOp, onNotice, onClose, onDeleted, operation, disabledReason, initialConfirmDelete = false, fileActionsDisabled = false }: {
+export function SkillDetail({ item, onOp, onNotice, onClose, onDeleted, operation, disabledReason, initialConfirmDelete = false, fileActionsDisabled = false, recoveryAvailable = true }: {
   item: SkillItem;
   /** op 큐잉 래퍼 — 목록 갱신+폴링 틱을 공통 처리한다. */
   onOp: (op: Parameters<typeof createSkillOp>[0], payload: Record<string, unknown>) => Promise<SkillOpRecord | null>;
@@ -31,6 +31,7 @@ export function SkillDetail({ item, onOp, onNotice, onClose, onDeleted, operatio
   disabledReason?: string;
   initialConfirmDelete?: boolean;
   fileActionsDisabled?: boolean;
+  recoveryAvailable?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("overview");
   const [editing, setEditing] = useState(false);
@@ -256,7 +257,7 @@ export function SkillDetail({ item, onOp, onNotice, onClose, onDeleted, operatio
 
         {tab === "history" && (
           <div className="panel" style={{ padding: "14px 16px" }}>
-            <SkillHistory machineId={item.machine_id} sourceId={item.source_id} name={item.name} />
+            <SkillHistory machineId={item.machine_id} sourceId={item.source_id} name={item.name} recoveryAvailable={recoveryAvailable} />
           </div>
         )}
 

@@ -770,8 +770,11 @@ def test_ensure_syncs_saved_model_of_builtin_agents_to_setting(store) -> None:
 
 
 def _turns(store, d, n_per=2):
-    """viewer 머신에 대화 턴 3개(30분 간격), operator 머신에 1개."""
-    now = datetime.now(UTC)
+    """viewer 머신에 대화 턴 3개(30분 간격), operator 머신에 1개.
+
+    기준 시각은 오늘 정오(서버 현지) — 자정 직후 실행해면 전날로 넘어가
+    day_offset=0 창 밖에 놓이는 시간 의존 플레이크를 제거한다."""
+    now = datetime.now(UTC).astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
     with store.tx() as c:
         rows = c.execute(
             "SELECT s.id AS sid, m.id AS mid, m.owner_user_id AS owner FROM agent_sessions s "
@@ -808,12 +811,13 @@ def test_list_turns_orders_by_time_scopes_and_audits_admin(store) -> None:
     own = list_turns(store, d["oid"], d["viewer"], {"day_offset": 0}, scope="own")
     assert own["total"] == 3 and [t["turn_no"] for t in own["turns"]] == [3, 2, 1]  # 최근부터
     assert own["turns"][0]["session_title"]  # 세션 정보가 붙는다
-    last = list_turns(store, d["oid"], d["viewer"], {"order": "desc", "limit": 1}, scope="own")
+    last = list_turns(store, d["oid"], d["viewer"], {"day_offset": 0, "order": "desc", "limit": 1},
+                      scope="own")  # fmt: skip
     assert last["shown"] == 1 and last["turns"][0]["turn_no"] == 3
-    now = datetime.now(UTC)
+    noon = datetime.now(UTC).astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
     window = {
-        "since": _iso(now - timedelta(minutes=75)),
-        "until": _iso(now - timedelta(minutes=45)),
+        "since": _iso(noon - timedelta(minutes=75)),
+        "until": _iso(noon - timedelta(minutes=45)),
     }
     timed = list_turns(store, d["oid"], d["viewer"], window, scope="own")
     assert [t["turn_no"] for t in timed["turns"]] == [2]  # 시각 구간

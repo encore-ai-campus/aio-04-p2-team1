@@ -88,6 +88,8 @@ export interface SkillItem {
   has_skill_md?: boolean;
   parse_error?: string | null;
   machine_name?: string;
+  /** machines.owner_user_id의 읽기 전용 복사 — UI 힌트이며 권한 판정은 서버가 한다. */
+  owner_user_id?: string;
   package_sha256?: string;
   license?: string;
   /** GitHub에서 수집된 라이선스 — 표시 전용. 수집기 선언(license)을 덮어쓰지 않는다. */
