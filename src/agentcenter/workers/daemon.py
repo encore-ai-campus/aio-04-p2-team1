@@ -91,11 +91,11 @@ def _maybe_enqueue_daily_radar(store: Store, settings: Settings, state: dict) ->
     state["radar_date"] = today
 
 
-SKILL_LICENSE_LOOKUP_SECONDS = 3600.0
+SKILL_LICENSE_LOOKUP_SECONDS = 900.0
 
 
 def _maybe_lookup_skill_licenses(store: Store, settings: Settings, state: dict) -> None:
-    """라이선스 미선언 스킬의 GitHub license를 1시간에 한 번 소수씩 조회·캐시한다.
+    """라이선스 미선언 스킬의 GitHub license를 15분에 한 번 소수씩 조회·캐시한다.
 
     새 job kind를 만들지 않고 batch lane의 기존 하우스키핑 스로틀 패턴을
     재사용한다 — sweep이 자기 완결적(조회+캐시 기록이 한 번에 끝나 큐잉이

@@ -15,6 +15,7 @@ import httpx
 logger = logging.getLogger("agentcenter.radar")
 
 SEARCH_URL = "https://api.github.com/search/repositories"
+CODE_SEARCH_URL = "https://api.github.com/search/code"
 CONTENTS_URL = "https://api.github.com/repos/{full_name}/readme"
 REPO_URL = "https://api.github.com/repos/{full_name}"
 COMMIT_URL = "https://api.github.com/repos/{full_name}/commits/{ref}"
@@ -135,10 +136,18 @@ class GitHubAPI:
             return None
         return None
 
-    def search_repositories(self, query: str, per_page: int = 30) -> list[dict[str, Any]]:
+    def search_repositories(self, query: str, per_page: int = 30) -> list[dict[str, Any]] | None:
+        """레포 검색 — API 실패 시 None(빈 결과 []와 구분).
+
+        유효한 응답은 total_count를 항상 포함하므로 data가 None이면 실패다.
+        기존 호출자(radar 수집)는 None을 빈 결과처럼 흡수한다 — 레이트리밍
+        실패를 아이템 0개로 오인해 스냅샷을 비우는 것은 검색 자체가 불가한
+        상황에서는 어차피 피할 수 없고, 실패 로그는 _get_json이 남긴다."""
         data = self._get_json(
             SEARCH_URL, params={"q": query, "sort": "stars", "order": "desc", "per_page": per_page}
         )
+        if data is None:
+            return None
         if not data:
             return []
         hits = []
@@ -158,6 +167,26 @@ class GitHubAPI:
                     "license": (item.get("license") or {}).get("spdx_id"),
                 }
             )
+        return hits
+
+    def search_code(self, query: str, per_page: int = 10) -> list[dict[str, Any]] | None:
+        """GitHub code search — 파일 경로와 소속 레포만 추출한다.
+
+        code search 응답의 repository 객체에는 star 수가 없다 — canonical
+        판별이 필요하면 get_repo를 따로 호출해야 한다. 검색 API는 인증
+        필수, 분당 상한이 core와 별개로 작다(레이트리밋은 _get_json의
+        Retry-After 백오프가 처리). API 실패 시 None — 빈 결과([])와
+        구분해 호출자가 음성 캐시로 오확정하지 않게 한다."""
+        data = self._get_json(CODE_SEARCH_URL, params={"q": query, "per_page": per_page})
+        if data is None:
+            return None
+        hits = []
+        for item in data.get("items", []):
+            repo = item.get("repository") or {}
+            full_name = str(repo.get("full_name") or "")
+            path = str(item.get("path") or "")
+            if full_name and path:
+                hits.append({"full_name": full_name, "path": path})
         return hits
 
     def fetch_readme(self, full_name: str, max_chars: int = MAX_README_CHARS) -> str:
