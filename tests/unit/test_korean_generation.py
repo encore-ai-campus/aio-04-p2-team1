@@ -1089,7 +1089,7 @@ def test_collector_read_skill_doc_reads_only_skill_md_with_stable_digest(tmp_pat
     assert "never-sent" not in json.dumps(result)
 
 
-def test_collector_read_skill_doc_refuses_missing_and_oversized(tmp_path, monkeypatch):
+def test_collector_read_skill_doc_refuses_missing(tmp_path):
     root = tmp_path / "skills"
     _write_skill(root)
     engine = SkillOpsEngine({"claude": root})
@@ -1097,8 +1097,75 @@ def test_collector_read_skill_doc_refuses_missing_and_oversized(tmp_path, monkey
         {"id": "op2", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "nope"}}
     )
     assert status == "failed" and "not found" in error
+
+
+def test_collector_read_skill_doc_truncates_oversized(tmp_path, monkeypatch):
+    """상한 초과 문서는 거부 대신 절단해 보낸다 — frontmatter가 선두라 설명 생성에 충분."""
+    root = tmp_path / "skills"
+    _write_skill(root)
+    engine = SkillOpsEngine({"claude": root})
     monkeypatch.setattr(skill_ops, "SKILL_DOC_MAX_BYTES", 16)
-    status, _r, error = engine.run_op(
+    status, result, error = engine.run_op(
         {"id": "op3", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
     )
-    assert status == "failed" and "size limit" in error
+    assert status == "done" and error is None
+    assert result["truncated"] is True
+    assert result["bytes"] == 16
+    assert len(result["text"].encode("utf-8")) <= 16
+
+
+def test_collector_read_skill_doc_rejects_non_utf8_even_in_tail(tmp_path, monkeypatch):
+    """파일 전체가 cap 안에 들어오면 꼬리 근처의 깨진 바이트도 절단 artifact가
+    아니라 비UTF-8 거부다 — 절단면 허용은 cap에 도달해 잘린 경우뿐."""
+    root = tmp_path / "skills"
+    skill = root / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_bytes(b"ab" + bytes([0xFF, 0xFE]))
+    engine = SkillOpsEngine({"claude": root})
+    monkeypatch.setattr(skill_ops, "SKILL_DOC_MAX_BYTES", 64)
+    status, _r, error = engine.run_op(
+        {"id": "op4", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
+    )
+    assert status == "failed" and "utf-8" in error
+
+
+def test_collector_read_skill_doc_accepts_exactly_at_cap(tmp_path, monkeypatch):
+    """파일 크기가 cap과 정확히 같으면 절단이 아니라 전체 읽기 — truncated=False."""
+    root = tmp_path / "skills"
+    skill = root / "demo"
+    skill.mkdir(parents=True)
+    body = "가" * 8  # 24바이트
+    (skill / "SKILL.md").write_text(body, encoding="utf-8")
+    engine = SkillOpsEngine({"claude": root})
+    monkeypatch.setattr(skill_ops, "SKILL_DOC_MAX_BYTES", 24)
+    status, result, error = engine.run_op(
+        {"id": "op5", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
+    )
+    assert status == "done" and error is None
+    assert result["truncated"] is False
+    assert result["text"] == body
+
+
+def test_collector_read_skill_doc_tolerates_multibyte_cut_only_at_cap(tmp_path, monkeypatch):
+    """cap이 멀티바이트 문자 중간을 자르면 유효 접두까지 디코딩해 수용한다.
+    반대로 cap 안에서 깨진 바이트가 문서 중간에 있으면 거부한다 — Rust 포트와 동일 의미."""
+    root = tmp_path / "skills"
+    skill = root / "demo"
+    skill.mkdir(parents=True)
+    # cap=5, 파일: b'abcd' + '가'(3바이트 — 5바이트 지점에서 절단) + 이어지는 내용
+    (skill / "SKILL.md").write_bytes(b"abcd" + "가나다".encode())
+    engine = SkillOpsEngine({"claude": root})
+    monkeypatch.setattr(skill_ops, "SKILL_DOC_MAX_BYTES", 5)
+    status, result, error = engine.run_op(
+        {"id": "op6", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
+    )
+    assert status == "done" and error is None
+    assert result["truncated"] is True
+    assert result["text"] == "abcd"
+
+    # 반대 케이스: cap 도달 파일인데 깨진 바이트가 절단면(끝 4바이트) 밖에 있으면 거부
+    (skill / "SKILL.md").write_bytes(bytes([0xFF]) + b"a" * 20)
+    status, _r, error = engine.run_op(
+        {"id": "op7", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
+    )
+    assert status == "failed" and "utf-8" in error

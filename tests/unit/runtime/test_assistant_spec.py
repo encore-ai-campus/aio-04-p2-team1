@@ -131,6 +131,8 @@ def test_prompt_lists_wrong_body_reference_examples() -> None:
     assert "94f5c0f9953e3bff386b12a2cf591c6416c2ce74f45e57f603c303f88220e6e2" in (
         spec.LEGACY_PROMPT_SHA256
     )  # 실제 저장됐던 기본 프롬프트를 새 인용 계약으로 갱신할 수 있어야 한다.
+    # 양 분기(khj·psm)의 레거시 해시 합집합 — 한쪽이 해시를 더해도 깨지지 않게 하한만 본다.
+    assert len(spec.LEGACY_PROMPT_SHA256) >= 18
 
 
 def test_today_label_matches_notice() -> None:

@@ -199,9 +199,15 @@ def _machines_matching_fingerprint(
         by_id[str(row["id"])] = row
     for row in store.list_legacy_machines_by_reported_fingerprint(organization_id, fingerprint):
         by_id.setdefault(str(row["id"]), row)
+    # 직접 바인딩(fingerprint 채워진 행)이 레거시(상태 보고 매칭)보다 먼저 —
+    # 중복 정리 때 강한 바인딩의 데이터가 산다.
     return sorted(
         by_id.values(),
-        key=lambda row: (str(row.get("created_at") or ""), str(row.get("id") or "")),
+        key=lambda row: (
+            str(row.get("fingerprint") or "") == "",
+            str(row.get("created_at") or ""),
+            str(row.get("id") or ""),
+        ),
     )
 
 
@@ -227,28 +233,33 @@ def _create_self_enrolled_machine(
     사용한다(클라이언트가 보낸 org 주장은 받지 않는다 — 계약 보안 불변식).
     machine.name/os는 표시용 메타데이터로 권한·스코프 근거가 아니다.
 
-    fingerprint가 있고 같은 장치로 확정되는 머신이 이미 있으면 그 행들을
-    지우고 새 행으로 교체한다 — 재설치 후 이전 credential과 머신 스코프
-    상태가 병행해 살아있는 split-brain을 막는다. 삭제는 store.delete_machine
-    경로를 그대로 사용하므로 머신 스코프 cascade가 그 메서드에 추가되면
-    재등록 교체에도 자동으로 적용된다. 다른 사용자 소유 머신은 지우지 않고
-    거부한다. fingerprint는 클라이언트 주장값이지만 enroll 토큰/설치 키
-    소지가 신뢰 경계이며, API는 fingerprint를 외부에 반환하지 않는다."""
-    replaced_machine_ids: list[str] = []
+    fingerprint가 있고 같은 장치로 확정되는 머신이 이미 있으면 그 행을
+    재사용한다 — 번역·검토 결정·인벤토리 같은 머신 스코프 생성 데이터는
+    재설치를 겪어도 조직의 자산이므로 보존한다. split-brain 방지는 행
+    삭제가 아니라 기존 커넥터 전량 폐기로 달성한다 — 재등록 후 살아있는
+    credential은 방금 발급된 것뿐이고 머신 행은 fingerprint당 1개다.
+    UNIQUE 도입 전의 레거시 중복 행은 가장 오래된 행만 남기고 정리한다.
+    다른 사용자 소유 머신은 재사용하지 않고 거부한다. fingerprint는
+    클라이언트 주장값이지만 enroll 토큰/설치 키 소지가 신뢰 경계이며,
+    API는 fingerprint를 외부에 반환하지 않는다."""
+    removed_duplicate_ids: list[str] = []
+    reused_existing: dict[str, Any] | None = None
     if fingerprint:
         existing_rows = _machines_matching_fingerprint(store, organization_id, fingerprint)
         for existing in existing_rows:
             _validate_replacement_owner(existing, owner_user_id)
-        for existing in existing_rows:
-            machine_id = str(existing["id"])
-            if store.delete_machine(machine_id):
-                replaced_machine_ids.append(machine_id)
-                logger.info("enroll replaced machine %s via fingerprint", machine_id)
+        if existing_rows:
+            reused_existing = _reuse_machine_for_owner(store, existing_rows[0], owner_user_id)
+            # UNIQUE 도입 전 레거시 중복은 정리한다 — 중복 머신을 남기지 않는
+            # 계약은 유지. 승자 행의 데이터는 보존하고 나머지만 지운다.
+            for dup in existing_rows[1:]:
+                dup_id = str(dup["id"])
+                if dup_id != str(reused_existing["id"]) and store.delete_machine(dup_id):
+                    removed_duplicate_ids.append(dup_id)
+                    logger.info("enroll removed duplicate machine %s via fingerprint", dup_id)
     unique_name = _unique_machine_name(store, organization_id, name)
 
-    def audit_replacement(new_machine_id: str, reason: str) -> None:
-        if not replaced_machine_ids:
-            return
+    def audit_reuse(new_machine_id: str, reason: str, *, revoked: int = 0) -> None:
         actor_type = "user" if owner_user_id else "system"
         actor_id = owner_user_id or "enrollment"
         if actor_principal.startswith("user:") and actor_principal[5:]:
@@ -259,14 +270,45 @@ def _create_self_enrolled_machine(
             organization_id,
             actor_type,
             actor_id,
-            "machine_replaced_on_enroll",
+            "machine_reused_on_enroll",
             {
-                "replaced_machine_ids": replaced_machine_ids,
-                "new_machine_id": new_machine_id,
+                "machine_id": new_machine_id,
+                "removed_duplicate_ids": removed_duplicate_ids,
+                "revoked_connectors": revoked,
                 "owner_user_id": owner_user_id,
             },
             reason=reason,
         )
+
+    def reuse_side_effects(machine_id: str, reason: str) -> None:
+        # 재사용 결정 직후 기존 credential을 전량 폐기한다 — 이후 호출부가
+        # 새 커넥터를 만들므로 폐기 시점에 새 credential은 아직 없다. tx
+        # 롤백이면 폐기도 함께 되돌아간다. 미소비 등록 토큰은 과거 세대
+        # credential 발급 경로이므로 함께 소비한다(delete_machine 계약과 같음).
+        # 레거시 행(fingerprint='')은 이번에 증명된 fingerprint를 채워
+        # UNIQUE 인덱스의 보호로 올린다 — 이미 값이 있으면 backfill이 거부한다.
+        #
+        # 행 락이 PG 동시 재등록을 직렬화한다 — 락 없이는 두 tx가 서로의
+        # 미커밋 신규 커넥터를 보지 못해 둘 다 살아남을 수 있다. 락을 기다린
+        # 후행 tx는 상대의 커밋된 커넥터까지 보고 폐기하므로 마지막 커밋만
+        # 살아남는다. SQLite는 immediate tx가 같은 직렬화를 제공한다.
+        store.get_machine_for_update(machine_id)
+        revoked = store.revoke_machine_connectors(machine_id)
+        store.consume_machine_enrollments(machine_id)
+        if fingerprint:
+            try:
+                store.backfill_machine_fingerprint(organization_id, machine_id, fingerprint)
+            except store._integrity_errors:
+                # 동시 등록이 같은 fingerprint를 먼저 채웠다 — 바인딩은 이미
+                # 존재하므로 계승 진행에 영향 없음(collector_status와 같은 패턴).
+                pass
+        audit_reuse(machine_id, reason, revoked=revoked)
+
+    if reused_existing is not None:
+        machine_id = str(reused_existing["id"])
+        logger.info("enroll reusing machine %s via fingerprint", machine_id)
+        reuse_side_effects(machine_id, "fingerprint_reenroll")
+        return reused_existing
 
     try:
         created = store.create_machine(
@@ -278,8 +320,11 @@ def _create_self_enrolled_machine(
         )
     except store._integrity_errors:
         # PG 동시 enroll — 조회~삽입 사이에 같은 fingerprint의 행이 생겼다.
-        # 승자 행을 다시 지우면 승자 credential이 죽은 machine을 가리키므로
-        # 이 경합에서만 승자 행을 재사용한다(결과적으로 행은 1개).
+        # 패자는 승자 행을 재사용하되 같은 폐기·감사 경로를 탄다 — 승자의
+        # 방금 발급된 credential도 폐기되므로 마지막 커밋만 살아남는다.
+        # 죽은 credential을 받은 클라이언트는 인증 실패 후 재등록해 수렴한다
+        # (자동 재등록은 수집기의 기본 복구 경로). 폐기 없이 두 credential을
+        # 살려두는 것보다 이 편이 split-brain 불변식을 지킨다.
         if fingerprint:
             winner = store.get_machine_by_fingerprint(organization_id, fingerprint)
             if winner is not None:
@@ -288,10 +333,9 @@ def _create_self_enrolled_machine(
                     "enroll reusing machine %s via fingerprint (insert race)",
                     winner.get("id"),
                 )
-                audit_replacement(str(reused["id"]), "fingerprint_reenroll_insert_race")
+                reuse_side_effects(str(reused["id"]), "fingerprint_reenroll_insert_race")
                 return reused
         raise
-    audit_replacement(str(created["id"]), "fingerprint_reenroll")
     return created
 
 

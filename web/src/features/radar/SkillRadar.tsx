@@ -240,7 +240,7 @@ export function ConnectedSkillRadar() {
             <p className="panel-sub" role="status">{targetsQ.loading ? t("common.loading") : targetsQ.error
               ? t("skills.connectionUnknown") : noMachine ? t("radar.noMachine") : t("skills.targetAvailable")}</p>
             {actionMachineId && <p className="radar-selected-machine">{t("radarUi.selectedDevice")}: <strong>
-              {targets.find((target) => target.machine_id === actionMachineId)?.name || actionMachineId}</strong> · <code>{actionMachineId}</code></p>}
+              {targets.find((target) => target.machine_id === actionMachineId)?.name || actionMachineId}</strong></p>}
             <p className="panel-sub">{t("radarUi.targetScope")}</p>
           </div>
           <section className="radar-filters" aria-label={t("radarUi.filters")}>

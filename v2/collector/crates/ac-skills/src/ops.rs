@@ -405,8 +405,8 @@ fn find_skill_dir(root: &Path, name: &str) -> Option<PathBuf> {
 /// digest와 다르면 텍스트를 거부하므로, 읽는 도중 폴더가 바뀌어도 옛
 /// identity로 번역되지 않는다.
 ///
-/// 상한 초과·바이너리·비UTF-8은 절단 없이 거부다 — Python과 동일하게
-/// truncated 플래그는 없다(서버도 bytes > SOURCE_MAX_BYTES를 거부한다).
+/// 상한 초과 문서는 SKILL_DOC_MAX_BYTES까지 읽어 절단해 보낸다(truncated 플래그).
+/// 바이너리·비UTF-8(절단면 제외)은 거부 — Python `_op_read_skill_doc`과 동일.
 fn op_read_skill_doc(dirs: &BTreeMap<String, PathBuf>, payload: &Value) -> OpOutcome {
     let source_id = str_field(payload, "source_id");
     let name = str_field(payload, "name");
@@ -430,25 +430,48 @@ fn op_read_skill_doc(dirs: &BTreeMap<String, PathBuf>, payload: &Value) -> OpOut
     if meta.file_type().is_symlink() || !meta.is_file() {
         return OpOutcome::failed("SKILL.md missing or not a regular file");
     }
-    if meta.len() > SKILL_DOC_MAX_BYTES {
-        return OpOutcome::failed("SKILL.md exceeds the translation size limit");
-    }
-    let data = match fs::read(&target) {
+    // 상한을 넘는 문서는 끝을 잘라 보낸다 — frontmatter·개요는 선두에 있어
+    // 설명·사용법 생성에 충분하고, 잘린 꼬리 때문에 문서 전체를 번역 불가로
+    // 버리는 것보다 낫다(Python `_op_read_skill_doc`과 동일 의미).
+    let truncated = meta.len() > SKILL_DOC_MAX_BYTES;
+    let data = match (|| {
+        use std::io::Read;
+        let f = fs::File::open(&target)?;
+        let mut buf = Vec::new();
+        f.take(SKILL_DOC_MAX_BYTES).read_to_end(&mut buf)?;
+        std::io::Result::Ok(buf)
+    })() {
         Ok(d) => d,
         Err(e) => return OpOutcome::failed(format!("read failed: {e}")),
     };
-    if data.len() as u64 > SKILL_DOC_MAX_BYTES || looks_binary(&data) {
+    if looks_binary(&data) {
         return OpOutcome::failed("SKILL.md is not a bounded text file");
     }
-    let text = match String::from_utf8(data) {
-        Ok(t) => t,
-        Err(_) => return OpOutcome::failed("SKILL.md is not utf-8 text"),
+    let byte_len = data.len();
+    let text = match std::str::from_utf8(&data) {
+        Ok(t) => t.to_string(),
+        Err(e) => {
+            // 절단면의 멀티바이트 문자 절삭(끝에서 4바이트 이내)만 허용한다 —
+            // 문서 중간의 decode 실패는 비UTF-8 파일이라 기존대로 거부.
+            // 절단 artifact는 cap에 도달해 잘렸을 때만 있을 수 있다.
+            let valid = e.valid_up_to();
+            if truncated && valid + 4 >= data.len() {
+                // valid_up_to는 첫 무효 바이트 위치 — 그 앞까지는 유효 UTF-8로 보장된다.
+                match std::str::from_utf8(&data[..valid]) {
+                    Ok(t) => t.to_string(),
+                    Err(_) => return OpOutcome::failed("SKILL.md is not utf-8 text"),
+                }
+            } else {
+                return OpOutcome::failed("SKILL.md is not utf-8 text");
+            }
+        }
     };
     let after = package_digest(&skill).unwrap_or_default();
     OpOutcome::done(serde_json::json!({
         "source_id": source_id,
         "name": name,
-        "bytes": text.len(),
+        "bytes": byte_len,
+        "truncated": truncated,
         "text": text,
         "package_sha256_before": before,
         "package_sha256_after": after,
@@ -763,13 +786,30 @@ mod read_skill_doc_tests {
     }
 
     #[test]
-    fn rejects_oversized_doc() {
+    fn truncates_oversized_doc_instead_of_failing() {
         let dir = TempDir::new().unwrap();
         let big = vec![b'x'; 64 * 1024 + 1];
         seed_doc(dir.path(), "s", &big);
         let out = read_doc(dir.path(), "s");
-        assert_eq!(out.status, OpStatus::Failed);
-        assert!(out.error.unwrap().contains("size limit"));
+        assert_eq!(out.status, OpStatus::Done, "{:?}", out.error);
+        let result = out.result.unwrap();
+        assert_eq!(result["bytes"], 64 * 1024);
+        assert_eq!(result["truncated"], true);
+        assert_eq!(result["text"].as_str().unwrap().len(), 64 * 1024);
+    }
+
+    #[test]
+    fn truncation_tolerates_multibyte_cut_at_tail_only() {
+        let dir = TempDir::new().unwrap();
+        // cap-1개의 ascii + 2바이트 문자의 첫 바이트가 절단면에 걸리는 경우
+        let mut big = vec![b'x'; 64 * 1024 - 1];
+        big.extend_from_slice("é".as_bytes()); // 0xC3 0xA9 — 첫 바이트만 cap 안에
+        seed_doc(dir.path(), "s", &big);
+        let out = read_doc(dir.path(), "s");
+        assert_eq!(out.status, OpStatus::Done, "{:?}", out.error);
+        let result = out.result.unwrap();
+        // 절단면의 반쪽 멀티바이트는 버리고 유효 접두만 보낸다.
+        assert_eq!(result["text"].as_str().unwrap().len(), 64 * 1024 - 1);
     }
 
     #[test]

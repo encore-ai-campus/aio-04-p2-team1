@@ -490,14 +490,16 @@ def revalidate(
                 card = with_machine_name(
                     store, org, user_id, card, str(card.get("machine_id") or "")
                 )
-        elif kind == "radar_repo":
+        elif kind in ("radar_repo", "catalog_candidate"):
+            # catalog_candidate도 radar_search 결과로만 만들어진다 — 조회 시점에 레이더 접근이
+            # 막히면 카탈로그 항목이 빈 채 돌아오므로(skill_tools), 읽기 재검증도 같은 게이트다.
             if radar_allowed is None:
                 scope = SimpleNamespace(kind="session", user_id=user_id, org_id=org)
                 radar_allowed = bool(
                     radar_access.safe_evaluate(store, settings, scope).get("allowed")
                 )
             allow = radar_allowed
-        elif kind != "catalog_candidate":
+        else:
             allow = False  # 모르는 kind는 내보내지 않는다
         if allow:
             kept.append(card)

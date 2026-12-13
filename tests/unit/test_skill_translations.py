@@ -248,7 +248,10 @@ def test_translations_become_stale_when_package_changes(make_env, monkeypatch):
         req = store.get_local_korean(req_id)
         kg.handle_skill_job(store, settings, store.get_job(req["job_id"]))
 
-        # 검사 결과 없이 digest만 변경 — 자동 재생성은 건너뛰고 stale 판정만 검증한다.
+        # 검사 결과 없이 digest만 변경 — stale 판정만 검증한다. 자동 재생성이 켜져 있으면
+        # sync가 새 digest의 생성을 곧장 접수해 상태가 reading이 되므로(의도된 동작 —
+        # korean_generation._check_inspection 주석 참조), 여기서는 스위치를 꺼 자동 접수를 막는다.
+        settings.korean_private_skills = "deny"
         row2 = _skill("demo", package_sha256=D2, description="테이블을 정리하는 스킬입니다.")
         assert _sync(c, cred, _sync_body(_source("claude", [row2]))).status_code == 200
         item = next(i for i in c.get("/api/v1/skills", headers=_cookie(vw)).json()["items"]

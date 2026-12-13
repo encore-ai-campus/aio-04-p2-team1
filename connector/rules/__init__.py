@@ -25,11 +25,12 @@ from .static import (
     risk_from_findings,
     run_static_rules,
 )
-from .version import RULE_SET_VERSION
+from .version import RULE_SET_VERSION, SCAN_COMPATIBLE_VERSIONS
 
 __all__ = [
     "CATEGORIES",
     "RULE_SET_VERSION",
+    "SCAN_COMPATIBLE_VERSIONS",
     "SEVERITIES",
     "UNINSPECTED_REASONS",
     "Finding",

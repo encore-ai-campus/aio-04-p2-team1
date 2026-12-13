@@ -562,6 +562,25 @@ class MigrationStoreMixin:
         """스킬 frontmatter license — 추가 컬럼만. 기존 행은 다음 sync까지 ''."""
         return self._ensure_columns("skills", {"license": "TEXT NOT NULL DEFAULT ''"})
 
+    _SKILL_LICENSE_LOOKUP_DDL = """CREATE TABLE IF NOT EXISTS skill_license_lookup (
+  name TEXT PRIMARY KEY,
+  repo TEXT NOT NULL DEFAULT '',
+  license TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+)"""
+
+    def _migrate_skill_license_lookup(self) -> bool:
+        """스킬명→GitHub 라이선스 조회 캐시 — 라이선스 미선언 스킬의 실시간 GitHub 검색 결과.
+
+        Additive만. 레포 사실은 공개 정보라 org 무관하게 전역 캐시한다."""
+        try:
+            self._conn.execute(self._SKILL_LICENSE_LOOKUP_DDL)
+        except Exception as e:
+            logger.warning("skill_license_lookup ddl failed: %s", e)
+            return False
+        return True
+
     def _migrate_skill_package_identity(self) -> bool:
         """Local Skill package identity (skill-package-content-v1) for exact Asset matching.
 
@@ -1276,7 +1295,8 @@ class MigrationStoreMixin:
         "corpus_vectors": 22,
         "runtime_run_agent": 23,
         "conversation_vector_versions": 33,
-        "conversation_search_chunks": 34,
+        "skill_license_lookup": 34,
+        "conversation_search_chunks": 35,
     }
 
     def _renumber_conversation_vector_versions_migration(self) -> None:

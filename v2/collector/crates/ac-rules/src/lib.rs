@@ -1,4 +1,4 @@
-//! 정적 위험 규칙 엔진 — connector/rules/static.py(rules-0.5.1)의 Rust 포트.
+//! 정적 위험 규칙 엔진 — connector/rules/static.py(rules-0.5.2)의 Rust 포트.
 //!
 //! 계약:
 //! - 5개 카테고리: prompt_injection·code_exec·info_access·network·supply_chain.
@@ -19,7 +19,7 @@ pub use engine::{permission_findings, run_static_rules};
 
 /// rules/version.py의 RULE_SET_VERSION과 반드시 동일해야 한다 — 다르면
 /// 서버가 기존 scan 결과를 재사용하지 않는다.
-pub const RULE_SET_VERSION: &str = "rules-0.5.1";
+pub const RULE_SET_VERSION: &str = "rules-0.5.2";
 
 pub const CATEGORY_PROMPT_INJECTION: &str = "prompt_injection";
 pub const CATEGORY_CODE_EXEC: &str = "code_exec";

@@ -38,7 +38,9 @@ TOOL_MIN_ROLE: dict[str, str] = {
     "conversation_list_turns_own": VIEWER,
     "conversation_list_turns_admin": OPERATOR,
     "monitor_overview_admin": OPERATOR,
-    # 2026-12-13 스킬레이더 연결(조회 전용) — 본인 기기·본인 설치 요청 기준이라 viewer도 쓴다.
+    # 스킬 도구 — 모두 로그인 사용자 본인 기기·본인 요청 범위의 읽기 전용 조회라 viewer.
+    # (USER_BOUND_TOOLS 등록만으로는 부족 — 미등록 도구는 OPERATOR 기본값이라
+    # viewer가 단일 챗봇을 시작할 수 없는 회귀가 있었다.)
     "skill_list_own": VIEWER,
     "skill_detail_own": VIEWER,
     "radar_search": VIEWER,

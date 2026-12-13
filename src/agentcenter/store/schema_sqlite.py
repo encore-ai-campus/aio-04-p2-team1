@@ -856,7 +856,8 @@ CREATE INDEX IF NOT EXISTS idx_runs_status
 CREATE INDEX IF NOT EXISTS idx_runs_session ON runs(organization_id, session_id);
 
 -- run_task_states — Run별 최신 작업 목록 스냅샷 투영(spec 014).
--- occurred_at은 원본 스캔 시각(F1 — undo 시 엔트리 시각은 과거로 돌아가 신선도 비교를 깸), updated_at은 서버 투영 시각이다.
+-- occurred_at은 원본 스캔 시각(F1 — undo 시 엔트리 시각은 과거로 돌아가 신선도 비교를 깸),
+-- updated_at은 서버 투영 시각이다.
 CREATE TABLE IF NOT EXISTS run_task_states (
   run_id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,

@@ -90,7 +90,7 @@ def _collect(
     seen: set[str] = set()
     for platform in platforms:
         for q in queries.get(platform, []):
-            for hit in github.search_repositories(q, per_query):
+            for hit in github.search_repositories(q, per_query) or []:
                 name = hit.get("full_name", "")
                 if not name or name in seen:
                     continue

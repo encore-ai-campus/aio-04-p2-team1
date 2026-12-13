@@ -551,6 +551,35 @@ def test_vector_versions_ledger_number_is_moved_to_33(tmp_path):
     assert rows["connector_reported_fingerprint"]["version"] == 29
 
 
+def test_search_chunks_ledger_number_is_moved_to_35(tmp_path):
+    """운영 장부에 34번으로 적용된 conversation_search_chunks 행은 시작 시 35번으로 옮겨져야
+    한다(적용 시각 유지). 34번은 develop의 skill_license_lookup이 쓴다."""
+    import sqlite3
+
+    db = tmp_path / "c.db"
+    Store(db).close()
+    raw = sqlite3.connect(db)
+    raw.execute(
+        "DELETE FROM schema_migrations WHERE version IN (34,35)"
+        " OR name IN ('skill_license_lookup','conversation_search_chunks')"
+    )
+    raw.execute(
+        "INSERT INTO schema_migrations(version,name,applied_at)"
+        " VALUES(34,'conversation_search_chunks','2026-12-13T05:00:00+00:00')"
+    )
+    raw.commit()
+    raw.close()
+
+    store = Store(db)
+    try:
+        rows = {m["name"]: m for m in store.schema_migrations()}
+    finally:
+        store.close()
+    assert rows["conversation_search_chunks"]["version"] == 35
+    assert rows["conversation_search_chunks"]["applied_at"] == "2026-12-13T05:00:00+00:00"
+    assert rows["skill_license_lookup"]["version"] == 34
+
+
 @pytest.mark.parametrize("problem", ["occupied", "duplicate", "unexpected"])
 def test_vector_ledger_conflict_stops_startup_without_changing_ledger(tmp_path, problem):
     import sqlite3

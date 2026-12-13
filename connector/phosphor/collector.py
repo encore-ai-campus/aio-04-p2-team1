@@ -274,7 +274,9 @@ class UsageHudCollector:
         self._fails = 0
         self._last_error = ""
         self._last_report_at: float | None = None
-        self._slow_at = 0.0
+        # monotonic은 부팅 기준이라 0.0으로 두면 부팅 직후 SLOW_INTERVAL까지 첫 수집이 밀린다 —
+        # 시작 시 한 번은 반드시 수집하게 한 주기 전으로 초기화한다.
+        self._slow_at = time.monotonic() - SLOW_INTERVAL_SECONDS
         self._slow_cache: dict[str, Any] = {}
 
     # -- 제어 -------------------------------------------------------------

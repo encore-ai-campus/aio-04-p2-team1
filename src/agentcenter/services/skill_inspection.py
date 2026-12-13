@@ -18,7 +18,13 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from .rules import CATEGORIES, RULE_SET_VERSION, SEVERITIES, UNINSPECTED_REASONS
+from .rules import (
+    CATEGORIES,
+    RULE_SET_VERSION,
+    SCAN_COMPATIBLE_VERSIONS,
+    SEVERITIES,
+    UNINSPECTED_REASONS,
+)
 
 MAX_FINDINGS = 50
 DUPLICATE_MEMBERS_MAX = 20
@@ -214,8 +220,13 @@ def inspection_view(raw_json: Any, inspected_at: Any) -> dict[str, Any]:
         findings_truncated=bool(sec.get("findings_truncated")),
         uninspected_reasons=list(sec.get("uninspected_reasons") or []),
     )
-    if view["rule_set_version"] != RULE_SET_VERSION:
+    stale = (
+        view["rule_set_version"] != RULE_SET_VERSION
+        and view["rule_set_version"] not in SCAN_COMPATIBLE_VERSIONS
+    )
+    if stale:
         # Results from other rules stay visible as detail but never count as current.
+        # SCAN_COMPATIBLE_VERSIONS 스캔은 현행 룰의 상위 집합(오탐 제거만)이라 현행 간주.
         view["uninspected_reason"] = "stale"
         return view
     view["uninspected_reason"] = None

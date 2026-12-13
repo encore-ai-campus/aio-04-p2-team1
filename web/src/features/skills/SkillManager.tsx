@@ -457,6 +457,7 @@ export default function SkillManager() {
                   {ENABLED_FILTERS.map((f) => (
                     <button
                       key={f}
+                      type="button"
                       aria-pressed={enabledFilter === f}
                       onClick={() => setEnabledFilter(f)}
                     >
@@ -552,7 +553,7 @@ export default function SkillManager() {
 
                           </div>
                           <SkillCardDescription item={it} />
-                          <SkillInspectionTags neutral inspection={it.inspection} integrity={it.integrity} />
+                          <SkillInspectionTags neutral inspection={it.inspection} integrity={it.integrity} review={it.review} />
                           <footer className="skills-card-foot">
                             <span className="skills-card-actions">
                               <button

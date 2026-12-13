@@ -91,6 +91,29 @@ def _maybe_enqueue_daily_radar(store: Store, settings: Settings, state: dict) ->
     state["radar_date"] = today
 
 
+SKILL_LICENSE_LOOKUP_SECONDS = 900.0
+
+
+def _maybe_lookup_skill_licenses(store: Store, settings: Settings, state: dict) -> None:
+    """라이선스 미선언 스킬의 GitHub license를 15분에 한 번 소수씩 조회·캐시한다.
+
+    새 job kind를 만들지 않고 batch lane의 기존 하우스키핑 스로틀 패턴을
+    재사용한다 — sweep이 자기 완결적(조회+캐시 기록이 한 번에 끝나 큐잉이
+    불필요)이라 이것이 가장 작은 올바른 설계다."""
+    now = time.monotonic()
+    if now - state.get("license_lookup_at", -SKILL_LICENSE_LOOKUP_SECONDS) < (
+        SKILL_LICENSE_LOOKUP_SECONDS
+    ):
+        return
+    state["license_lookup_at"] = now
+    try:
+        from ..services.skill_license_lookup import sweep_missing_license_skills
+
+        sweep_missing_license_skills(store, settings)
+    except Exception:
+        logger.exception("skill license lookup sweep failed")
+
+
 CONVERSATION_PURGE_SECONDS = 3600.0
 
 
@@ -207,6 +230,7 @@ def run_forever(
                     _maybe_enqueue_daily_radar(store, settings, state)
                     _maybe_purge_conversations(store, state)
                     _maybe_embed_conversations(store, settings, state)
+                    _maybe_lookup_skill_licenses(store, settings, state)
                 # 고립 korean 요청 정리 — backing job이 종료/소실됐는데
                 # running+text로 남은 행을 회수한다(사생활: text 비보관).
                 # 첫 사이클은 즉시(배포 시 기존 고립 회복), 이후 60초 간격 —

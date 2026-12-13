@@ -144,7 +144,9 @@ decl_rx!(
 decl_rx!(
     EVAL_EXEC_MAIN,
     rx,
-    r"\beval\s*\(|\bexec\s*\(|os\.system\s*\(|subprocess\.(?:call|run|Popen|check_output)\s*\([^)\n]*shell\s*=\s*True|child_process\.(?:exec|execSync|execFile|spawn)\s*\(|\bInvoke-Expression\b|\biex\s*\(|\bStart-Job\b[^\n]*-ScriptBlock"
+    // eval/exec는 맨 앞·비단어 문자 뒤만 — `.exec(`(JS 정규식 메서드)는 코드 실행이 아니다.
+    // Python re와 동일 텍스트를 유지한다(양쪽 엔진 parity, rules-0.5.2).
+    r"\beval\s*\(|(?<![\w.])exec\s*\(|os\.system\s*\(|subprocess\.(?:call|run|Popen|check_output)\s*\([^)\n]*shell\s*=\s*True|child_process\.(?:exec|execSync|execFile|spawn)\s*\(|\bInvoke-Expression\b|\biex\s*\(|\bStart-Job\b[^\n]*-ScriptBlock"
 );
 decl_rx!(
     EVAL_EXEC_B64,
@@ -265,7 +267,8 @@ decl_rx!(
 decl_rx!(
     CLEARTEXT_ENDPOINT,
     rx,
-    r#"http://(?!localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)[A-Za-z0-9][^\s\"'<>`),;\]]{2,200}"#
+    // www.w3.org는 XML 네임스페이스 식별자 — 식별자일 뿐 접속 대상이 아니다 (rules-0.5.2).
+    r#"http://(?!localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|www\.w3\.org(?![\w.\-]))[A-Za-z0-9][^\s\"'<>`),;\]]{2,200}"#
 );
 
 // ---------------------------------------------------------------------------

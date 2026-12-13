@@ -16,6 +16,7 @@ export const en: Record<string, string> = {
   "skills.check.unavailable": "Security: inspection unavailable",
   "skills.check.partial": "Security: partial inspection · incomplete coverage",
   "skills.check.inspected": "Security: static inspection · {risk} risk · {n} findings",
+  "skills.check.dismissed": "Security: review complete · {n} findings",
   "skills.check.integrity.matchesCatalog": "Integrity: matches catalog",
   "skills.check.integrity.modified": "Integrity: modified",
   "skills.check.integrity.noReference": "Integrity: origin unknown",

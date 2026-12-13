@@ -658,7 +658,10 @@ def search_conversations(
         # 수집 도구 이름 앞부분으로 거른다(claude → claude-code·claude-desktop). 정확히 같은
         # 이름만 허용하면 데스크탑·CLI 이름이 붙은 실제 값과 맞지 않아 결과가 항상 비었다.
         safe_agent = "".join(ch for ch in agent.lower() if ch.isalnum() or ch in "-_")[:40]
-        where.append("(a.client_name=? OR a.client_name LIKE ?)")
+        # LIKE 와일드카드 이스케이프 — `_`는 단일문자 와일드카드라 이스케이프하지 않으면
+        # 의도 밖 접두사 매칭(예: c_e- 가 che-/cae- 등에도 매칭)이 된다.
+        safe_agent = safe_agent.replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%")
+        where.append("(a.client_name=? OR a.client_name LIKE ? ESCAPE '\\')")
         params.extend([agent, f"{safe_agent}-%"])
     params += [literal, CANDIDATE_LIMIT]
 
