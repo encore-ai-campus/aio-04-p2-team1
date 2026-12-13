@@ -55,7 +55,8 @@ def test_hybrid_both_index_branches_and_hydration_recheck_acl(monkeypatch):
                if sql.startswith(("SELECT", "WITH")) and "pg_class" not in sql]
     assert len(selects) == 4 and _is_scope(selects[0][0])
     assert all("m.owner_user_id=?" in sql and "a" in params for sql, params in selects)
-    assert "ORDER BY k.embedding <=>" in selects[1][0] and "ILIKE ?" in selects[2][0]
+    # 1213-LG28 1단계 A: 문자 단계를 먼저 한다(의미 단계 실패 때 문자 결과로 답하기 위해).
+    assert "ILIKE ?" in selects[1][0] and "ORDER BY k.embedding <=>" in selects[2][0]
     assert "k.content_hash=t.content_hash" in selects[3][0]
     assert out["results"][0]["score"] == .6
     assert out["results"][0]["lexical_score"] == .9
@@ -91,15 +92,18 @@ def test_first_vector_can_take_over_900ms_within_shared_budget(monkeypatch):
     d = out["search_diagnostics"]
     assert d["target_met"] and d["timings_ms"]["vector_db_ms"] == 950
     b = d["statement_budgets_ms"]
-    assert b["vector"] > 900 and b["vector"] > b["lexical"] > b["hydrate"] > 0
+    assert b["vector"] > 900 and b["lexical"] <= srch.LEXICAL_CAP_MS and b["hydrate"] > 0
+    assert d["budget_excludes_embedding"] and d["timings_ms"]["db_phase_ms"] < 2000
     assert d["timings_ms"]["total_ms"] == 1430
 
 
 @pytest.mark.parametrize("stage", ["vector", "lexical", "hydrate"])
 def test_chunk_database_failures_keep_stage_and_never_count_as_target_met(monkeypatch, stage):
+    """의미 단계 실패 → 문자 결과로 '일부 결과', 문자 단계 실패 → 의미 결과로 계속,
+    본문 가져오기 실패 → 오류. 어느 경우도 목표 달성으로 세지 않는다(1213-LG28 1단계 A·C)."""
     store = FakeStore()
     chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
-             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+             "end_char": 4, "chunk_text": "근거원문", "score": .6, "lexical_score": .9}
 
     class Cancelled(Exception):
         sqlstate = "57014"
@@ -112,18 +116,24 @@ def test_chunk_database_failures_keep_stage_and_never_count_as_target_met(monkey
             "lexical" if sql.startswith("WITH") else "vector")
         if actual == stage:
             raise Cancelled()
-        return [chunk]
+        return [{**row(1), "content_hash": "h"}] if actual == "hydrate" else [chunk]
 
     monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
     store.cur.fetchall = fetch
     out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
         **vars(SETTINGS), conversation_chunk_search_enabled=True))
-    assert out["error"] == "vector_search_unavailable" and out["results"] == []
     d = out["search_diagnostics"]
-    assert d["database_error_stage"] == stage and d["database_error_code"] == "57014"
     assert not d["target_met"]
-    # 1213-LG28 D01-C: 의미·문자 단계 시간 초과는 남은 시간 안에서 한 번 다시 시도한다.
-    assert ("retried_after_timeout" in d) == (stage != "hydrate")
+    if stage == "vector":
+        assert "error" not in out and out["retrieval_status"] == "partial_semantic_timeout"
+        assert out["results"] and d["database_error_stage"] == "vector"
+        assert d["retried_after_timeout"] == "vector" and "failed_stage_elapsed_ms" in d
+    elif stage == "lexical":
+        assert "error" not in out and out["retrieval_status"] == "complete"
+        assert d["lexical_error_code"] == "57014" and "failed_stage_elapsed_ms" in d
+    else:
+        assert out["error"] == "vector_search_unavailable" and out["results"] == []
+        assert d["database_error_stage"] == "hydrate" and d["database_error_code"] == "57014"
 
 
 def test_cold_index_timeout_retries_once_and_succeeds(monkeypatch):

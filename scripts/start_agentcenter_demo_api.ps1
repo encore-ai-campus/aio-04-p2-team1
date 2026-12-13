@@ -31,6 +31,11 @@ if ($Sqlite) {
 }
 $env:AGENTCENTER_MODE = 'debug'
 
+# 대화 검색 설정은 항상 .env 값을 쓴다 — 터미널에 남은 같은 이름의 변수가 .env보다
+# 우선해 바꾼 값이 무시된 적이 있다(12-13: 검색 상한 4.0 대신 2.0 적용, 1213-LG28).
+Get-ChildItem Env: | Where-Object { $_.Name -like 'AGENTCENTER_CONVERSATION_*' } |
+    ForEach-Object { Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue }
+
 function Test-Api([string]$url) {
     try {
         return (Invoke-WebRequest -Uri "$url/api/v1/health" -TimeoutSec 3 -UseBasicParsing).StatusCode -eq 200

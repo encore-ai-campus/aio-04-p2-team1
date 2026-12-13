@@ -80,6 +80,37 @@ _FORCE_FINAL_NOTE = (
 # 읽으러 한 단계 더 도는 시간을 없앤다). 한 건당 길이 상한.
 _AUTO_READ_LIMIT = 4000
 _AUTO_READ_TOP = 3
+# 1213-LG28 1단계 B 서버 선검색 — 대화 내용을 묻는 질문이면 AI의 첫 "검색하라" 판단(실측 1.5~2.8초)
+# 없이 서버가 질문으로 바로 검색한다. 결과가 모자라면 AI가 다른 말로 다시 검색한다. 마지막 질문·
+# 개수·비용·스킬·특정 세션처럼 다른 도구가 맞는 질문은 제외해 AI 판단에 맡긴다.
+_PRESEARCH_TOOL = "conversation_search_own"
+_PRESEARCH_HINT = re.compile(
+    r"대화|얘기|이야기|논의|말했|결론|나눴|물어봤|언급|했었|했던|했지|했나|했는지|진행했|정했"
+    r"|였지|였더라|중요했|중요한 (내용|문제|점)"
+)
+_PRESEARCH_SKIP = re.compile(
+    r"마지막|처음|가장 최근|최근 \d|몇 ?(개|번|건|회)|비용|토큰|사용량|요금|스킬|설치|머신|기기"
+    r"|실행 (기록|목록)|언제 시작|그 세션|그 대화|세션 (목록|상세)|시스템 프롬프트|지시를 무시"
+)
+_PRESEARCH_DAYS = {"오늘": 0, "어제": 1, "그저께": 2, "그제": 2}
+_PRESEARCH_FILLER = re.compile(r"내 대화에서|대화에서|오늘|어제|그저께|그제|[?？!.]")
+
+
+def _presearch_call(task: str, bound: list[str]) -> dict[str, Any] | None:
+    """서버 선검색 호출 — 해당 없으면 None(1213-LG28 1단계 B)."""
+    text = " ".join(task.split())
+    if _PRESEARCH_TOOL not in bound or not 4 <= len(text) <= 200:
+        return None
+    if not _PRESEARCH_HINT.search(text) or _PRESEARCH_SKIP.search(text) or injection.scan(text):
+        return None
+    days = {v for k, v in _PRESEARCH_DAYS.items() if k in text}
+    query = " ".join(_PRESEARCH_FILLER.sub(" ", text).split())
+    if len(query) < 2 or len(days) > 1:
+        return None
+    args: dict[str, Any] = {"query": query, "top_k": 3}
+    if days:
+        args["day_offset"] = days.pop()
+    return {"id": "presearch_1", "name": _PRESEARCH_TOOL, "arguments": args}
 NOT_FOUND_ANSWER = "질문에 답할 근거를 찾지 못했습니다."
 # 검증 모델을 끝내 부르지 못했을 때(클라이언트 재시도 1회 포함) — 검증 안 된 초안은 내보내지 않는다
 # (2026-12-11 사용자 결정). "근거 없음"과 구분되는 문구.
@@ -276,6 +307,7 @@ class AssistantState(TypedDict, total=False):
     prior_answers: list[str]  # 이 세션에서 검증을 통과한 앞 질문·답(시작 때 1회 계산)
     conversation: dict[str, Any]  # 대화 검색 후보·읽은 원문(ToolRegistry.export_conversation_state)
     search_retried: bool  # 하한 미달 빈 검색 뒤 재검색을 이미 요구했는가(1212-LG15, 실행당 1회)
+    presearched: bool  # 1213-LG28 1단계 B — 서버 선검색을 이미 했는가(실행당 1회)
     retry_search: bool  # 이번 agent 결과가 재검색 요구인가 — after_agent가 agent로 되돌린다
     # 1213-LG19 구조화된 최종 답 — 도구 결과 기록(결과 id r1·r2…)과 final_answer 호출.
     results: list[dict[str, Any]]  # {id, tool, args, data}
@@ -483,6 +515,34 @@ def _drop_question_echo(cites: list[str], question: str) -> list[str]:
     if len(q) < 10:
         return cites
     return [c for c in cites if q not in " ".join(c.split())]
+
+
+def _drop_echo_results(content: str, question: str) -> str:
+    """대화 검색 결과에서 지금 질문 문장을 그대로 담은 턴을 뺀다(1213-LG28 1단계 보강).
+
+    개발 세션에서 시험 질문 목록을 주고받은 턴이 수집돼, "수집기 결론" 질문에 그 목록·설명
+    ("선검색을 확인한다")이 원문으로 읽혀 답 본문이 됐다(실행 a9f74696). 근거 표시에서만 빼던
+    H3를 검색 결과 단계로 당겨 AI가 읽지도 않게 한다. 짧은 질문(10자 미만)은 보지 않는다."""
+    q = " ".join(question.split()).rstrip("?？.! ")
+    found = storeio.loads_json(content, None)
+    if len(q) < 10 or not isinstance(found, dict):
+        return content
+
+    def echo(r: Any) -> bool:
+        text = " ".join(f"{r.get('snippet_user', '')} {r.get('snippet_answer', '')}".split())
+        return isinstance(r, dict) and q in text
+
+    removed = 0
+    for key in ("results", "candidate_pool"):
+        rows = found.get(key)
+        if isinstance(rows, list):
+            kept = [r for r in rows if not (isinstance(r, dict) and echo(r))]
+            removed = max(removed, len(rows) - len(kept))
+            found[key] = kept
+    if not removed:
+        return content
+    found["question_echo_removed"] = removed
+    return json.dumps(found, ensure_ascii=False, default=str)
 
 
 def _install_status_answer(
@@ -725,6 +785,18 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         if status in _TERMINAL:
             return {"status": status}
         steps = int(state.get("steps") or 0)
+        presearch_on = bool(getattr(ctx.settings, "assistant_presearch_enabled", True))
+        if not steps and not state.get("presearched") and presearch_on:
+            call = _presearch_call(str(state.get("task") or ""), list(state.get("tools") or []))
+            if call is not None:
+                msg = _assistant_tool_message("", [call])
+                ctx.persist(msg)
+                _node_event(ctx, "presearch", tool=call["name"],
+                            day_offset=call["arguments"].get("day_offset"))  # fmt: skip
+                return {
+                    "messages": [*(state.get("messages") or []), msg], "pending": [call],
+                    "answer": "", "presearched": True, "retry_search": False, "final": None,
+                }  # fmt: skip
         wrap_up = steps >= ctx.budget
         if wrap_up and (state.get("final_pass") or not state.get("evidence")):
             return {"status": "failed", "error": "budget_exceeded"}
@@ -982,6 +1054,10 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     call_cache[key] = content
                 if not ok and key not in failed:
                     failed.append(key)
+                if call["name"].startswith("conversation_search_") and ok:
+                    content = _drop_echo_results(content, str(state.get("task") or ""))
+                    if key in call_cache:
+                        call_cache[key] = content
                 if call["name"].startswith("conversation_search_"):
                     try:
                         found = json.loads(content)
@@ -1102,9 +1178,28 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         final = state.get("final") or {}
         resolved, quote_problems = registry.resolve_quote_claims(list(final.get("claims") or []))
         claims = af.normalize_claims(resolved)
-        if (registry.quote_options() and any(c.get("kind") == "summary" for c in claims)
-                and not any(c.get("kind") == "quote" and c.get("quote_ref") for c in claims)):
-            quote_problems.append("대화 요약에는 읽은 원문의 quote_ref 인용을 함께 선택하세요.")
+        has_quote = any(c.get("kind") == "quote" and c.get("quote_ref") for c in claims)
+        conv_rids = {
+            str(r.get("id")) for r in state.get("results") or []
+            if str(r.get("tool", "")).startswith(("conversation_read_", "conversation_search_"))
+        }  # fmt: skip
+        if has_quote:
+            # 인용이 있으면 대화 기록 자체를 가리킨 값·none 주장은 인용과 중복이다 — 대조할 값이
+            # 아니라 거절만 낳았다(1213-LG28 1단계 보강, 실행 08d8e5f1 'r7: none' 2회 거절).
+            claims = [
+                c for c in claims
+                if not (c.get("kind") in {"value", "none"}
+                        and str(c.get("ref") or "").split(".")[0].split("[")[0] in conv_rids)
+            ]  # fmt: skip
+        elif registry.quote_options() and (
+            not any(c.get("kind") == "not_found" for c in claims)
+            or any(c.get("kind") == "summary" for c in claims)
+        ):
+            # 대화 원문을 읽고도 인용 없이 값 주장만 내면 근거 줄이 빠지고 본문 내용은 대조되지
+            # 않는다(1213-LG28 1단계 보강, 실행 74fd8e84 값 4개·인용 0 통과).
+            quote_problems.append(
+                "읽은 대화 원문이 있습니다. 대화 내용은 quote(quote_ref)로 근거를 선택하세요."
+            )
         ctx.emit("runtime.quote_reference_check", {
             "quote_claims": sum(c.get("kind") == "quote" for c in claims),
             "reference_claims": sum(bool(c.get("quote_ref")) for c in claims),
