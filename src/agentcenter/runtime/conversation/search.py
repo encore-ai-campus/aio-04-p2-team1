@@ -9,10 +9,13 @@ PostgreSQL(pgvector) 전용 — 그 외는 vector_search_unavailable.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import re
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -38,6 +41,291 @@ SNIPPET_CHARS = 200
 SESSION_SUMMARY_CHARS = 1000
 _RERANK_SLOTS = threading.BoundedSemaphore(2)
 _RERANK_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conversation-rerank")
+_QUERY_CACHE: OrderedDict[tuple[str, ...], tuple[float, list[float]]] = OrderedDict()
+_QUERY_LOCK = threading.Lock()
+_QUERY_HTTP = httpx.Client(timeout=httpx.Timeout(1.2), limits=httpx.Limits(max_connections=8))
+
+
+def _chunk_query_vector(base: str, key: str, model: str, org: str, query: str) -> tuple[Any, bool]:
+    """Bounded, tenant/model/endpoint-specific query cache; ACLs are never cached."""
+    cache_key = (base, hashlib.sha256(key.encode()).hexdigest(), model, org, query)
+    with _QUERY_LOCK:
+        found = _QUERY_CACHE.get(cache_key)
+        if found and time.monotonic() - found[0] < 600:
+            _QUERY_CACHE.move_to_end(cache_key)
+            return found[1], True
+    try:
+        response = _QUERY_HTTP.post(
+            base.rstrip("/") + "/embeddings",
+            headers={"Authorization": "Bearer " + key},
+            json={"model": model, "input": [query]},
+        )
+        response.raise_for_status()
+        data = response.json()["data"]
+        if len(data) != 1 or data[0].get("index", 0) != 0:
+            return None, False
+        vec = data[0]["embedding"]
+        if len(vec) != 1536 or not all(type(x) in (int, float) and math.isfinite(x) for x in vec):
+            return None, False
+        if not any(vec):
+            return None, False
+    except Exception:
+        return None, False
+    with _QUERY_LOCK:
+        _QUERY_CACHE[cache_key] = (time.monotonic(), vec)
+        _QUERY_CACHE.move_to_end(cache_key)
+        while len(_QUERY_CACHE) > 256:
+            _QUERY_CACHE.popitem(last=False)
+    return vec, False
+
+
+def _search_chunks(
+    store: Any,
+    settings: Any,
+    org: str,
+    actor: str,
+    user: str,
+    query: str,
+    cfg: tuple[str, str, str],
+    *,
+    admin: bool,
+    owner: str,
+    since: str,
+    until: str,
+    agent: str,
+    top_k: int,
+    started: float,
+) -> dict[str, Any]:
+    """Real HNSW + GIN branches, identical SQL ACLs, separate score meanings."""
+    from ...services.conversation_embedding import CHUNK_VERSION
+
+    start = started
+    timing: dict[str, float] = {}
+    diag: dict[str, Any] = {
+        "scope": "admin" if admin else "own",
+        "period_filter": bool(since or until),
+        "agent_filter": bool(agent),
+        "owner_filter": bool(owner),
+        "chunk_version": CHUNK_VERSION,
+    }
+
+    def finish(out: dict[str, Any]) -> dict[str, Any]:
+        timing["total_ms"] = round((time.monotonic() - start) * 1000, 2)
+        diag["timings_ms"] = timing
+        diag["target_ms"] = round(
+            float(getattr(settings, "conversation_search_target_seconds", 2)) * 1000
+        )
+        diag["within_time_budget"] = timing["total_ms"] <= diag["target_ms"]
+        diag["target_met"] = (
+            diag["within_time_budget"]
+            and not out.get("error")
+            and out.get("retrieval_status") == "complete"
+        )
+        out["search_diagnostics"] = diag
+        return out
+
+    base, key, model = cfg
+    at = time.monotonic()
+    vec, hit = _chunk_query_vector(base, key, model, org, query)
+    timing["embedding_ms"] = round((time.monotonic() - at) * 1000, 2)
+    diag["embedding_cache_hit"] = hit
+    literal = "[" + ",".join(repr(float(x)) for x in vec) + "]" if vec else None
+    where = [
+        "t.organization_id=?",
+        "t.status='complete'",
+        "t.expires_at>?",
+        "k.model=?",
+        "k.chunk_version=?",
+        "k.content_hash=t.content_hash",
+    ]
+    params: list[Any] = [org, _iso(_now()), model, CHUNK_VERSION]
+    if not admin or owner:
+        where.append("m.owner_user_id=?")
+        params.append(owner if admin else user)
+    for value, sql in [(since, "t.occurred_at>=?"), (until, "t.occurred_at<?")]:
+        if value:
+            where.append(sql)
+            params.append(value)
+    if agent:
+        safe = "".join(ch for ch in agent.lower() if ch.isalnum() or ch in "-_")[:40]
+        where.append("(a.client_name=? OR a.client_name LIKE ?)")
+        params.extend([agent, safe + "-%"])
+    join = (
+        " FROM conversation_search_chunks k JOIN conversation_turns t ON t.id=k.turn_id"
+        " JOIN connectors c ON c.id=t.connector_id AND c.organization_id=t.organization_id"
+        " JOIN machines m ON m.id=c.machine_id AND m.organization_id=t.organization_id"
+        " LEFT JOIN agents a ON a.id=t.agent_id WHERE " + " AND ".join(where)
+    )
+    columns = "k.turn_id,k.content_hash,k.start_char,k.end_char,k.chunk_text"
+    # GIN/pg_trgm accelerates literal substring matching too. Evaluating fuzzy
+    # word_similarity repeatedly over Korean 700-character chunks cost >900ms.
+    stop = {
+        "어떻게",
+        "관련",
+        "관련해서",
+        "내용",
+        "알려줘",
+        "정리해줘",
+        "단계별로",
+        "단계별",
+        "찾아줘",
+    }
+    terms = [t for t in dict.fromkeys(re.findall(r"[\w-]{2,}", query)) if t not in stop]
+    long_terms = [t for t in terms if len(t) >= 3]
+    terms = (long_terms or terms)[:4]
+    patterns = ["%" + t.replace("\\", "\\\\").replace("_", "\\_") + "%" for t in terms]
+    # Keep the distance-ordered index scan on the chunk table. A flattened join
+    # made PostgreSQL fetch every embedding and sort (~1.2s for only 4k chunks).
+    # OFFSET 0 keeps this an ACL subplan, evaluated before LIMIT, not a global
+    # nearest-neighbor LIMIT followed by ownership filtering.
+    candidate_join = (
+        " FROM conversation_search_chunks k WHERE EXISTS (SELECT 1"  # noqa: S608
+        " FROM conversation_turns t"
+        " JOIN connectors c ON c.id=t.connector_id AND c.organization_id=t.organization_id"
+        " JOIN machines m ON m.id=c.machine_id AND m.organization_id=t.organization_id"
+        " LEFT JOIN agents a ON a.id=t.agent_id"
+        " WHERE t.id=k.turn_id AND " + " AND ".join(where) + " OFFSET 0)"
+    )
+    sqlv = "SELECT " + columns + ",1-(k.embedding <=> ?::vector) AS score" + candidate_join
+    lexical = (
+        "("
+        + "+".join("CASE WHEN k.chunk_text ILIKE ? THEN 1.0 ELSE 0 END" for _ in terms)
+        + ")/?::float"
+    )
+    raw, lex = [], []
+    at = time.monotonic()
+    try:
+        with store.tx() as c:
+            c.execute("SET LOCAL statement_timeout='900ms'")
+            c.execute("SET LOCAL hnsw.iterative_scan=relaxed_order")
+            if literal:
+                raw = c.execute(
+                    sqlv + " ORDER BY k.embedding <=> ?::vector LIMIT 64",
+                    [literal, *params, literal],
+                ).fetchall()
+            timing["vector_db_ms"] = round((time.monotonic() - at) * 1000, 2)
+            at = time.monotonic()
+            if terms:
+                clause = " AND (" + " OR ".join("k.chunk_text ILIKE ?" for _ in terms) + ")"
+                # Rank text matches before fetching/toasting their 1536-d vectors.
+                # Computing every match's vector distance before LIMIT cost >1s.
+                lex = c.execute(
+                    "WITH lexical_hits AS MATERIALIZED (SELECT k.turn_id,k.model,"  # noqa: S608
+                    " k.chunk_version,k.content_hash,k.chunk_index,"
+                    + lexical
+                    + " AS lexical_score"
+                    + candidate_join
+                    + clause
+                    + " ORDER BY lexical_score DESC LIMIT 32) SELECT "
+                    + columns
+                    + ",1-(k.embedding <=> ?::vector) AS score,h.lexical_score"
+                    " FROM lexical_hits h JOIN conversation_search_chunks k"
+                    " USING(turn_id,model,chunk_version,content_hash,chunk_index)"
+                    " ORDER BY h.lexical_score DESC",
+                    [*patterns, len(terms), *params, *patterns, literal],
+                ).fetchall()
+            timing["lexical_db_ms"] = round((time.monotonic() - at) * 1000, 2)
+    except Exception as exc:
+        diag["empty_reason"] = "database_error_or_timeout"
+        diag["database_error_code"] = str(getattr(exc, "sqlstate", "") or type(exc).__name__)
+        diag["database_error_stage"] = "lexical" if "vector_db_ms" in timing else "vector"
+        return finish(_error("vector_search_unavailable"))
+    floor = max(0.4, float(getattr(settings, "conversation_search_min_score", 0.4)))
+    diag.update(vector_chunks=len(raw), lexical_chunks=len(lex), semantic_available=bool(vec))
+    diag["lexical_method"] = "gin_trgm_literal_term_coverage"
+    chosen: dict[str, dict[str, Any]] = {}
+    for source in [*raw, *lex]:
+        r = dict(source)
+        score, lexical_score = r.get("score"), float(r.get("lexical_score") or 0)
+        if (score is None or float(score) < floor) and lexical_score < 0.65:
+            continue
+        old = chosen.get(r["turn_id"])
+        rank = (float(score) if score is not None else -1, lexical_score)
+        oldrank = (
+            float(old["score"]) if old and old.get("score") is not None else -1,
+            float(old.get("lexical_score") or 0) if old else 0,
+        )
+        if old is None or rank > oldrank:
+            chosen[r["turn_id"]] = r
+    ranked = sorted(
+        chosen.values(),
+        key=lambda r: (
+            -(float(r["score"]) if r.get("score") is not None else -1),
+            -float(r.get("lexical_score") or 0),
+            r["turn_id"],
+        ),
+    )[:20]
+    at = time.monotonic()
+    # Recheck source hash + ACLs when hydrating, before exposing any source text.
+    hydrated = []
+    if ranked:
+        with store.tx() as c:
+            c.execute("SET LOCAL statement_timeout='700ms'")
+            rows = c.execute(
+                "SELECT DISTINCT t.id,t.content_hash,t.agent_session_id,t.turn_no,t.occurred_at,"
+                " t.user_text,t.final_answer_text,a.client_name AS agent,s.title AS session_title,"
+                " s.started_at AS session_started_at"
+                + join.replace(
+                    " WHERE ",
+                    " LEFT JOIN agent_sessions s ON s.id=t.agent_session_id"
+                    " AND s.organization_id=t.organization_id WHERE ",
+                )
+                + " AND t.id=ANY(?::text[])",
+                [*params, [r["turn_id"] for r in ranked]],
+            ).fetchall()
+        lookup = {r["id"]: dict(r) for r in rows}
+        for r in ranked:
+            row = lookup.get(r["turn_id"])
+            if row and row["content_hash"] == r["content_hash"]:
+                hydrated.append({**row, **r, "id": r["turn_id"]})
+    timing["hydrate_ms"] = round((time.monotonic() - at) * 1000, 2)
+    rerank = {"status": "disabled_for_latency_target"}
+    if hydrated and literal and getattr(settings, "conversation_chunk_rerank_enabled", False):
+        hydrated, rerank = _rerank(settings, query, hydrated)
+    timing["rerank_ms"] = float(rerank.get("latency_ms", 0))
+    pool = []
+    for r in hydrated:
+        pool.append(
+            {
+                "turn_id": r["id"],
+                "session_id": r["agent_session_id"],
+                "session_title": str(r.get("session_title") or ""),
+                "session_started_at": r.get("session_started_at"),
+                "agent": r.get("agent") or "",
+                "turn_no": r["turn_no"],
+                "occurred_at": r["occurred_at"],
+                "score": round(float(r["score"]), 4) if r.get("score") is not None else None,
+                "lexical_score": round(float(r.get("lexical_score") or 0), 4),
+                "score_scope": "chunk" if literal else "lexical_only",
+                "snippet_user": str(r["user_text"] or "")[:200],
+                "snippet_answer": str(r["chunk_text"] or "")[:200],
+                "source_verification_required": True,
+                "evidence_verified": False,
+                "chunk_start": r["start_char"],
+                "chunk_end": r["end_char"],
+            }
+        )
+    out = {
+        "results": pool[:top_k],
+        "candidate_pool": pool,
+        "has_more": len(pool) > top_k,
+        "preprocess_version": CHUNK_VERSION,
+        "score_scope": "chunk",
+        "retrieval_status": "complete" if literal else "partial_semantic_unavailable",
+        "rerank": rerank,
+        "candidate_count": len(pool),
+    }
+    if not literal:
+        out["error"] = "semantic_search_unavailable"
+    diag["empty_reason"] = (
+        "none"
+        if pool
+        else "no_scoped_candidates"
+        if not raw and not lex
+        else "below_relevance_threshold"
+    )
+    _audit(store, org, actor, "admin" if admin else "own", pool[:top_k])
+    return finish(out)
 
 
 def _rerank_request(settings: Any, query: str, rows: list[Any], timeout: float) -> Any:
@@ -181,8 +469,12 @@ def _rerank(settings: Any, query: str, rows: list[Any]) -> tuple[list[Any], dict
                 continue
             row = dict(rows[index])
             row.update(
-                rerank_score=relevance, evidence_quote=quote, evidence_field=field,
-                evidence_verified=True, evidence_start=start, evidence_end=start + len(quote),
+                rerank_score=relevance,
+                evidence_quote=quote,
+                evidence_field=field,
+                evidence_verified=True,
+                evidence_start=start,
+                evidence_end=start + len(quote),
             )
             accepted.append(row)
             seen.add(index)
@@ -228,6 +520,7 @@ def search_conversations(
     *,
     admin: bool,
 ) -> dict[str, Any]:
+    started = time.monotonic()
     user_id = authorize_user(store, organization_id, actor, admin=admin)
     scope = "admin" if admin else "own"
 
@@ -271,6 +564,23 @@ def search_conversations(
     if cfg is None:
         return _error("embedding_unavailable")
     base_url, api_key, model = cfg
+    if getattr(settings, "conversation_chunk_search_enabled", False):
+        return _search_chunks(
+            store,
+            settings,
+            organization_id,
+            actor,
+            user_id,
+            normalize_search_text(query),
+            cfg,
+            admin=admin,
+            owner=owner,
+            since=since,
+            until=until,
+            agent=agent,
+            top_k=top_k,
+            started=started,
+        )
     try:
         version = conversation_text_version(settings, search=True)
     except ValueError:
@@ -370,7 +680,9 @@ def search_conversations(
             # A source may change while the query embedding API is in flight.
             # Recheck before exposing a potentially incomplete new-version set.
             if version != "legacy" and not store.conversation_vector_version_ready(
-                model, version, organization_id,
+                model,
+                version,
+                organization_id,
                 owner_user_id=(owner or None) if admin else user_id,
             ):
                 return _error("vector_version_not_ready")

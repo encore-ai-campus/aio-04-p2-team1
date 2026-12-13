@@ -146,13 +146,16 @@ def main() -> int:
         handlers = select_handlers(default_handlers(store, settings), RUNTIME_JOB_KIND)
         logger.info(
             "demo worker starting poll=%.1fs kinds=%s + conversation purge/embed (no radar)"
-            " embedding_version=%s search_version=%s reuse_legacy=%s reuse_only=%s",
+            " embedding_version=%s search_version=%s reuse_legacy=%s reuse_only=%s"
+            " chunk_search=%s chunk_rerank=%s",
             POLL_SECONDS,
             sorted(handlers),
             settings.conversation_embedding_preprocess_version,
             settings.conversation_search_preprocess_version,
             settings.conversation_reuse_legacy_vectors,
             settings.conversation_embedding_reuse_only,
+            getattr(settings, "conversation_chunk_search_enabled", False),
+            getattr(settings, "conversation_chunk_rerank_enabled", False),
         )
         stopping = {"flag": False}
 

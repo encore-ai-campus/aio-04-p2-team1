@@ -30,6 +30,44 @@ def test_yesterday_is_a_bounded_korean_calendar_day(monkeypatch):
 def test_invalid_or_conflicting_search_period_is_rejected(args):
     assert run(FakeStore(), "user:a", {"query": "q", **args})["error"] == "invalid_argument"
 VEC = [0.1] * 1536
+
+
+def test_hybrid_both_index_branches_and_hydration_recheck_acl(monkeypatch):
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6, "lexical_score": .9}
+    def fetch():
+        sql = store.cur.log[-1][0]
+        return [{**row(1), "content_hash": "h"}] if "SELECT DISTINCT" in sql else [chunk]
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "수집기"}, settings=settings)
+    selects = [(sql, params) for sql, params in store.cur.log if sql.startswith(("SELECT", "WITH"))]
+    assert len(selects) == 3
+    assert all("m.owner_user_id=?" in sql and "a" in params for sql, params in selects)
+    assert "ORDER BY k.embedding <=>" in selects[0][0] and "ILIKE ?" in selects[1][0]
+    assert "k.content_hash=t.content_hash" in selects[2][0]
+    assert out["results"][0]["score"] == .6
+    assert out["results"][0]["lexical_score"] == .9
+    assert out["search_diagnostics"]["semantic_available"]
+    assert out["rerank"]["status"] == "disabled_for_latency_target"
+
+
+def test_query_cache_is_tenant_model_specific_and_no_extra_api(monkeypatch):
+    srch._QUERY_CACHE.clear()
+    count = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"data": [{"index": 0, "embedding": VEC}]}
+    monkeypatch.setattr(srch._QUERY_HTTP, "post", lambda *a, **kw: count.append(1) or Response())
+    assert srch._chunk_query_vector("https://test", "key", "m", "org1", "q")[1] is False
+    assert srch._chunk_query_vector("https://test", "key", "m", "org1", "q")[1] is True
+    assert srch._chunk_query_vector("https://test", "key", "m", "org2", "q")[1] is False
+    assert len(count) == 2
+    srch._QUERY_CACHE.clear()
 SETTINGS = SimpleNamespace(
     llm_embedding_model="m", embedding_base_url="https://e.test/v1", embedding_api_key="k"
 )

@@ -320,14 +320,14 @@ class ToolRegistry:
             return content
         out = {k: data[k] for k in (
             "has_more", "rerank", "candidate_count", "candidate_limit",
-            "preprocess_version", "score_scope",
+            "preprocess_version", "score_scope", "retrieval_status", "error",
         )
                if k in data}
         keys = ("turn_id", "session_id", "turn_no", "score", "occurred_at", "owner",
                 "session_title", "session_started_at", "agent", "evidence_quote",
                 "evidence_field", "evidence_start", "evidence_end", "evidence_verified",
                 "rerank_score", "score_scope", "source_verification_required",
-                "snippet_user", "snippet_answer")
+                "snippet_user", "snippet_answer", "lexical_score", "chunk_start", "chunk_end")
         results = [{k: r[k] for k in keys if k in r} for r in data.get("results", [])]
         out["candidate_columns"] = [
             "turn_id", "session_id", "turn_no", "cosine", "user", "answer",

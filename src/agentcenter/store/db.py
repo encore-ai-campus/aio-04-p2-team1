@@ -231,6 +231,9 @@ class Store(
         self._run_migration(
             33, "conversation_vector_versions", self._migrate_conversation_vector_versions
         )
+        self._run_migration(
+            34, "conversation_search_chunks", self._migrate_conversation_search_chunks
+        )
 
     @property
     def _conn(self) -> Any:

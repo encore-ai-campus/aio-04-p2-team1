@@ -14,6 +14,43 @@ from agentcenter.workers import daemon
 VEC = [0.1] * ce.EXPECTED_DIMENSIONS
 
 
+def test_real_chunk_input_preserves_tail_overlap_and_original():
+    turn = {"user_text": "질문", "final_answer_text": "```python\n    x = 1\n" + "가나다😀" * 2200}
+    original = dict(turn)
+    chunks = ce.build_search_chunks(turn)
+    text = "\n\n".join(
+        ce.normalize_search_text(turn[k]) for k in ("user_text", "final_answer_text")
+    )
+    assert chunks[-1]["end_char"] == len(text) > 6000
+    for index, chunk in enumerate(chunks):
+        assert chunk["chunk_text"] == text[chunk["start_char"]:chunk["end_char"]]
+        assert len(chunk["chunk_text"]) <= 700
+        if index:
+            assert chunk["start_char"] == chunks[index - 1]["end_char"] - 105
+    assert turn == original
+
+
+def test_chunk_ingestion_batches_turns_without_legacy_writes(monkeypatch):
+    seen = []
+    turns = [{"id": str(i), "content_hash": str(i) * 64,
+              "user_text": "질문", "final_answer_text": "답변"} for i in [1, 2]]
+    class Chunks:
+        _pg = True
+        def list_turns_pending_chunks(self, *args):
+            return turns
+        def cached_conversation_chunk_vectors(self, *args):
+            return {}
+        def insert_conversation_chunks(self, tid, model, version, source_hash, chunks, cache):
+            assert version == ce.CHUNK_VERSION and chunks[0]["input_hash"] in cache
+            seen.append(tid)
+            return True
+    calls = []
+    monkeypatch.setattr(ce, "embed_texts", lambda **kw: calls.append(kw["texts"]) or [VEC, VEC])
+    stats = ce.embed_pending_turns(Chunks(), _settings(conversation_chunk_search_enabled=True))
+    assert stats.embedded == 2 and seen == ["1", "2"]
+    assert len(calls) == 1 and len(calls[0]) == 2
+
+
 def _settings(**kw):
     base = dict(
         llm_embedding_model="emb-model",
