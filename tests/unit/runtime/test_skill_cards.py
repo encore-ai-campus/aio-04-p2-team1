@@ -359,3 +359,17 @@ def test_monitor_only_answer_has_no_card_event(store: Store, monkeypatch) -> Non
     )
     assert run["status"] == "completed" and _card_events(events) == []
     assert sc.load_for_reader(store, d["oid"], run["id"], d["viewer"][5:], SETTINGS) is None
+
+
+def test_catalog_candidate_follows_radar_access_gate(store: Store, world: dict) -> None:
+    """catalog_candidate는 radar_search로만 만들어진다 — 레이더 접근이 없는 읽기에서는 제거."""
+    card = {
+        "kind": "catalog_candidate", "key": "catalog_candidate:v1", "name": "doc-helper",
+        "asset_id": "a1", "version_id": "v1", "source_ref": "catalog:x",
+        "match": {"method": "keyword_bm25f", "rank": 1}, "install_ready": False,
+        "navigation": None,
+    }  # fmt: skip
+    env = _envelope([card])
+    # 시험 세계에는 레이더 접근을 여는 머신이 없으므로 safe_evaluate는 닫힌 쪽(False)이다.
+    out = sc.revalidate(store, world["org"], world["a"], env, SETTINGS)
+    assert out["cards"] == [] and out["redacted_count"] == 1

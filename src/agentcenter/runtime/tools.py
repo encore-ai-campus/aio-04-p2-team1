@@ -27,6 +27,7 @@ import psycopg
 from pydantic import BaseModel, Field
 
 from . import storeio
+from .skill_tools import SKILL_TOOL_EXECUTORS
 
 logger = logging.getLogger("agentcenter.runtime.tools")
 
@@ -715,6 +716,12 @@ class ToolRegistry:
                              "owner": str(args.get("owner") or "")},
                 )  # fmt: skip
             return result
+        if executor in SKILL_TOOL_EXECUTORS:
+            from .skill_tools import run as skill_run
+
+            actor = str(run_ctx.get("actor") or "")
+            with query_time_limit(self._store, _tool_query_timeout()):
+                return skill_run(self._store, self._org, actor, executor, args)
         if executor.startswith("builtin:"):
             raise ValueError(f"unknown builtin executor: {executor}")
         if executor == "http" or executor.startswith("mcp:"):
