@@ -95,7 +95,12 @@ def _reasoning_tools_rejected(status: int, body: str) -> bool:
     # "Function tools with reasoning_effort are not supported …
     # set reasoning_effort to 'none'" — 원인(reasoning_effort)과 처방이
     # 함께 명시될 때만. 무관한 400이 우연히 한쪽만 언급해도 오염시키지 않는다.
-    return status == 400 and "reasoning_effort" in body and "not supported" in body and "none" in body
+    return (
+        status == 400
+        and "reasoning_effort" in body
+        and "not supported" in body
+        and "none" in body
+    )
 
 
 class LLMClient(Protocol):
