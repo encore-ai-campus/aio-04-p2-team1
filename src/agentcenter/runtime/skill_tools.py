@@ -268,7 +268,7 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
     settings = get_settings()
     access = radar_access.safe_evaluate(store, settings, _scope(org, user_id))
     if not access.get("allowed"):
-        # 레이더 목록은 본인 수집기가 연결된 동안만 보여 준다(radar-access-v1).
+        # 레이더 목록은 조직의 수집기가 연결된 동안만 보여 준다(radar-access-v2).
         # 다른 경로로 우회하지 않는다.
         return {
             "status": "collector_required",

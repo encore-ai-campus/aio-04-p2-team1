@@ -64,9 +64,9 @@ def claims_radar_unconnected(text: str) -> bool:
 
 _UNSAFE = re.compile(r"[\x00-\x1f\x7f`*_<>\[\]()|#]")
 _ACCESS_REASONS = {
-    "collector_offline": "본인 수집기가 오프라인입니다.",
-    "connection_expired": "본인 수집기 연결이 만료됐습니다.",
-    "machine_not_registered": "본인 소유로 등록된 수집기 연결 기기가 없습니다.",
+    "collector_offline": "조직의 수집기가 오프라인입니다.",
+    "connection_expired": "조직의 수집기 연결이 만료됐습니다.",
+    "machine_not_registered": "조직에 연결된 수집기 기기가 없습니다.",
     "permission_denied": "레이더를 볼 권한이 확인되지 않았습니다.",
     "lookup_failed": "수집기 연결 상태를 지금 확인하지 못했습니다.",
 }
@@ -103,7 +103,7 @@ def search_answer(
     blocked = [r for r in results if r.get("status") == "collector_required"]
     if blocked:
         reason = _ACCESS_REASONS.get(str(blocked[-1].get("reason")), "")
-        lines.append(f"레이더 검색은 본인 수집기가 연결돼 있어야 합니다. {reason}".strip())
+        lines.append(f"레이더 검색은 조직에 수집기가 연결돼 있어야 합니다. {reason}".strip())
     if any(r.get("status") not in ("completed", "collector_required") for r in results):
         lines.append("지금은 레이더를 조회할 수 없습니다. 잠시 후 다시 시도해 주세요.")
     if other_cards:

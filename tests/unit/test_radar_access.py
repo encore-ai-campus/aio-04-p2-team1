@@ -1,4 +1,4 @@
-"""radar-access-v1: Radar lists are served only while the user's own collector is connected."""
+"""radar-access-v2: Radar lists are served while the organization has any connected collector."""
 
 import secrets
 from datetime import timedelta
@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 from radar_gate_helpers import connect_owned
-from test_local_skills import _cookie, _seed
+from test_local_skills import _cookie
 from test_radar_install import REPO, _radar
 
 from agentcenter.api.app import create_app
@@ -49,8 +49,27 @@ def access_environment(tmp_path, monkeypatch):
     store.close()
 
 
+def _seed_without_machine(store):
+    """org + operator/viewer 세션만 — 차단 테스트는 조직에 머신이 없는 상태가
+    출발점이다(v2는 ownerless 머신도 인정하므로 _seed의 studio-mac이 있으면
+    게이트를 통과해 통제가 깨진다)."""
+    org = store.create_organization("AccessOrg")
+    oid = str(org["id"])
+    op_user = store.upsert_oidc_user(
+        "https://idp.test", "sk-op", display_name="op", email="sk-op@example.com"
+    )
+    store.ensure_membership(oid, str(op_user["id"]), role="operator")
+    viewer = store.upsert_oidc_user(
+        "https://idp.test", "sk-viewer", display_name="vw", email="sk-vw@example.com"
+    )
+    store.ensure_membership(oid, str(viewer["id"]), role="viewer")
+    vw_token = "sess_" + secrets.token_urlsafe(24)
+    store.create_session(viewer["id"], hash_token(vw_token), org_id=oid)
+    return oid, vw_token
+
+
 def _viewer(store):
-    oid, _mid, _cid, _cred, _op, viewer = _seed(store)  # _seed machine has no owner
+    oid, viewer = _seed_without_machine(store)
     user = store.upsert_oidc_user("https://idp.test", "sk-viewer")
     _radar(store)
     return oid, str(user["id"]), viewer
@@ -126,16 +145,58 @@ def test_old_fresh_connector_does_not_override_newer_revoked_one(env):
         _assert_blocked(c, _cookie(viewer), "connection_expired")
 
 
-def test_other_users_and_other_organizations_collectors_do_not_count(env):
+def test_same_org_colleagues_collector_grants_access(env):
+    """v2 핵심 — 본인 머신이 없어도 같은 조직의 연결된 수집기가 있으면 허용."""
     store, app = env
     oid, uid, viewer = _viewer(store)
     other = store.upsert_oidc_user("https://idp.test", "someone-else")
     store.ensure_membership(oid, other["id"], role="viewer")
-    connect_owned(store, oid, other["id"], name="colleague-pc")
+    mid, _cid = connect_owned(store, oid, other["id"], name="colleague-pc")
+    with TestClient(app) as c:
+        state = c.get("/api/v1/radar/access", headers=_cookie(viewer)).json()
+        assert state["allowed"] is True
+        assert state["reason"] == "connected"
+        assert state["qualifying_machine_ids"] == [mid]
+
+
+def test_colleagues_collector_unlocks_gated_list_endpoints(env):
+    """v2 — 본인 머신 없이 동료의 연결된 수집기만으로 게이트된 목록이 열린다."""
+    store, app = env
+    oid, _uid, viewer = _viewer(store)
+    other = store.upsert_oidc_user("https://idp.test", "teammate")
+    store.ensure_membership(oid, other["id"], role="viewer")
+    connect_owned(store, oid, other["id"], name="teammate-pc")
+    with TestClient(app) as c:
+        h = _cookie(viewer)
+        r = c.get("/api/v1/radar/skill-list", params={"repo": REPO}, headers=h)
+        assert r.status_code == 200
+        assert r.json()["access"]["reason"] == "connected"
+        for path, params in LIST_PATHS:
+            res = c.get(path, params=params, headers=h)
+            assert res.json().get("error", {}).get("code") != "radar_collector_required", path
+
+
+def test_other_organizations_collectors_still_do_not_count(env):
+    store, app = env
+    oid, uid, viewer = _viewer(store)
     foreign = store.create_organization("Foreign")
     connect_owned(store, foreign["id"], uid, name="foreign-pc")  # same user id, other org
     with TestClient(app) as c:
         _assert_blocked(c, _cookie(viewer), "machine_not_registered")
+
+
+def test_ownerless_machine_with_connected_collector_counts(env):
+    """owner_user_id가 비어도 조직의 머신이면 인정 — v1의 owner<>'' 조건 폐기 확인."""
+    store, app = env
+    oid, _uid, viewer = _viewer(store)
+    machine = store.create_machine(oid, "ownerless", owner_user_id="")
+    cred = "conn-ownless-" + secrets.token_hex(4)
+    connector = store.create_connector(oid, str(machine["id"]), hash_token(cred))
+    store.touch_connector_seen(str(connector["id"]))
+    with TestClient(app) as c:
+        state = c.get("/api/v1/radar/access", headers=_cookie(viewer)).json()
+        assert state["allowed"] is True
+        assert state["qualifying_machine_ids"] == [str(machine["id"])]
 
 
 def test_api_key_and_connector_credentials_are_denied(env):
@@ -181,7 +242,7 @@ def test_lookup_error_is_fail_closed(env, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("db down")
 
-    monkeypatch.setattr(store, "list_owned_machine_connectors", boom)
+    monkeypatch.setattr(store, "list_org_machine_connectors", boom)
     with TestClient(app) as c:
         _assert_blocked(c, _cookie(viewer), "lookup_failed", status=503)
         state = c.get("/api/v1/radar/access", headers=_cookie(viewer)).json()
