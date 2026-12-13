@@ -34,9 +34,8 @@ contracts/local-skills.md:
 
 from __future__ import annotations
 
-import logging
-
 import json
+import logging
 import re
 from datetime import UTC, datetime
 from typing import Any
@@ -44,9 +43,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from ...services import korean_generation, personal_install
+from ...services import korean_generation, personal_install, skill_github_license
 from ...services import local_skills as svc
-from ...services import skill_github_license
 from ...services import skill_inspection as inspection_svc
 from ...services.conflict_rules import manifest_of
 from ...services.rules import RULE_SET_VERSION

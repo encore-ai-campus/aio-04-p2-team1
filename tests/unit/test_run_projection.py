@@ -177,8 +177,10 @@ def test_reasoning_effort_projection_keeps_unknown_null(tmp_path) -> None:
                                     event=ev, received_at="2026-01-01T00:02:00+00:00")
             return store.get_run(run["id"])
 
-        assert project({"status": "running", "reasoning_effort": "High"}, 6)["reasoning_effort"] == "high"
+        got = project({"status": "running", "reasoning_effort": "High"}, 6)
+        assert got["reasoning_effort"] == "high"
         assert project({"status": "running"}, 7)["reasoning_effort"] == "high"  # 키 없음 → 보존
-        assert project({"status": "running", "reasoning_effort": "ultra"}, 8)["reasoning_effort"] is None
+        got = project({"status": "running", "reasoning_effort": "ultra"}, 8)
+        assert got["reasoning_effort"] is None
     finally:
         store.close()
