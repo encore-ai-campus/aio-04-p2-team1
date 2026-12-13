@@ -457,6 +457,7 @@ export default function SkillManager() {
                   {ENABLED_FILTERS.map((f) => (
                     <button
                       key={f}
+                      type="button"
                       aria-pressed={enabledFilter === f}
                       onClick={() => setEnabledFilter(f)}
                     >

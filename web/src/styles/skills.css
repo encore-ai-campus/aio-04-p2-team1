@@ -23,17 +23,25 @@
 /* 필터 행 — 검색·선택·버튼의 높이를 플랫폼 표준 30px로 통일. select는 WebKit이 min-height를 무시하므로 height를 명시해야 실제 렌더 높이가 맞는다 */
 .skills-panel form.work-controls { align-items: center; gap: 8px; }
 .skills-panel form.work-controls > :is(button, select, .search, .usage-since, .skills-filter-group) { min-height: 30px; }
-.skills-panel form.work-controls select { height: 30px; min-height: 30px; padding-block: 0; font-size: 13px; line-height: 1.4; max-width: 100%; }
+/* min-height 밸브: 사용자 강제 최소 글꼴 확대 시 min이 height를 이기고 커지므로 텍스트 잘림을 막는다 (평시 20px로 무영향). :is() 직계 규칙(0,3,1)의 min-height:30px를 이기려면 (0,3,2)가 필요하다 */
+.skill-ui .skills-panel form.work-controls select { height: 30px; min-height: calc(1.4em + 2px); padding-block: 0; font-size: 13px; line-height: 1.4; max-width: 100%; }
 .skills-panel form.work-controls .usage-since { margin-left: 0; gap: 6px; font-size: 12px; }
-.skills-panel form.work-controls .usage-since select { min-width: 180px !important; }
 .skills-panel form.work-controls .search { padding: 0 10px; flex: 1 1 320px; max-width: none; }
 /* 입력창은 래퍼를 가득 채운다 — 래퍼가 남은 폭을 흡수해 필터 행이 윗 KPI 행과 같은 폭이 된다 */
 .skills-panel form.work-controls .search input { width: 100%; min-height: 28px; padding: 0 12px; border: 0; background: transparent; font-size: 13px; }
-/* 행 안 버튼도 30px로 — .skill-ui 규칙(0,3,1)의 44px·padding 8px를 덮으려면 우선순위 (0,3,2)가 필요하다 */
-.skills-panel form.work-controls :is(button[type="submit"], .skills-filter-group button) { min-height: 30px; padding-block: 4px; }
+/* 행 안 버튼 전부 30px로 — .skill-ui 규칙(0,3,1)의 44px·padding 8px를 덮으려면 그보다 강한 선택자가 필요하다 */
+.skill-ui .skills-panel form.work-controls button { min-height: 30px; padding-block: 4px; }
 /* 검색 버튼은 primary 배경으로 구분 — .skill-ui 버튼 규칙(0,3,1)보다 우선순위가 높아야 한다 */
 .skills-panel form.work-controls button[type="submit"]:not(:disabled) { background: var(--primary); color: var(--on-primary); border-color: var(--primary); font-weight: 600; }
 .skills-panel form.work-controls .skills-filter-group { align-items: center; gap: 8px; }
+
+/* 거친 포인터(터치)에서는 행 전체를 44px로 복원해 탭 타깃을 확보한다 */
+@media (hover: none) and (pointer: coarse) {
+  .skills-panel form.work-controls > :is(button, select, .search, .usage-since, .skills-filter-group) { min-height: 44px; }
+  .skill-ui .skills-panel form.work-controls select { height: 44px; }
+  .skill-ui .skills-panel form.work-controls button { min-height: 44px; padding-block: 8px; }
+  .skills-panel form.work-controls .search input { min-height: 42px; }
+}
 
 /* Stitch 카드 그리드 — 설치 스킬 목록 */
 .skills-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 12px; }
