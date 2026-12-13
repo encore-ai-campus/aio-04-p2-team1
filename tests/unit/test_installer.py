@@ -69,7 +69,7 @@ def test_macos_script_uses_device_code_enrollment() -> None:
     assert "recover_interrupted_install" in body
     assert "CREDENTIAL_BACKUP" in body
     assert 'mv "$NEWBIN" "$BIN"' in body
-    mac_sha = "3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe"
+    mac_sha = "ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7"
     assert f"EXPECTED_SHA256='{mac_sha}'" in body
     assert "sha256sum" in body and "shasum -a 256" in body
 
@@ -90,7 +90,7 @@ def test_windows_and_linux_scripts_use_device_code_enrollment() -> None:
     assert 'set "CREDBAK=%CRED%.installer-backup"' in win_body
     assert "goto restore_enrollment" in win_body
     assert 'copy /Y "%CRED%" "%CREDBAK%"' in win_body
-    assert "1016414dc2ea17fdde39f154b06a899e89fcf48467b4de0c5b9f6bba0dd05b1a" in win_body
+    assert "013cddd5a7164e4572ddc932aa8effdb04b8d7f65ce76c7203eb09f723db8cd1" in win_body
     assert 'set "CFGDIR=%APPDATA%\\agentcenter"' in win_body
     assert "collector.toml" in win_body
     assert "BASE_PS" in win_body
@@ -211,10 +211,10 @@ def test_posix_script_writes_and_updates_base_url_config(tmp_path) -> None:
         "cp \"$FAKE_COLLECTOR\" \"$out\"\n"
     )
     (stubbin / "shasum").write_text(
-        "#!/bin/sh\necho 3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe\n"
+        "#!/bin/sh\necho ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7\n"
     )
     (stubbin / "sha256sum").write_text(
-        "#!/bin/sh\necho 3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe\n"
+        "#!/bin/sh\necho ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7\n"
     )
     (stubbin / "xattr").write_text("#!/bin/sh\nexit 0\n")
     for name in ("curl", "shasum", "sha256sum", "xattr"):
@@ -347,10 +347,10 @@ def test_posix_config_write_failure_restores_credential(tmp_path) -> None:
         "cp \"$FAKE_COLLECTOR\" \"$out\"\n"
     )
     (stubbin / "shasum").write_text(
-        "#!/bin/sh\necho 3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe\n"
+        "#!/bin/sh\necho ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7\n"
     )
     (stubbin / "sha256sum").write_text(
-        "#!/bin/sh\necho 3707f38ffa71d668f9d292be6a939c349fad51446068a0625698746d10dabfbe\n"
+        "#!/bin/sh\necho ac985f2f38daa3a6750a4699cc23081a7c65f4c9f8a1ad3f1ea157b405ac18b7\n"
     )
     (stubbin / "awk").write_text(
         "#!/bin/sh\n"
@@ -490,3 +490,12 @@ def test_unpinned_release_is_rejected(api_env, monkeypatch) -> None:
         c.cookies.set(SESSION_COOKIE, sess)
         r = c.post("/api/v1/collector/installer", json={"os": "macos"})
         assert r.status_code == 422
+
+
+def test_asset_url_map_and_sha_map_keys_stay_in_sync() -> None:
+    """에셋은 있는데 sha가 낡거나 없는 조합(반대도)을 금지한다 —
+    누락은 404 설치 실패, sha 불일치는 체크섬 중단으로 이어진다."""
+    from agentcenter.services import installer
+
+    url_names = {url.rsplit("/", 1)[-1] for url in installer._ASSETS.values()}
+    assert url_names == set(installer._ASSET_SHA256)

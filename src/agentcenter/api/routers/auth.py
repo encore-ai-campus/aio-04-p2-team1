@@ -11,6 +11,7 @@ jobMate routers/auth.py의 OIDC 경로를 agentcenter 계약에 맞게 단순화
 from __future__ import annotations
 
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -337,6 +338,63 @@ def register(app: FastAPI, ctx: Any) -> None:
             "current_org_id": current_org,
             "organizations": orgs,
         }
+
+    @app.post("/api/v1/me/current-org")
+    async def me_set_current_org(request: Request) -> Any:
+        """세션의 현재 조직 전환 — 본인의 active 멤버십 조직으로만.
+
+        조직 컨텍스트는 auth_sessions.current_org_id에 귀속된다 — 복수 조직
+        멤버가 데이터를 볼 조직을 바꾸는 유일한 경로. 멤버가 아니거나 조직이
+        비활성이면 403(존재 여부를 구분해 노출하지 않는다)."""
+        user = ctx._session_user(request)
+        if user is None:
+            return ctx.err(401, "unauthorized", "session required", request)
+        body = await request.body()
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            payload = None
+        if not isinstance(payload, dict):
+            return ctx.err(
+                422, "validation_failed", "request body must be a JSON object", request
+            )
+        org_id = str(payload.get("org_id") or "")
+        if not org_id:
+            return ctx.err(422, "validation_failed", "org_id is required", request)
+        store = _store(request)
+        uid = str(user["id"])
+        membership = store.get_membership(org_id, uid)
+        org = store.get_organization(org_id)
+        if (
+            membership is None
+            or membership.get("status") != "active"
+            or org is None
+            or org.get("status") != "active"
+        ):
+            # 유효 세션의 조직 탐색 시도가 흔적 없이 남지 않게 한다 —
+            # org_id 자체는 비밀이 아니라 감사에 남겨도 된다.
+            ctx._audit(
+                request,
+                "org_switch_denied",
+                organization_id=org_id,
+                actor_type="user",
+                actor_id=uid,
+            )
+            return ctx.err(
+                403, "forbidden", "not an active member of this organization", request
+            )
+        token = request.cookies.get(SESSION_COOKIE, "")
+        if not store.set_session_org(hash_token(token), org_id):
+            # 방금 검증한 세션이 사라진 경합 — 다음 요청은 어차피 401이 된다.
+            return ctx.err(401, "unauthorized", "session required", request)
+        ctx._audit(
+            request,
+            "org_switch",
+            organization_id=org_id,
+            actor_type="user",
+            actor_id=uid,
+        )
+        return {"current_org_id": org_id}
 
     @app.get("/api/v1/org/members")
     def org_members(request: Request) -> Any:

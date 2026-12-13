@@ -199,6 +199,7 @@ export const en: Record<string, string> = {
   "header.installManualLink": "manual download",
   "header.installDownload": "Download collector",
   "header.machineFilter": "Machine filter",
+  "header.orgSwitch": "Switch organization",
   "header.machineAll": "All machines",
 
   // ── dashboard ──────────────────────────────────────────
