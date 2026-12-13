@@ -3,7 +3,9 @@ import react from "@vitejs/plugin-react";
 import { createLocalApiGuard } from "./dev/live-api-guard";
 
 export default defineConfig(({ mode, command }) => {
-  const guard = createLocalApiGuard();
+  const localOrigin = "http://127.0.0.1:5173";
+  const upstreamOrigin = "https://agentcenter.tail9fdb3c.ts.net";
+  const guard = createLocalApiGuard(localOrigin, upstreamOrigin);
   // Private dev-server configuration only: never expose this as a VITE_* variable.
   const devEnv = loadEnv(mode, process.cwd(), "AGENTCENTER_DEV_");
   const session = devEnv.AGENTCENTER_DEV_SESSION_COOKIE?.trim();
@@ -11,7 +13,7 @@ export default defineConfig(({ mode, command }) => {
     throw new Error("AGENTCENTER_DEV_SESSION_COOKIE must contain only the session cookie value.");
   }
   const apiProxy: ProxyOptions = {
-    target: "https://agentcenter.tail9fdb3c.ts.net",
+    target: upstreamOrigin,
     changeOrigin: true,
     secure: true,
     configure(proxy) {
@@ -33,6 +35,8 @@ export default defineConfig(({ mode, command }) => {
     define: { "import.meta.env.AGENTCENTER_READ_ONLY_PREVIEW": JSON.stringify(command === "serve" ? "true" : "false"), "import.meta.env.AGENTCENTER_LOCAL_SKILL_MANAGE": JSON.stringify(command === "serve" ? "true" : "false") },
     server: {
       host: "127.0.0.1",
+      port: 5173,
+      strictPort: true,
       // Exact set_enabled and uninstall schemas only; all other writes stay blocked.
       proxy: {
         "/api": apiProxy,
@@ -48,6 +52,7 @@ export default defineConfig(({ mode, command }) => {
     build: { chunkSizeWarningLimit: 900 },
   };
 });
+
 
 
 
