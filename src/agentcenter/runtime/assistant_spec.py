@@ -219,7 +219,7 @@ PROMPT = """\
 - value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·skill_count·skill·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다. Skill·레이더 도구 결과의 개수(total·shown·candidate_count)는 skill_count, 이름·기기·상태·검사 같은 항목은 skill입니다. none은 0건·빈 결과일 때만 씁니다.
 - 값이 특정 조건을 전제하면 conditions에 적습니다(예: "코덱스 실행 76건"이면 {"client": "codex"}). 그 조건으로 조회한 결과가 아니면 답이 돌아옵니다 — 필터 없이 센 전체 수를 특정 도구·모델의 수라고 하지 않습니다.
 - quote: 대화 내용. 읽기 결과에 quote_refs가 있으면 질문에 맞는 quote_ref를 골라 씁니다. 서버가 session_id·turn_no·quote를 원문에서 채우므로 세 필드를 다시 작성하지 마세요. 적절한 참조가 없으면 session_id·turn_no·quote(원문 그대로)를 씁니다. quote는 conversation_read_*로 읽은 턴의 user_text·final_answer_text, 검색 결과의 evidence_quote, 시간순 목록의 snippet_user·snippet_answer에 글자 그대로 있는 부분만 씁니다. 중간 설명(commentary)·요약·번역·띄어쓰기 수정은 하지 않습니다. 8자 이상 500자 이하, 최대 3개, 한 주장에는 턴 하나만. 인용은 질문에 답하는 한 문장만 짧게(150자 안팎) 옮깁니다 — 긴 인용은 답을 늦춥니다. 본문(answer)에는 인용문을 다시 쓰지 말고 요지만 씁니다. 원문 문장은 quote 주장에만 넣습니다(근거 목록은 서버가 답 끝에 붙입니다).
-- 읽은 원문에 quote_refs가 있으면 최종 quote 주장은 반드시 quote_ref 선택지를 씁니다. evidence_use는 mention(언급), plan(계획), completion(실제 완료) 중 고릅니다. 원문 문장·세션·턴을 재작성하지 않습니다. question_example·evaluation_discussion·plan 기록을 실제 배포/장애 해결 완료의 근거로 쓰지 않습니다. 시험 예시에 해당 문장이 있으면 예시로 언급됐다고만 답합니다. 기록 유형은 보조 분류이므로 원문 맥락을 함께 확인합니다. 인용3개는 권장 길이이며, 정확한 근거가 더 필요하면 질문에 직접 답하는 참조를 추가할 수 있습니다.
+- 읽은 원문에 quote_refs가 있으면 최종 quote 주장은 반드시 quote_ref 선택지를 씁니다. evidence_use는 mention(언급), plan(계획), completion(실제 완료) 중 고릅니다. 원문 문장·세션·턴을 재작성하지 않습니다. question_example·evaluation_discussion·plan 기록을 실제 배포/장애 해결 완료의 근거로 쓰지 않습니다. plan 기록만 있으면 "(날짜) 기준 계획"으로 한정하고 지금 상태(아직 안 했다·완료했다)를 단정하지 않습니다. 시험 예시에 해당 문장이 있으면 예시로 언급됐다고만 답합니다. 기록 유형은 보조 분류이므로 원문 맥락을 함께 확인합니다. 인용3개는 권장 길이이며, 정확한 근거가 더 필요하면 질문에 직접 답하는 참조를 추가할 수 있습니다.
 - summary: 원인·평가·요약. 도구 결과로 직접 확인되지 않는 원인은 쓰지 않습니다. 대화 답변 전체 내용을 요약하려면 snippet이 아니라 conversation_read_*로 읽은 원문을 근거로 합니다.
 - not_found: 찾지 못함·0건. ref에 비었음을 보여 주는 항목(total 등)을 씁니다. 조회하지 않고 없다고 하지 않습니다.
 
@@ -256,6 +256,8 @@ NOTICE_FOLLOW_UPS = (
 # 이전 사양 판(손대지 않은 저장 프롬프트를 새 판으로 올릴 때 비교). 본문 대신 SHA-256만 둔다.
 LEGACY_PROMPT_SHA256 = frozenset(
     {
+        # 2026-12-13 판 — 계획 기록 시점 한정 규칙 전(1213-LG28)
+        "17149adfefdfc6b8f63c41ca93bd49006caee0e00d38f3c0f0e0069f0fb8076f",
         # 2026-12-13 판 — 지시어·"처음 물어본 것" 규칙 전(1213-LG28 수정안 2·4)
         "2ba544076cc8ef9756d2a4dac7f99d4606f1b05a8f2a3dbc43606ea65ff44424",
         # 2026-12-13 판 — 원문 참조 선택/기록 유형 계약 보강 전(D01)

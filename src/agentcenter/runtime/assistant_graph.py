@@ -29,6 +29,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
@@ -102,6 +103,28 @@ REFERENT_CLARIFY_ANSWER = (
 )
 _PRESEARCH_DAYS = {"오늘": 0, "어제": 1, "그저께": 2, "그제": 2}
 _PRESEARCH_FILLER = re.compile(r"내 대화에서|대화에서|오늘|어제|그저께|그제|[?？!.]")
+
+
+_DETAIL_TOOL = "monitor_session_detail_"
+_SESSIONS_NOTE_HEAD = "[안내] 앞 답 근거에 나온 세션입니다"
+_CONVERSATION_CITE = "\n근거\n- 「"
+_SESSION_ASKED = re.compile(r"세션|[0-9a-f]{32}")
+
+
+def _conversation_only(ctx: Any, task: str, tools: list[str]) -> bool:
+    """세션 상세 조회가 필요 없는 대화 기록 질문인가 — 세션(이름·ID)을 직접 묻지 않고, 선검색 대상
+    이거나 대화 근거를 단 앞 답에 이어지는 질문이면 참."""
+    if _SESSION_ASKED.search(task):
+        return False
+    return _presearch_call(task, tools) is not None or (
+        bool(getattr(ctx, "conversation_history", False))
+        and (bool(_FOLLOWUP.search(task)) or not _MONITOR_HINT.search(task))
+    )
+
+
+_MONITOR_HINT = re.compile(
+    r"사용량|토큰|비용|요금|작업\s*(?:목록|상세)|실행|머신|PC\s*상태|스킬|설치|멤버|구성원"
+)
 
 
 def _presearch_call(task: str, bound: list[str]) -> dict[str, Any] | None:
@@ -384,6 +407,7 @@ class AssistantContext:
     status_tool_used: bool = False
     status_queried_before: bool = False
     has_history: bool = True  # 이 대화에 앞 질문·답이 있는가(새 대화 지시어 되묻기)
+    conversation_history: bool = False  # 앞 답 중 대화 원문 근거를 단 답이 있는가
     radar_searched_before: bool = False  # 이 대화에서 이미 레이더를 검색함(주제 문맥 있음)
     topic_required: bool = False
     radar_results: list[dict[str, Any]] = field(default_factory=list)
@@ -560,6 +584,28 @@ _AUTO_QUOTE_MIN_OVERLAP = 0.15
 def _bigrams(text: str) -> set[str]:
     t = "".join(text.split())
     return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+_PLAN_MARK = re.compile(
+    r"아직[^.\n]{0,20}(?:시작하지|바꾸지|고치지|수정하지|구현하지|하지)\s*않았|승인 대기|결정 대기"
+)
+_STATE_CLAIM = re.compile(
+    r"아직[^.\n]{0,20}(?:전|않았|않은|안 했)|고쳐[^.\n]{0,15}했|(?:고쳤|해결했|완료했|마쳤|반영했)"
+)
+_DATED = re.compile(r"\d{1,2}월\s*\d{1,2}일|\d{1,2}-\d{2}|기준|당시|그때|시점")
+
+
+def _plan_as_current(body: str, claims: list[dict[str, Any]]) -> list[str]:
+    """계획 기록을 인용하고 날짜 없이 지금 상태로 단정한 답을 되돌린다(1213-LG28 §6.7 11·14번).
+
+    프롬프트 규칙만으로는 '아직 수정 시작 전'(계획 원문)을 지금 상태로, 또는 '고쳤다'로 썼다."""
+    quotes = " ".join(str(c.get("quote") or "") for c in claims if c.get("kind") == "quote")
+    if not _PLAN_MARK.search(quotes) or not _STATE_CLAIM.search(body) or _DATED.search(body):
+        return []
+    return [
+        "인용한 원문은 그 시점의 계획입니다(예: '아직 시작하지 않았습니다'). 지금 상태"
+        "(아직 안 했다·고쳤다)로 단정하지 말고 '(날짜) 기준 계획'으로 쓰세요."
+    ]
 
 
 def _auto_quotes(
@@ -816,6 +862,12 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         def _bind(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
             ctx = runtime.context
             tools = tools_for_role(state.get("role") or "")
+            task = str(state.get("task") or "")
+            # 대화 기록 질문에 세션 상세 조회부터 부르면 근거 세션을 다시 훑다 주제를 벗어났다
+            # (1213-LG28 §6.7, 5/15). 세션을 직접 묻지 않으면 그 도구를 묶지 않는다.
+            drop_detail = _conversation_only(ctx, task, tools)
+            if drop_detail:
+                tools = [t for t in tools if not str(t).startswith(_DETAIL_TOOL)]
             ctx.registry = ToolRegistry(
                 ctx.store, organization_id=ctx.org, agent_def={**ctx.agent_def, "tools": tools}
             )
@@ -823,6 +875,10 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             _node_event(ctx, f"bind_{role_label}", tools=bound)
             # 이번 요청에 묶인 도구 영역·오늘 날짜 안내 — 대화 이력에는 저장하지 않는다.
             messages = list(state.get("messages") or [])
+            if drop_detail:  # 묶지 않은 도구를 가리키는 앞 답 세션 안내도 뺀다
+                head = _SESSIONS_NOTE_HEAD
+                messages = [m for m in messages
+                            if not str(m.get("content") or "").startswith(head)]  # fmt: skip
             if radar_routing.SEARCH_TOOL in bound:
                 # 과거의 잘못된 미연결 답은 지금 도구 상태보다 우선하지 않는다.
                 messages = [
@@ -835,7 +891,6 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             notice = {"role": "system", "content": spec.bound_tools_notice(bound)}
             insert_at = 1 if messages and messages[0].get("role") == "system" else 0
             messages.insert(insert_at, notice)
-            task = str(state.get("task") or "")
             clarify = (
                 radar_routing.SEARCH_TOOL in bound
                 and not ctx.radar_searched_before
@@ -1232,13 +1287,13 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             if not reused and not suppressed:  # 같은 실패 안내도 근거에 다시 넣지 않는다
                 evidence.append(
                     f"[{call['name']}] "
-                    + registry.model_message_content(content)[:_EVIDENCE_ITEM_LIMIT]
+                    + _kst_times(registry.model_message_content(content))[:_EVIDENCE_ITEM_LIMIT]
                 )
             wrapped = wrap_untrusted(
                 f"tool:{call['name']}",
                 (f"result_id={rid}\n" if rid else "")
                 + (_REUSED_NOTE if reused else "")
-                + sanitize_untrusted(registry.model_message_content(content))[:8000],
+                + sanitize_untrusted(_kst_times(registry.model_message_content(content)))[:8000],
             )
             for block in auto_blocks:
                 wrapped += "\n" + block
@@ -1324,6 +1379,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         results = list(state.get("results") or [])
         body, problems, used = af.fill_placeholders(str(final.get("answer") or ""), results)
         problems += quote_problems
+        problems += _plan_as_current(body, claims)
         if not results and not claims and _is_plain_notice(body):  # 도구 없는 정책 안내
             ok = Verdict(grounded=True, answers_question=True, category="ok", problem="")
             return body.strip(), ok, False
@@ -1684,6 +1740,10 @@ def _initial_messages(
         # 재시도(resume)일 때 이 run의 미완료 진행분은 버리고 처음부터 다시 한다.
         history = _session_memory(rows, ctx.run_id)
         ctx.has_history = bool(history)
+        ctx.conversation_history = any(
+            m.get("role") == "assistant" and _CONVERSATION_CITE in str(m.get("content") or "")
+            for m in history
+        )
         messages.extend(history)
         prior = _prior_answers(ctx, rows)
         sessions_note = _prior_sessions_note(rows, ctx.run_id)
@@ -1706,6 +1766,22 @@ def _initial_messages(
 
 
 _PRIOR_SESSION_LIMIT = 5
+
+
+_UTC_ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\+00:00|Z)")
+
+
+def _kst_times(text: str) -> str:
+    """AI가 읽는 도구 결과의 UTC 시각을 한국 시간으로 바꾼다(1213-LG28, 실행 b1248cfc).
+
+    근거 줄은 표시할 때 한국 시간으로 바뀌는데 AI는 UTC 원값을 읽어, 본문에 13시(UTC)·근거 줄에
+    22시(KST)로 9시간 어긋난 답을 냈다. 저장된 결과(검증용)는 두고 AI에게 주는 글만 바꾼다."""
+
+    def kst(m: re.Match[str]) -> str:
+        dt = datetime.fromisoformat(m.group(0).replace("Z", "+00:00"))
+        return dt.astimezone(af.KST).strftime("%Y-%m-%d %H:%M KST")
+
+    return _UTC_ISO.sub(kst, text)
 
 
 _FOLLOWUP = re.compile(
@@ -1733,7 +1809,8 @@ def _followup_note(rows: list[dict[str, Any]], run_id: str, task: str) -> str:
         elif (r.get("role") == "assistant" and content.strip()
               and not storeio.loads_json(r.get("tool_calls"), [])):
             finals[rid] = content
-    answered = [rid for rid in finals if rid in questions]
+    asked_back = {REFERENT_CLARIFY_ANSWER, radar_routing.CLARIFY_ANSWER}
+    answered = [rid for rid in finals if rid in questions and finals[rid] not in asked_back]
     if not answered:
         return ""
     first, last = answered[0], answered[-1]
@@ -1805,7 +1882,7 @@ def _prior_sessions_note(rows: list[dict[str, Any]], run_id: str) -> str:
         return ""
     body = sanitize_untrusted("\n".join(lines))
     return (
-        "[안내] 앞 답 근거에 나온 세션입니다(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
+        _SESSIONS_NOTE_HEAD + "(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
         "물으면 대화를 검색하지 말고 monitor_session_detail_*(session_id)로 확인하세요. 여러 개면 "
         "어느 세션인지 되묻습니다. 물은 것만 답하고, 앞 답 내용을 다시 조회하거나 묻지 않은 내용을 "
         "덧붙이지 마세요(1213-LG28 S5).\n" + wrap_untrusted("prior_sessions", body)

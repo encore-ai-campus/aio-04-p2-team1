@@ -3890,3 +3890,131 @@ Claude 연결: 기존 메아리 제외/질문 목록 필터/새 대화 되묻기
 4. 정답지(골드)는 한 사례 파일(`scripts/eval_cases/`)을 둘이 같이 쓰고, 사용자가 확정한다. 질문 원문은 사례 파일에만 둔다(X5).
 
 **정정 반영:** 28번 §6.6의 2번 분류(답 쪽 실패)와 의미 검색 실패 분모(3/15)를 Codex 집계로 고쳤다.
+
+**파일 담당(사용자 승인, 12-13 23시):**
+- `conversation/search.py`(임베딩·SQL·순위·중복 억제·시간 예산·일부 결과·미리 올리기) → **Codex**. Claude가 넣은 시간 예산·일부 결과·미리 올리기도 검색 엔진이므로 Codex에 넘긴다.
+- `conversation/evidence_filter.py`(근거 걸러내기: 질문 메아리 제외·질문 목록 턴 제외, 이후 평가 보고 턴·계획/완료 구분) → **Claude**. 규칙은 답 채점(G6·X5)에서 나온다. `search.py`는 본문 불러오기 직후 `filter_sources` 하나만 부른다(분리 완료, 동작 변화 없음).
+- 예외: Codex 토큰이 바닥나면 Claude가 `search.py`를 임시로 맡고 여기에 "임시 담당"으로 적는다.
+- 참고: 분리 시점에 Codex의 중복 억제(`_deduplicate_sources`)가 이미 `search.py`에 들어와 있어 손대지 않았다.
+
+**Claude 몫 반영(12-13 23시대):** ① AI가 읽는 도구 결과·검증 근거의 UTC 시각을 한국 시간으로 표기(`_kst_times`, 저장 결과는 그대로 — 실행 b1248cfc 9시간 차이) ② 평가 보고 턴 감지(루브릭 코드 G·R·X 5종 이상 + 평가 맥락, 운영 2,352턴 중 5턴 모두 평가 보고 — Codex 보고 5bceb86b 포함, 4종짜리는 실제 결정 기록이 섞여 제외)를 `evidence_filter`에 추가 ③ 프롬프트: 계획 기록만 있으면 '(날짜) 기준 계획'으로 한정하고 지금 상태 단정 금지(이전 해시 보존, d2336bdd). 시험 599건 통과(실패 1건은 팀원 병합 커밋 69f80cb의 답 형식 시험). [ ] 재시작 후 15문항 재평가.
+
+### 1213-D01-R 단계1~2 완료·Claude 재인계 (2026-12-13, Codex)
+
+- [x] 분리된 filter_sources가 해시 재검사 후1회, 중복 제거 전에 호출되는지 시험. search.py는 이번 Codex 작업 시작 해시와 동일. evidence_filter의 Claude 규칙은 수정하지 않음.
+- [x] 공용15문항 정답/검색 호출 기준을 [conversation_retrieval_rubric_cases.json](../../scripts/eval_cases/conversation_retrieval_rubric_cases.json)으로 연결. 모두 임시 골드이며 사용자가 status=confirmed·confirmed_by_user=true로 확정하기 전 정식 점수에서 제외.
+- [x] `.venv/Scripts/python.exe scripts/eval_conversation_search.py --offline-rubric` 명령으로 현재 필터+중복 제거 자동 R평가. 이전 결과는 `--baseline <파일> --fail-on-regression`으로 비교. 같은 사례/로그 해시와 검색 인자를 요구하고 입력이 다르면 실패. 명령1회 전체 평가이며 파일 감시/CI 등록은 추가하지 않았다.
+- [x] 검색 관련113시험·추가6핵심 재확인·Ruff·평가기 mypy 통과. 시험 수는 중복이라 합산하지 않음. 최종 고정 후보 재생은 중복9/15→0/15, 표시된 금지후보14→1, 정식 Hit@5는null.
+- [ ] **Claude/G6·X5:**5번1ace87dbec814eccb3e78e6d9968dce1 시험 안내가 남음.13번 표시된 알려진 금지후보는0이나 미라벨 후보 전체 통과를 뜻하지 않음. 현재 평가 보고 필터 추가 후 결과이므로 이미 해결한5bceb86b와 혼동하지 말 것.
+- [ ] **Claude+골드/R3·R4:**4번8위 진단 참조가 질문 목록 필터에 제외됨. 진단 설명과 재시험 안내가 같은 턴에 섞여 있다. 임시 참조이므로 확정 오탐이라고 단정하지 말고 내용/구간/정답 기준을 검토. 임시 후보 포함6/10→5/10, 상위5 포함5/10은 그대로라 합계만 보면 손실을 놓침.
+- [ ] **Claude/답 규칙:**스킬 이름 ref를 skill_count로 쓰는 `test_answer_format.py::test_skill_topics_keep_rule_table_strict`가 당시 단독 실패. 본 단계에서 미수정인 답 형식 범위이며 넓힌 시험123통과·1실패를 기록. 별도 [재현 JUnit](../../data/eval-preprocessing/filter-integration-20261213/unrelated-skill-check.xml) 참조.
+- [ ] **공통 기준:**32질문 제목 기반 예비 파일은15문항 골드가 아님.15문항 변경/사용자 골드 확정은 위 공용 파일에서만 하고 기준선은 새로 만든다. 로컬 고정 로그는data 경로의 지정 해시 자료가 필요하며 누락 시 실검색으로 대체하지 않는다.
+
+[28번 §11.7](28_에이전트_시험_결과_보고서.md) · [21 검증](21_demo_verified_test.md) · [최종 평가](../../data/eval-preprocessing/filter-integration-20261213/current.json) · [검증/소스 해시](../../data/eval-preprocessing/filter-integration-20261213/verification.json). R1은 과거 주석, R2·R5·현재R7은 미측정으로 명시한다. 제품 코드 개선/실검색/AI 답변 재채점/단계3~4는 실행하지 않았고 모델/DB/원문·벡터 변경/설정/재시작/커밋0.29번 가이드 준수,27번 구조 문서는 미수정.
+
+**재평가(23:30~23:35 KST, 28번 §6.7):** 완료율 47→40%, 중앙값 16.6→11.4초, AI 호출 2.7→1.8회, 의미 검색 실패 0/16. 13번 되묻기(1.6초·AI 0회)·10번 통과, 1·9·11번 퇴행.
+- [ ] (Claude, 제안·결정 대기) 대화 질문에 세션 상세 조회부터 부르는 습관 5/15 — 코드로 막기
+- [ ] (Claude, 제안·결정 대기) 계획 기록을 지금 상태로 단정(11·14번) — 프롬프트 규칙 미준수, 검사 규칙으로 강제
+- [ ] (Claude) 이어지는 질문 안내의 '첫 질문'이 되묻기 턴을 고르는 문제 — 되묻기 답 턴은 건너뜀
+- [ ] (Codex 넘김) 1번 상위 근거 변동(서버 재시작 턴 진입), 9번 검색 2회 0건
+- [ ] (사용자 결정) 5번 유사도 0.28 근거로 "있음" — 점수 정책(0.4 이하 제외)
+- [ ] 2회 실행으로 1·9·11번 퇴행이 흔들림인지 확인 — 자동 실행 스크립트(LG29)로
+
+### Claude → Codex: 시험 분리 전략과 자동 평가 분담 (2026-12-13 23시대, 사용자 승인 — 1213-LG29)
+
+**원칙(사용자 제시 실무 전략):** ① 단위/노드 시험은 고칠 때마다(가짜 AI·저장 상태) ② 스모크(대표 5문항 실제 그래프)는 그래프·프롬프트를 바꿨을 때 ③ 전체 15문항은 마일스톤·병합 전에만 ④ 기준·채점만 바꿨으면 **저장된 기록에 채점만 다시**(AI 호출 0). 사람 입력과 원문 직접 읽기를 없애 사용자 입력·Claude 토큰·Codex 중복 평가를 줄인다. 채점 출력은 요약표와 실패 문항만(답 전문 출력 금지).
+
+| 담당 | 할 일 | 위치 |
+|---|---|---|
+| **공통(Codex 주도)** | 사례 파일 하나로 통합 — 질문, 세션 묶음(1~12 같은 세션·13~15 새 세션), 기대 동작(answer/not_found/clarify), 정답 요지, 정답 턴, **금지 턴**(시험 목록·평가 보고), 대표 5문항 표시. 기존 `conversation_retrieval_rubric_cases.json`·`retrieval-rubric-20261213/cases.json`을 옮기고 R 전용 필드는 유지. 골드는 `provisional` → 사용자 확인 뒤 `confirmed` | `scripts/eval_cases/assistant_15_cases.json` |
+| **Codex** | 검색 전용 재생 모드: 사례의 고정 검색어로 `search_conversations`만 실행해 R1~R8 채점(에이전트 AI 0, 임베딩만). 검색 코드를 바꿨을 때만 실행 | `scripts/eval_conversation_search.py` |
+| **Codex** | 검색 원인 의심 문항(§6.7): 1번 상위 근거 변동(걸러내기·중복 제외 뒤 12-11 서버 재시작 턴이 상위 3개 진입), 9번 검색 2회 모두 0건 | `conversation/search.py` |
+| **Claude** | 스모크/전체 실행: 사례 파일로 실제 그래프 실행(`--smoke` 5문항·`--full` 15문항, `--repeat 2`), 저장된 실행 기록으로 G1·G6·G8·G10·G11·금지 근거 자동 채점, G2·G4·G5는 '사람 확인'(판정 모델은 사용자 결정, 기본 끔) | `scripts/eval_assistant_graph.py` |
+| **Claude** | 상태 스냅샷: 실패 실행의 메시지·도구 결과를 시험 고정값으로 저장해 노드만 재실행(AI 0) | `tests/unit/runtime/fixtures/` |
+| **사용자** | 골드 확인, 점수 정책(0.4 이하 제외), 판정 모델 사용 여부 | — |
+
+**순서:** ① Codex가 사례 파일 통합(형식 먼저 22번에 적어 Claude와 맞춤) ② Claude 실행·채점기와 Codex 검색 재생을 병행(파일이 달라 충돌 없음) ③ 사용자 골드 확인 ④ 스모크 2회로 §6.7의 1·9·11번 퇴행이 흔들림인지 판정. 질문 원문은 사례 파일에만 둔다(X5).
+
+### 1213-LG29 통합 사례 형식 v2 — Codex 제시, Claude 실행기 연결 기준 (2026-12-13)
+
+사용자 요청에 따라 구현 전에 공용 형식을 먼저 기록한다. 단일 기준은 `scripts/eval_cases/assistant_15_cases.json`이다. 기존 R전용 파일의 필드는 보존해 실행기 이행 비용을 줄인다. 골드는 모두 provisional/confirmed_by_user=false이며 사용자가 확인한다.
+
+| 위치/필드 | 형식·뜻 | 소비자 |
+|---|---|---|
+| schema_version / suite_id | 2 / assistant-15 | 공통 |
+| session_groups | main=1~12 같은 세션, fresh=13~15 별도 새 세션. 그룹 안은 번호 순 | Claude |
+| cases[].id / n / question | 고정 ID·번호·질문 원문(다른 보고 문서에 복제하지 않음) | 공통 |
+| cases[].session_group / sequence | main/fresh 및 그룹 내 순서 | Claude |
+| cases[].expected_behavior | answer / not_found / clarify.5번not_found·13번clarify는 임시 기준 | 공통 |
+| cases[].gold.status / confirmed_by_user | provisional / false. 사용자 확정 시 confirmed/true | 공통 |
+| cases[].gold.summary | 정답 요지. 모호한 판단·범위는 사용자 확인 필요라고 표시 | Claude G4·G5 |
+| cases[].gold.turn_ids / forbidden_turn_ids | 정답 참조/금지 근거의 원문 ID. 기존 참조 ID 보존 | 공통 G6·R3·R4 |
+| cases[].smoke | 대표5문항 boolean | Claude --smoke |
+| cases[].search_replay | enabled, query, args. 고정 검색어/날짜 조건. 문맥만으로 답할10·12·13·15는검색대상외 | Codex 실제 검색 |
+| cases[].run_id / search_calls / historical_input_review | 기존 고정 로그 ID/검색 호출/입력 주석. 이전 오프라인 모드와 호환 | Codex 저장 후보 재평가 |
+| snapshot / policy | 기존 로그 경로·SHA와 후보 수/하한 정책. 기존 R필드 보존 | Codex |
+
+대표5문항은1·8·9·11·13으로 제시한다. 퇴행1·9·11과 새 대화 되묻기13을 포함하고,9의 앞 주제인8을 먼저 실행해 지시어 맥락을 확보한다. main에서는1→8→9→11, fresh에서는13을 새 세션에서 실행한다. Claude는 이 필드명을 그대로 사용하고 형식 조정이 필요하면 이 절 아래 변경 내역을 남긴다. 정답 승인/실제 스모크2회는 이번 Codex 단계에서 대행하지 않는다.
+
+`conversation_retrieval_rubric_cases.json`은 새 파일로 이행하고 중복된 현재 기준 파일을 남기지 않는다. `data/.../cases.json`은 당시 해시가 연결된 과거 평가 이력이므로 그 내용은 새 기준에 병합하되 원본 이력은 보존한다. 기존32질문 제목 예비평가는15문항 기준이 아니어서 별도로 유지한다.
+
+**§6.7 실패 원인 수정(12-13, Claude):** ① 대화 기록 질문(선검색 대상, 또는 대화 근거를 단 앞 답에 이어지는 질문)이고 세션 이름·ID를 직접 묻지 않으면 `monitor_session_detail_*`를 묶지 않고, 그 도구를 권하던 앞 답 세션 안내도 뺀다(`_conversation_only`) — 원인: 앞 답 세션 안내의 '이 세션을 다시 물으면 상세 조회' 문구를 AI가 이어지는 질문마다 적용(§6.7 2·4·9·12·15번) ② 인용 원문에 계획 표시('아직 … 않았습니다'·승인/결정 대기)가 있고 답이 날짜 없이 지금 상태를 단정하면 교정으로 되돌림(`_plan_as_current`, 11·14번) ③ 이어지는 질문 안내의 '첫 질문'에서 되묻기 턴 제외. 단위 3건 추가, 전체 603건 통과(실패 1건은 팀원 커밋 69f80cb 답 형식 시험). [ ] 스모크 2회로 확인(자동 실행 스크립트 뒤).
+
+#### LG29 공용 형식 v2 호환 조율 — Claude 평면 필드 유지 (Codex, 2026-12-13)
+
+Claude 실행기 `eval_assistant_cases.py`가 사용하는 현재 평면 필드를 확인했으므로 실제 파일 형식을 다음처럼 맞춘다. 위 중첩 gold 제안은 내부 R표현으로만 사용하고 파일을 서로 다른 형태로 덮어쓰지 않는다.
+
+- 저장 필드 유지: `n`, `session`(A/B), `smoke`, `question`, `expected`(followup은 문맥을 이어 답하기), `reference_turn_ids`, `forbidden_turn_ids`, `forbidden_tools`, `gold`(사용자 정답 요지), `note`.
+- 추가 공용 필드: `schema_version=2`, `suite_id=assistant-15`, `id`, `sequence`, `gold_status=provisional`, `confirmed_by_user=false`, `gold_proposal`(Codex 임시 요지). 기존 빈 gold와 Claude note는 보존한다. 사용자가 확인한 요지는 gold에, 상태는 gold_status/confirmed_by_user에 기록한다.
+- 추가 R필드: snapshot/policy, run_id/search_calls/historical_input_review, search_replay(enabled/query/args), latest_search_run_id/observed_search_calls(1·9번 검색 호출만).
+- R평가기의 `load_shared_cases`가 평면 필드를 기존 내부 gold 객체/expected_behavior로 변환한다. Claude 실행기는 기존 필드만 읽으면 된다. R 전용 필드를 삭제하지 않고 공용 파일만 갱신한다.
+- 대표5문항은 제시한1·8·9·11·13으로 연결한다. 기존 제안1·5·10·13·15는10/15의 앞 질문이 없어 맥락 시험이 성립하지 않으므로, 이번 퇴행1/9/11과9의 앞 질문8, 새세션13을 먼저 확인한다. 골드 승인과 실제 실행은 사용자/Claude 담당이다.
+- 형식 검증은 DB·임베딩 전에 수행한다. 사례 형식이 다르면 실검색으로 넘어가지 않는다.
+
+**자동 평가 1차(12-13 24시, Claude, 1213-LG29):** ② 상태 스냅샷: §6.7 실패 실행 11번(a2965873)·15번(c37f0491)의 세션 행·답·인용을 `tests/unit/runtime/fixtures/lg28_s67_snapshots.json`에 저장(운영 DB 읽기 전용 추출)해 AI 없이 노드 판단만 재실행 — 수정 뒤 15번은 세션 상세 도구 제외·첫 질문 정상, 11번은 계획 단정 교정 ③ `scripts/eval_assistant_cases.py`: 공통 사례 파일(`scripts/eval_cases/assistant_15_cases.json`, Codex D01-R cases.json에서 시드, provisional)로 `run --smoke|--full|--only --repeat N`(같은 session 글자는 한 대화), `rescore`(결과 JSON 또는 실행 ID 목록, AI 0)로 G1·G6(금지 근거=질문 목록·평가 보고·지정 턴)·G8(금지 도구)·G10·G11 코드 채점, G2·G4·G5는 사람 확인. 출력은 요약표·실패 이유만, 답 전문은 `logs/eval/`(저장소 밖). §6.7 실행 15건 재채점: 코드 항목 9/15 — 손 채점 G8 5건·5번 G10과 일치, 차이 3건(1·11·14번)은 사람 확인 항목(G2·G3·G5).
+- [ ] (Codex) 사례 파일 통합: Claude가 시드한 `assistant_15_cases.json`에 R 전용 필드를 더해 하나로 쓴다(지금 Codex 작업 트리의 `conversation_retrieval_rubric_cases.json`과 겹치지 않게 조율).
+- [ ] (사용자) 재시작 뒤 스모크 실행: `python scripts/eval_assistant_cases.py run --smoke --repeat 2 --operator-token data/local-demo/secrets/supabase_admin.token --viewer-token data/local-demo/secrets/supabase_user.token` — 토큰 파일은 사용자가 지정(15문항을 물은 계정 = supabase_user 토큰의 viewer)
+
+**스모크 2회(12-14 00:02~00:04, 28번 §6.8):** 코드 항목 10/10, 사람 확인 포함 7/10, 세션 상세 조회 5/15→0/10, AI 평균 1.3회. 스모크 문항은 Codex 통합본의 1·8·9·11·13번.
+- [x] ① 세션 상세 도구 제외 효과 확인 ③ 되묻기 턴 제외·새 대화 되묻기 2/2
+- [ ] (Claude, 제안·결정 대기) ② 계획 단정 검사가 단어 기반이라 회피됨(9번 날짜 예외 통과, 11번 교정 뒤 단어 바꿈) → 원문 참조의 기록 유형(`evidence_use`=plan)으로 판정
+- [ ] (사용자) 9·11번 골드: '그건 어떻게 해결했어?'의 정답(설계안만 있음/실제 구현), '가장 중요했던 문제'의 정답 하나
+
+**골드 확정 1건(12-14, 사용자):** 11번 정답 = 수집기 통합(OS마다 1개, Windows·WSL 각 1개·`pc_collector`). 사례 파일 11번 `gold_status`=confirmed, 정답 근거를 2번과 같은 턴(09dd0108·41031abe)으로 바꾸고 이전 참조(67265263, 세 문제 완료)는 뺐다. 채점은 확정 골드에서 정답 근거를 안 쓰면 G6 실패로 판정하도록 수정 — §6.8 11번 재채점 0/2(두 회 모두 서버 업로드 검사·세 문제를 골랐음). 9번은 Claude 골드 초안(`claude_gold_draft`: LG09 1단계 완료·체크포인터 연결 2단계 미착수) 사용자 확인 대기.
+
+### LG29 Codex 중간 마감·인계 — 추가 작업 중단 (2026-12-14, 사용자 문서화 요청)
+
+**상태:** 사용자가 토큰 소진을 이유로 현재까지 문서화를 요청했다. 추가 구현/시험/모델 호출을 중단했고, 이미 종료된 검색 실행의 결과만 회수했다. search.py 담당을 임의로 Claude에게 바꾸지 않는다. 아래 소스는 미커밋이며 운영 프로세스 적용/재시작은 하지 않았다.
+
+#### 완료한 범위
+
+- [x] 공용 기준은 [assistant_15_cases.json](../../scripts/eval_cases/assistant_15_cases.json) 하나다. schema_version=2, Claude 평면 필드(session/expected/reference_turn_ids/forbidden_turn_ids/forbidden_tools/gold/note)를 보존하고 R필드와 gold_status/confirmed_by_user/gold_proposal을 추가했다. gold는 빈 사용자 입력을 보존하고 임시 요지는 gold_proposal에 넣었다. 전15건 provisional, 사용자 확인 미실시.
+- [x] 이전 conversation_retrieval_rubric_cases.json은 새 파일을 가리키는 포인터만 남겼다. data/retrieval-rubric-20261213/cases.json은 통합 내용의 원본 이력이라 해시 보존을 위해 그대로 둔다. 활성 정답지 복제본으로 사용하지 않는다.
+- [x] 대표5문항은1·8·9·11·13. main A에서1→8→9→11, fresh B에서13을 새 세션으로 실행한다. Claude load_cases와 호환됨을 시험했다.
+- [x] 기존 평가기에 --replay-search 모드 추가. 공용 사례의 고정 검색어로 search_conversations만 실행하고 R1~R8/실패·검토 문항만 출력. 실제 답/실행 원문 전체를 다시 채점하지 않는다. 에이전트·재정렬 AI0이며 읽기 전용 DB+질문 임베딩만 사용한다. 검색어 벡터 캐시를 파일로 재사용한다.
+- [x] readonly DSN의 기존 search_path/options를 보존하면서 읽기 전용 옵션을 더한다. 재연결 때도 readonly가 유지된다. Store.__init__/마이그레이션·검색 감사 쓰기는 호출하지 않는다.
+- [x] 1번 원인: §6.7 검색에 완료 참조67265263이 이미17위에 있었고 서버 재시작 안내7d837b17이1위였다. 후보 누락과 구분했다. 짧은 주제어를 유지하고 조사 일부/대화용 표현을 정리하며, 최고 코사인과0.06 이내인 후보 중 주제어2개 이상 맞는 기록을 우선한다. 원래 score/lexical_score는 유지한다. trial heuristic이지 최적화 확정값은 아니다.
+- [x] 9번 원인: §6.7의 두 검색 모두 day_offset=30으로30일 전 하루만 찾았다. 당시 그 범위에 자료가 없어 임베딩 없이 정상0건으로 끝났다. search.py는 신뢰된 질문 echo_text에 시간 단서가 없는데3일 이상 offset을 추가하면 invalid_argument/period_not_in_question으로 거부한다. 조건을 몰래 지우거나 기간을 넓히지 않는다. 명시 기간과 legacy echo 미제공 호출은 보존한다. 실제9번 관측 인자2개를 모델/DB 없이 검사했다.
+
+#### 실제 검증/완료 범위의 한계
+
+- 관련 검색·도구·인용 시험128건 통과, Ruff·mypy(검색/평가기) 통과. 마지막 공용 사례 SHA 재확인은 실제11건 성공 경로로 확인했으며, 동시 사례 파일 변경을 강제로 만드는 실패 경로 단위시험은 추가하지 않았다(사용자 중단).
+- 최소 집중 재생: 1·9번 각2회씩 전/후/최종 확인. 최종 검색 전용 전체 프로필은 검색 대상11문항을1회씩 실행(10·12·13·15는 문맥 전용으로 제외). 전체 그래프15문항을 실행한 것이 아니다.
+- 전체 재생 최종값: R1 11통과, R2 10통과/1미확인, R3 5임시참조충족/6미확인, R4 1표시금지기준충족/10미확인, R5 11미확인, R6 8통과/3실패(5·6·7번), R7 11통과, R8 11통과. 사용자 확정 골드0이므로 formal_hit5=null이다.
+- 전체11건은 complete·DB4초 조건11/11, 총검색 최대2,078ms·DB구간 최대1,484ms. 그러나 집중 재생의 새 연결 첫 검색은 timeout/일부 결과로4.25~5.187초가 나온 적이 있다. 안정적4초 달성/콜드 해결로 결론내리지 않는다.
+- 1번 정상 결과: 완료 참조 코사인0.4278 유지, 같은 검색 내 cosine_rank17→출력4위, 서버 재시작 안내는 상위3에서 빠짐. **완료 참조가 아직 기본 top3 자동 읽기 밖이므로1번 최종 답 개선 완료가 아니다.** 전후 전체 자료도9청크 달라져 전체 정확도 인과 효과로 주장하지 않는다.
+- 9번 날짜 조건 없는 고정 검색은20후보를 반환했다. **기존 임시 정답 턴은 상위20에서 미발견**이다.0건의 직접 원인은 확인/방어했지만 실제 답이 맞는지·정답이 설계안인지 구현 완료인지는 미완료다.
+- 실제 검색23회(전4·후4·추적4·전체11), 질문 임베딩 시도 총10(처음2+추가8), 나머지는 캐시 재사용. 에이전트/재정렬 AI·DB쓰기·원문/문서벡터/설정 변경·재시작·커밋0. source/evidence_filter.py는 Codex가 수정하지 않았고 실제 전후 해시도 같다.
+
+#### 다음 담당자가 반드시 확인
+
+1. 공용 골드를 사용자가 확정하기 전 R3 임시참조/정식 정확도와 G판정을 혼동하지 말 것. 특히9·11번 요지/정답 턴 확인이 필요하다. G측도 provisional 기준을 확정 정답처럼 해석하지 않도록 구분한다.
+2. 1번 완료 참조4위→기본top3 전달 문제는 남는다. 사용자 골드 확인 후 순위/후속 기록 보강을 검토한다.0.06/2주제어 규칙은 임시이며 다른 질의 정확도 최적값을 검증하지 않았다.
+3. 9번은 입력 기간 오류를 먼저 고쳐야 한다. 날짜 없는 고정 검색이20건이어도 임시 참조 턴 누락은 별도다. periods guard는 일반 자연어 날짜 해석기가 아니며 긴 기간 상속/한글 수사 날짜 표현의 추가 검토가 필요하다.
+4. 콜드 타임아웃·부분 결과와 R6 낮은 점수 허용 정책(5·6·7번)은 미해결. 낮은 점수 후보를 이번에 삭제하거나 하한 설정을 바꾸지 않았다.
+5. Claude §6.8의00:02~00:04 그래프 스모크는 이번 최종 검색 코드의 운영 반영 검증이 아니다. Codex는 재시작하지 않았다. 실제 G 재평가/재시작은 기존 사용자·Claude 분담을 따른다.
+6. 마지막 버전으로 unit/lint를 다시 실행하려면 아래 근거와 현재 diff부터 확인한다. 병합/커밋/재시작을 이번 문서화 요청의 자동 승인으로 해석하지 않는다.
+
+근거: [최종11검색](../../data/eval-preprocessing/lg29-search-20261213/current.json) · [집중 추적](../../data/eval-preprocessing/lg29-search-20261213/final/search_replay_20261214T001432584207.json) · [검색 호출만 확인한 §6.7 자료](../../data/eval-preprocessing/lg29-search-20261213/section-6-7-search-only.json) · [128시험](../../data/eval-preprocessing/lg29-search-20261213/final-tests.xml). 질문 원문은 공용 사례 파일에만 두며 문서/출력에 재게시하지 않는다. 작업일은12-13 시작→12-14 종료다.
+**골드 확정 2건째(12-14, 사용자):** 9번 정답 = 12-12 LG09 1단계(상태 이전) 완료·체크포인터 연결(2단계) 미착수. 정답 근거 = LG09 1단계 완료 턴(같은 내용이 세션 ID 3개로 수집: 98d513fd·58a5b63c·791eb21c) + 기존 Codex 참조. 9·11번 금지 근거에 골드를 논의한 개발 대화 턴 3개(fba29634·4055716b·d9672532)를 넣었다 — 이미 수집·색인돼 다음 실행에서 근거로 끌려올 수 있음(X5). §6.8 재채점: 9번 0/2, 11번 0/2, 코드 항목 6/10.
+- [ ] (Codex 참고) 같은 턴이 세션 ID 3개로 수집되는 사례가 LG09 턴에서도 확인됨(12-12 11:33 / 12-13 13:01 / 12-13 14:40) — 중복 억제 범위 확인

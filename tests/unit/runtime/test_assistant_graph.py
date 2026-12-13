@@ -1873,3 +1873,54 @@ def test_empty_lookup_detection() -> None:
     assert not ag._empty_lookup({"radar": {"items": [{"repo": "x"}]}, "catalog": {"items": []}})
     assert not ag._empty_lookup({"found": False, "reason": "not_found_in_own_machines"})
     assert not ag._empty_lookup("text")
+
+
+def test_lg28_tool_result_times_are_shown_to_model_in_kst() -> None:
+    text = ag._kst_times('{"created_at": "2026-12-12T13:07:41.5+00:00", "day": "2026-12-12"}')
+    assert '"2026-12-12 22:07 KST"' in text and '"day": "2026-12-12"' in text
+
+
+def test_lg28_conversation_followup_drops_session_detail_unless_session_asked() -> None:
+    ctx = SimpleNamespace(conversation_history=True)
+    tools = ["conversation_search_own", "monitor_session_detail_own"]
+    assert ag._conversation_only(ctx, "그중에 제일 중요했던 건?", tools)
+    assert not ag._conversation_only(ctx, "그 세션은 언제 시작됐어?", tools)
+    fresh = SimpleNamespace(conversation_history=False)
+    assert not ag._conversation_only(fresh, "오늘 토큰 사용량", tools)
+
+
+def test_lg28_plan_quote_stated_as_current_is_sent_back() -> None:
+    plan = [{"kind": "quote", "quote": "세 문제를 고칩니다. 아직 수정은 시작하지 않았습니다."}]
+    assert ag._plan_as_current("이 작업은 아직 수정 시작 전입니다.", plan)
+    assert not ag._plan_as_current("12월 7일 기준으로는 수정 시작 전 계획이었습니다.", plan)
+
+
+def test_lg28_followup_note_skips_asked_back_turn_as_first_question() -> None:
+    rows = [{"run_id": "r1", "role": "user", "content": "그중에 제일 중요했던 건 뭐야?"},
+            {"run_id": "r1", "role": "assistant", "content": ag.REFERENT_CLARIFY_ANSWER},
+            {"run_id": "r2", "role": "user", "content": "수집기 결론 어떻게 냈지?"},
+            {"run_id": "r2", "role": "assistant", "content": "세 문제.\n근거"}]  # fmt: skip
+    assert "첫 질문: 수집기" in ag._followup_note(rows, "now", "그중에 제일 중요했던 건?")
+
+
+def _lg28_snapshot(name: str) -> dict:
+    path = Path(__file__).parent / "fixtures" / "lg28_s67_snapshots.json"
+    return json.loads(path.read_text(encoding="utf-8"))[name]
+
+
+def test_lg28_snapshot_q15_followup_in_real_session_skips_detail_and_clarify_turn() -> None:
+    snap = _lg28_snapshot("q15_c37f0491")  # 실제 실패 실행: 세션 상세 조회 뒤 LangGraph로 이탈
+    rows, task = snap["session_rows"], snap["task"]
+    history = ag._session_memory(rows, "now")
+    cite = ag._CONVERSATION_CITE
+    ctx = SimpleNamespace(conversation_history=any(
+        m["role"] == "assistant" and cite in m["content"] for m in history))  # fmt: skip
+    tools = ["conversation_search_own", "monitor_session_detail_own"]
+    assert ag._conversation_only(ctx, task, tools)
+    assert "첫 질문: 내 대화에서 수집기" in ag._followup_note(rows, "now", task)
+
+
+def test_lg28_snapshot_q11_plan_quote_stated_as_current_is_sent_back() -> None:
+    snap = _lg28_snapshot("q11_a2965873")  # 실제 실패 실행: '아직 수정 시작 전'을 지금 상태로 단정
+    quotes = [{"kind": "quote", "quote": q} for q in snap["quotes"]]
+    assert ag._plan_as_current(snap["answer_body"], quotes)
