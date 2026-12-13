@@ -201,6 +201,7 @@ export const ko: Record<string, string> = {
   "header.installManualLink": "수동 다운로드",
   "header.installDownload": "수집기 다운로드",
   "header.machineFilter": "머신 필터",
+  "header.orgSwitch": "조직 전환",
   "header.machineAll": "전체 머신",
 
   // ── 대시보드 ──────────────────────────────────────────

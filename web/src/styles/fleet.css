@@ -5,8 +5,10 @@
 .os-badge.macos { color: #c8d5df; border-color: #526a77; }
 .os-badge.windows { color: #9fd0ff; border-color: #2b5f8a; }
 .os-badge.linux { color: #ffd9a0; border-color: #8a5a1e; }
-.machine-filter select { background: transparent; border: 0; color: inherit; font: inherit; max-width: 140px; }
-.machine-filter select:focus { outline: 1px solid var(--cyan); border-radius: 4px; }
+.machine-filter select,
+.org-filter select { background: transparent; border: 0; color: inherit; font: inherit; max-width: 140px; }
+.machine-filter select:focus,
+.org-filter select:focus { outline: 1px solid var(--cyan); border-radius: 4px; }
 .fleet-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px 14px; scrollbar-width: thin; }
 .fleet-card { flex: 0 0 180px; display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--outline-variant); border-radius: 10px; background: var(--surface-container); font-size: 12px; }
 .fleet-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
