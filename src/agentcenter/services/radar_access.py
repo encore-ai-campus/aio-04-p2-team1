@@ -1,9 +1,14 @@
-"""Radar list access gate — a list is served only while the caller's own collector is connected.
+"""Radar list access gate — a list is served only while the organization has a connected collector.
 
-Contract: docs/radar-access-v1.json. Read-only and fail closed: any lookup error is
+Contract: docs/radar-access-v2.json. Read-only and fail closed: any lookup error is
 reported as ``lookup_failed`` and never treated as a connection. Inventory source
 ``reachable`` values are not consulted — only server-received heartbeat times
-(connectors.last_seen_at) of the caller's own, non-revoked connectors count.
+(connectors.last_seen_at) of the organization's non-revoked connectors count.
+
+v1→v2 변경: v1은 요청자 본인 소유 머신만 인정했다(owner_user_id 일치). 팀 단위
+배포에서 멤버가 공유 조직의 레이더를 보려면 각자 수집기를 공유 조직에 등록해야
+하는데, 개인 조직에 머신이 있는 멤버는 구조적으로 영원히 차단됐다. v2는 조직의
+머신이면 소유자 무관하게 인정한다 — 세션 멤버십 요건은 그대로다.
 """
 
 from __future__ import annotations
@@ -13,7 +18,7 @@ from typing import Any
 
 from ..store.util import _dt, _iso, _now
 
-CONTRACT_VERSION = "radar-access-v1"
+CONTRACT_VERSION = "radar-access-v2"
 REASONS = (
     "connected",
     "machine_not_registered",
@@ -46,7 +51,7 @@ def evaluate(
     user_id = str(getattr(scope, "user_id", "") or "")
     if getattr(scope, "kind", "") != "session" or not user_id:
         return out
-    rows = store.list_owned_machine_connectors(scope.org_id, user_id)
+    rows = store.list_org_machine_connectors(scope.org_id)
     machines: dict[str, dict[str, Any]] = {}
     for row in rows:  # newest connector first; only the newest one per machine decides
         mid = str(row["machine_id"])

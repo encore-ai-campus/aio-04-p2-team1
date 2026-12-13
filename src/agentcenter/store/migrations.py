@@ -1306,6 +1306,10 @@ class MigrationStoreMixin:
         "runtime_creator": 19,
         "machine_owner": 20,
         "conversation_vector_hash": 21,
+        # skill_inspection은 22로 기록된 legacy 장부가 있다(당시 할당 번호) —
+        # 이후 corpus_vectors가 22에 들어오면서 UNIQUE 충돌 경고가 매 기동
+        # 반복됐다. 26으로 옮겨 정리한다.
+        "skill_inspection": 26,
         "corpus_vectors": 22,
         "runtime_run_agent": 23,
         "conversation_vector_versions": 33,

@@ -268,7 +268,7 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
     settings = get_settings()
     access = radar_access.safe_evaluate(store, settings, _scope(org, user_id))
     if not access.get("allowed"):
-        # 레이더 목록은 본인 수집기가 연결된 동안만 보여 준다(radar-access-v1).
+        # 레이더 목록은 조직의 수집기가 연결된 동안만 보여 준다(radar-access-v2).
         # 다른 경로로 우회하지 않는다.
         return {
             "status": "collector_required",
@@ -313,7 +313,8 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
         },
         "semantic_search": "not_connected",
         "note": "일치 근거는 키워드 포함 여부다. 같은 기능이라는 뜻이 아니다. "
-        "의미 검색은 연결되지 않았다.",
+        "의미 검색은 연결되지 않았다. 본인에게 설치된 Skill을 이름으로 묻는 질문이면 "
+        "skill_list_own(query=이름)과 skill_detail_own으로 본다.",
     }
 
 

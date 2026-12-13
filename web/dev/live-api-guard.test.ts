@@ -4,10 +4,10 @@ import { expect, it, vi } from "vitest";
 import { createLocalApiGuard, isAllowedLocalSkillRequest } from "./live-api-guard";
 
 const allowed = { op: "set_enabled", machine_id: "pc1", payload: { source_id: "claude", name: "demo", enabled: false } };
-function request(body: string, options: { method?: string; url?: string; type?: string; encoding?: string } = {}) {
+function request(body: string, options: { method?: string; url?: string; type?: string; encoding?: string; origin?: string | null } = {}) {
   const stream = new PassThrough();
   const incoming = Object.assign(stream, { method: options.method ?? "POST", url: options.url ?? "/api/v1/skills/ops",
-    headers: { "content-type": options.type ?? "application/json", ...(options.encoding ? { "content-encoding": options.encoding } : {}) } }) as unknown as IncomingMessage;
+    headers: { ...(options.origin === null ? {} : { origin: options.origin ?? "http://127.0.0.1:5173" }), "content-type": options.type ?? "application/json", ...(options.encoding ? { "content-encoding": options.encoding } : {}) } }) as unknown as IncomingMessage;
   const guard = createLocalApiGuard();
   const next = vi.fn();
   let denied = "";
@@ -49,6 +49,8 @@ it("forwards exact management request bytes once with the correct length",async(
     expect(outgoing.write.mock.calls[0][0].toString()).toBe(body);
     expect(outgoing.setHeader).toHaveBeenCalledWith("content-length",Buffer.byteLength(body));
     expect(outgoing.removeHeader).toHaveBeenCalledWith("transfer-encoding");
+    expect(outgoing.setHeader).toHaveBeenCalledWith("origin","https://agentcenter.tail9fdb3c.ts.net");
+    expect(outgoing.removeHeader).toHaveBeenCalledWith("referer");
     state.guard.forward(outgoing as unknown as ClientRequest,state.incoming);
     expect(outgoing.write).toHaveBeenCalledTimes(1);
   }
@@ -73,4 +75,16 @@ it("preserves GET forwarding and OIDC session protection",async()=>{
   expect(read.next).toHaveBeenCalledTimes(1);
   const auth=request("",{method:"GET",url:"/api/v1/auth/oidc/login"});await auth.completed;
   expect(auth.response.statusCode).toBe(401);expect(auth.next).not.toHaveBeenCalled();
+});
+
+it("rejects missing, null, foreign and wrong-port origins before upstream forwarding",async()=>{
+  for(const origin of [null,"null","http://localhost:5173","http://127.0.0.1:5174","https://evil.example","http://127.0.0.1:5173.evil.example"]){
+    const state=request(JSON.stringify(allowed),{origin});await state.completed;
+    expect(state.next).not.toHaveBeenCalled();
+    expect(state.response.statusCode).toBe(403);
+    const outgoing={setHeader:vi.fn(),removeHeader:vi.fn(),write:vi.fn()};
+    state.guard.forward(outgoing as unknown as ClientRequest,state.incoming);
+    expect(outgoing.setHeader).not.toHaveBeenCalled();
+    expect(outgoing.write).not.toHaveBeenCalled();
+  }
 });

@@ -4,8 +4,8 @@ import { skillFlowKo } from "./skillFlow";
 export const ko: Record<string, string> = {
   ...skillFlowKo,
   "radarAccess.checking": "수집기 연결 상태를 확인하고 있습니다.",
-  "radarAccess.machine_not_registered": "본인 기기에 수집기를 설치하고 현재 조직에 등록해 주세요. 연결되면 스킬 레이더를 볼 수 있습니다.",
-  "radarAccess.collector_offline": "등록된 수집기가 오프라인입니다. 본인 기기에서 수집기를 실행해 주세요.",
+  "radarAccess.machine_not_registered": "조직에 연결된 수집기가 없습니다. 기기에 수집기를 설치하고 현재 조직에 등록하면 멤버 전원이 스킬 레이더를 볼 수 있습니다.",
+  "radarAccess.collector_offline": "등록된 수집기가 오프라인입니다. 조직의 기기에서 수집기를 실행해 주세요.",
   "radarAccess.connection_expired": "수집기 연결이 만료되었습니다. 수집기를 다시 등록해 주세요.",
   "radarAccess.permission_denied": "레이더 접근 권한이 없습니다. 현재 조직에 속한 사용자 계정으로 로그인해 주세요.",
   "radarAccess.lookup_failed": "수집기 연결 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.",
@@ -201,6 +201,7 @@ export const ko: Record<string, string> = {
   "header.installManualLink": "수동 다운로드",
   "header.installDownload": "수집기 다운로드",
   "header.machineFilter": "머신 필터",
+  "header.orgSwitch": "조직 전환",
   "header.machineAll": "전체 머신",
 
   // ── 대시보드 ──────────────────────────────────────────
@@ -1550,7 +1551,7 @@ export const ko: Record<string, string> = {
   "inlineSkill.title": "답변의 Skill·후보·설치 근거",
   "inlineSkill.introOwn": "조회한 본인 Skill 목록은 다음과 같습니다:",
   "inlineSkill.introStatus": "본인 설치 요청 상태는 다음과 같습니다:",
-  "inlineSkill.introCandidates": "검토할 Skill 후보 목록은 다음과 같습니다:",
+  "inlineSkill.introCandidates": "검토할 Skill 후보 목록입니다. 설치 가능 여부가 확인된 목록은 아닙니다.",
   "inlineSkill.introMixed": "조회한 Skill과 후보 목록은 다음과 같습니다:",
   "inlineSkill.noKoreanDescription": "한국어 설명이 제공되지 않았습니다.",
   "inlineSkill.expand": "상세 펼치기",

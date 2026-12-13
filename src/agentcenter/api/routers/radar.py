@@ -110,7 +110,7 @@ def _check_lang(lang: str, request: Request, ctx: Any) -> JSONResponse | None:
 
 def register(app: FastAPI, ctx: Any) -> None:
     def _gated_org(request: Request, store: Any) -> tuple[Any, JSONResponse | None]:
-        """require_org(viewer) plus the collector-connection gate (radar-access-v1).
+        """require_org(viewer) plus the collector-connection gate (radar-access-v2).
 
         Every Radar list/detail read goes through this; a missing connection returns no data."""
         scope, denied = require_org(request, ctx, store, min_role="viewer")
@@ -123,7 +123,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         return None, ctx.err(
             status,
             "radar_collector_required",
-            "Radar lists are served only while your own collector is connected",
+            "Radar lists are served only while the organization has a connected collector",
             request,
             details={"access": access},
         )

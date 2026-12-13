@@ -173,3 +173,14 @@ def test_search_answer_distinguishes_outcomes(results, cards, expected) -> None:
 def test_notice_with_an_added_claim_is_verified() -> None:
     assert ag._is_plain_notice(spec.BOUNDARY_NOTICES[2] + " " + spec.NOTICE_FOLLOW_UPS[1])
     assert not ag._is_plain_notice(spec.BOUNDARY_NOTICES[2] + " 모두 완료됐습니다.")
+
+
+def test_generic_query_after_a_real_search_does_not_ask_back(store: Store, monkeypatch) -> None:
+    """주제로 검색한 뒤 모델이 검색어를 "skill"로 줄여도 용도를 되묻지 않는다(격리 실제 모델)."""
+    d = _graph_world(store)
+    _p, _r, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="lint 스킬 자세히 알려줘",
+        responses=[_search("lint"), _search("skill"), "조회 결과입니다."], verdicts=[_verdict()],
+    )  # fmt: skip
+    assert _called(events) == ["radar_search", "radar_search"]
+    assert msgs[-1]["content"] != rr.CLARIFY_ANSWER

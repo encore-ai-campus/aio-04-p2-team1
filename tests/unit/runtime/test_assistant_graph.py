@@ -1838,3 +1838,38 @@ def test_lg28_followup_note_points_first_and_last_question_with_evidence() -> No
     note = ag._followup_note(rows, "now", "그 얘기는 언제쯤 했던 거야?")
     assert "첫 질문: 수집기" in note and "직전 질문: LangGraph" in note and "12-12 19:07" in note
     assert ag._followup_note(rows, "now", "수집기 결론 다시 알려줘") == ""
+
+
+def test_lookup_tool_drops_after_two_empty_results(store, monkeypatch) -> None:
+    """대화 검색 밖 조회 도구도 두 번 비면 빼고 답하게 한다(격리 실제 모델 8회 반복)."""
+    d = _seed(store)
+
+    def call(args):
+        return {"content": "", "tool_calls": [{"name": "skill_list_own", "arguments": args}]}
+
+    provider, run, events, msgs = _run(
+        store, d, monkeypatch, who="viewer", task="내 스킬 중 비활성인 거 있어?",
+        responses=[
+            call({"query": "비활성"}),
+            call({"query": "disabled"}),
+            _final("찾지 못했습니다.", [{"kind": "not_found", "ref": "r1.total"}]),
+        ],
+    )  # fmt: skip
+    assert run["status"] == "completed"
+    offered = [{t["function"]["name"] for t in c["tools"]} for c in provider.calls if c["tools"]]
+    assert "skill_list_own" in offered[1]
+    assert "skill_list_own" not in offered[2]
+    assert any("두 번 빈 결과" in str(m.get("content")) for m in provider.calls[2]["messages"])
+
+
+def test_empty_lookup_detection() -> None:
+    from agentcenter.runtime import assistant_graph as ag
+
+    assert ag._empty_lookup({"total": 0, "items": []})
+    assert ag._empty_lookup({"status": "topic_required"})
+    assert ag._empty_lookup({"radar": {"items": []}, "catalog": {"items": []}})
+    assert ag._empty_lookup({"sessions": []})
+    assert not ag._empty_lookup({"total": 6, "items": [{"name": "a"}]})
+    assert not ag._empty_lookup({"radar": {"items": [{"repo": "x"}]}, "catalog": {"items": []}})
+    assert not ag._empty_lookup({"found": False, "reason": "not_found_in_own_machines"})
+    assert not ag._empty_lookup("text")
