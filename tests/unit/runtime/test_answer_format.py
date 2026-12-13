@@ -104,3 +104,24 @@ def test_lg28_all_condition_means_no_filter() -> None:
         {"kind": "value", "topic": "runs", "ref": "r1.total", "conditions": {"client": "all"}}
     ]
     assert af.check_claims("{r1.total}건", claims, [RUNS]) == []
+
+
+def test_lg28_not_found_on_whole_search_result_uses_results_list() -> None:
+    """1213-LG28 S2 — 검색 결과 전체를 가리킨 '찾지 못함'은 그 안의 results로 판단한다."""
+    empty = af.result_record(
+        "r2", "conversation_search_own", {"query": "쿠버네티스"},
+        '{"results": [], "has_more": false, "retrieval_status": "complete"}',
+    )  # fmt: skip
+    claims = [{"kind": "not_found", "topic": "conversation", "ref": "r2"}]
+    assert af.check_claims("쿠버네티스 얘기는 없었습니다.", claims, [empty]) == []
+
+
+def test_lg28_skill_tool_values_skip_monitor_topic_rules() -> None:
+    """1213-LG28 S3 — 스킬 도구 값은 관제 주제 규칙 대신 결과에 있는지만 본다."""
+    skills = af.result_record(
+        "r1", "skill_list_own", {}, '{"skills": [{"name": "pdf", "enabled": true}]}'
+    )
+    claims = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].name"}]
+    assert af.check_claims("{r1.skills[0].name}", claims, [skills]) == []
+    bad = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].owner"}]
+    assert af.check_claims("{r1.skills[0].owner}", bad, [skills])

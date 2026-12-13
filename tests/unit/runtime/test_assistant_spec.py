@@ -100,6 +100,7 @@ def test_descriptions_override_without_touching_input_schema() -> None:
         "title_contains=제목 일부",
         "owned_machines가 0이면", "내부 설정은 공개할 수 없습니다", "period.label",
         "모델 필터가 없음", "검색·시간순 목록에 나온 턴만", "오늘(한국 시간)", "90일 전 하루까지",
+        "남은 일: 실제 환경 확인", "물은 것만 답합니다",
     ],
 )  # fmt: skip
 def test_prompt_contains_required_rules(must: str) -> None:

@@ -31,6 +31,8 @@ LOCK_PATH = REPO / "logs" / "local-demo" / "demo_worker.lock"
 # 정리·임베딩은 BACKGROUND_SECONDS 간격을 그대로 지킨다.
 POLL_SECONDS = 1.0
 BACKGROUND_SECONDS = 2.0
+# 대화 검색 색인 예열 간격(1213-LG28 D01-A) — DB 메모리에서 밀려난 색인을 다시 올린다.
+PREWARM_SECONDS = 300.0
 
 logger = logging.getLogger("agentcenter.demo_worker")
 
@@ -103,6 +105,7 @@ def run_cycle(
     purge: Callable[[Any, dict[str, Any]], None],
     embed: Callable[[Any, Any, dict[str, Any]], None],
     dispatch: Callable[[Any, Mapping[str, Callable[[dict[str, Any]], None]]], dict[str, int]],
+    prewarm: Callable[[Any], int] | None = None,
 ) -> dict[str, int]:
     """1사이클 — job 처리 → (간격이 되면) 정리 → 임베딩. 레이더 큐잉은 없다.
 
@@ -116,6 +119,12 @@ def run_cycle(
         state["background_next"] = now + BACKGROUND_SECONDS
         purge(store, state)
         embed(store, settings, state)
+    if prewarm is not None and now >= float(state.get("prewarm_next", 0.0)):
+        # 시작 직후 한 번, 그 뒤 PREWARM_SECONDS마다. 실패해도 검색은 예열 없이 동작한다.
+        state["prewarm_next"] = now + PREWARM_SECONDS
+        pages = prewarm(store)
+        if pages:
+            logger.info("search index prewarmed pages=%s", pages)
     return stats
 
 
@@ -129,6 +138,7 @@ def main() -> int:
     )
 
     from agentcenter.config import database_dsn, get_settings
+    from agentcenter.runtime.conversation.search import prewarm_search_index
     from agentcenter.runtime.storeio import RUNTIME_JOB_KIND
     from agentcenter.store.db import Store
     from agentcenter.workers.daemon import _maybe_embed_conversations, _maybe_purge_conversations
@@ -177,6 +187,7 @@ def main() -> int:
                         purge=_maybe_purge_conversations,
                         embed=_maybe_embed_conversations,
                         dispatch=run_dispatch_cycle,
+                        prewarm=prewarm_search_index,
                     )
                     if any(stats.values()):
                         logger.info("dispatch cycle stats=%s", stats)

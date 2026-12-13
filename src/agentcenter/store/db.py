@@ -235,6 +235,7 @@ class Store(
         self._run_migration(
             35, "conversation_search_chunks", self._migrate_conversation_search_chunks
         )
+        self._run_migration(36, "search_prewarm_extension", self._migrate_search_prewarm)
 
     @property
     def _conn(self) -> Any:

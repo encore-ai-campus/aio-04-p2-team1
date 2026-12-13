@@ -1286,6 +1286,20 @@ class MigrationStoreMixin:
             return False
         return True
 
+    def _migrate_search_prewarm(self) -> bool:
+        """pg_prewarm 확장 — 데모 워커가 대화 검색 색인을 DB 메모리에 미리 올린다(1213-LG28
+        D01-A). 표·자료는 바꾸지 않는다. 권한이 없어 실패하면 기동을 막지 않고 다음 기동에
+        다시 시도한다(검색은 예열 없이 그대로 동작)."""
+        if not self._pg:
+            return True
+        try:
+            with self.tx() as c:
+                c.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+        except Exception as e:
+            logger.warning("pg_prewarm extension failed: %s", type(e).__name__)
+            return False
+        return True
+
     _MIGRATION_NUMBERS = {
         "skill_package_identity": 17,
         "user_role": 18,

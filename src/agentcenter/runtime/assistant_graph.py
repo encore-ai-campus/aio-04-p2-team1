@@ -1547,7 +1547,8 @@ def _prior_sessions_note(rows: list[dict[str, Any]], run_id: str) -> str:
     return (
         "[안내] 앞 답 근거에 나온 세션입니다(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
         "물으면 대화를 검색하지 말고 monitor_session_detail_*(session_id)로 확인하세요. 여러 개면 "
-        "어느 세션인지 되묻습니다.\n" + wrap_untrusted("prior_sessions", body)
+        "어느 세션인지 되묻습니다. 물은 것만 답하고, 앞 답 내용을 다시 조회하거나 묻지 않은 내용을 "
+        "덧붙이지 마세요(1213-LG28 S5).\n" + wrap_untrusted("prior_sessions", body)
     )
 
 

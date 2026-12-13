@@ -324,8 +324,15 @@ def check_claims(
         if not ok:
             problems.append(f"{ref}: 결과에 없는 항목입니다")
             continue
+        # "찾지 못함"이 검색 결과 전체(r2)를 가리키면 그 안의 결과 목록으로 판단한다 — 결과 dict는
+        # 항상 비어 있지 않아 섞인 질문이 2회 모두 거절됐다(1213-LG28 S2, 실행 48951773).
+        if kind == "not_found" and isinstance(value, dict) and "results" in value:
+            value = value["results"]
         topic = str(c.get("topic") or "")
-        rule = RULES.get(topic)
+        # 스킬 도구 결과는 관제 주제 규칙표 밖이다 — 값이 결과에 있는지만 본다(1213-LG28 S3, 실행
+        # 867f84af 맞는 값 6개 모두 거절). 규칙표 자체는 바꾸지 않는다.
+        tool = str(rec.get("tool") or "")
+        rule = None if tool.startswith(("skill_", "radar_")) else RULES.get(topic)
         # "찾지 못함" 주장의 주제는 "무엇을 못 찾았나"일 뿐 값의 출처가 아니다 — 주제 규칙 대신
         # 값이 비었는지만 본다(1213-LG28 P3, 실행 64bafe2a 오판).
         if kind != "not_found" and rule and not re.fullmatch(rule, _norm_path(path)):

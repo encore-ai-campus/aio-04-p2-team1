@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import threading
@@ -33,10 +34,17 @@ from ...store.util import _iso, _now
 from .. import storeio
 from .queries import authorize_user
 
+logger = logging.getLogger(__name__)
+
 MAX_QUERY_CHARS = 500
 MAX_TOP_K = 3
 DEFAULT_TOP_K = 3
 CANDIDATE_LIMIT = 20
+SMALL_SCOPE_CHUNKS = 128
+# 시간 초과 뒤 다시 시도할 최소 남은 시간 — 이보다 적으면 다시 해도 또 넘는다(1213-LG28 D01-C).
+SEARCH_RETRY_MIN_MS = 400
+# 이 청크 수 이하면 HNSW 대신 범위 직접 계산(1213-LG28 D01 S1 — 4,349청크에서 60ms).
+EXACT_SCAN_MAX_CHUNKS = 20000
 SNIPPET_CHARS = 200
 SESSION_SUMMARY_CHARS = 1000
 _RERANK_SLOTS = threading.BoundedSemaphore(2)
@@ -137,11 +145,6 @@ def _search_chunks(
         return out
 
     base, key, model = cfg
-    at = time.monotonic()
-    vec, hit = _chunk_query_vector(base, key, model, org, query)
-    timing["embedding_ms"] = round((time.monotonic() - at) * 1000, 2)
-    diag["embedding_cache_hit"] = hit
-    literal = "[" + ",".join(repr(float(x)) for x in vec) + "]" if vec else None
     where = [
         "t.organization_id=?",
         "t.status='complete'",
@@ -169,6 +172,65 @@ def _search_chunks(
         " LEFT JOIN agents a ON a.id=t.agent_id WHERE " + " AND ".join(where)
     )
     columns = "k.turn_id,k.content_hash,k.start_char,k.end_char,k.chunk_text"
+    # Check metadata only, before paying for an embedding or opening an ANN scan.
+    # An empty date/owner scope previously walked every HNSW candidate (~1.2s).
+    budgets: dict[str, int] = {}
+    diag["statement_budgets_ms"] = budgets
+    at = time.monotonic()
+    try:
+        with store.tx() as c:
+            budgets["scope"] = _set_search_timeout(c, deadline, 350)
+            scoped = c.execute(
+                "SELECT k.turn_id,k.content_hash,k.chunk_index" + join + " LIMIT ?",
+                [*params, SMALL_SCOPE_CHUNKS + 1],
+            ).fetchall()
+            total_chunks = _estimated_chunks(store, c) if len(scoped) > SMALL_SCOPE_CHUNKS else 0
+    except Exception as exc:
+        diag.update(
+            empty_reason="database_error_or_timeout",
+            database_error_stage="scope",
+            database_error_code=str(getattr(exc, "sqlstate", "") or type(exc).__name__),
+        )
+        return finish(_error("vector_search_unavailable"))
+    timing["scope_db_ms"] = round((time.monotonic() - at) * 1000, 2)
+    small_scope = len(scoped) <= SMALL_SCOPE_CHUNKS
+    # 자료가 작으면(청크 EXACT_SCAN_MAX_CHUNKS개 이하) 범위 안을 직접 계산한다 — 날짜·소유자 조건이
+    # 붙은 HNSW 반복 탐색은 예열 뒤에도 594~1,141ms였고, 같은 범위 직접 계산은 데워진 상태
+    # 60ms였다(1213-LG28 D01 S1). 자료가 커지면 HNSW로 돌아간다.
+    exact_scope = not small_scope and 0 < total_chunks <= EXACT_SCAN_MAX_CHUNKS
+    diag.update(scope_probe_chunks=len(scoped), scope_probe_has_more=not small_scope)
+    if not scoped:
+        diag.update(
+            empty_reason="no_scoped_candidates",
+            vector_strategy="empty_scope",
+            embedding_skipped=True,
+            vector_chunks=0,
+            lexical_chunks=0,
+        )
+        timing.update(
+            embedding_ms=0.0, vector_db_ms=0.0, lexical_db_ms=0.0, hydrate_ms=0.0, rerank_ms=0.0
+        )
+        _audit(store, org, actor, "admin" if admin else "own", [])
+        return finish(
+            {
+                "results": [],
+                "candidate_pool": [],
+                "has_more": False,
+                "preprocess_version": CHUNK_VERSION,
+                "score_scope": "chunk",
+                "retrieval_status": "complete",
+                "candidate_count": 0,
+                "rerank": {"status": "not_needed_empty_scope"},
+            }
+        )
+    at = time.monotonic()
+    vec, hit = _chunk_query_vector(base, key, model, org, query)
+    timing["embedding_ms"] = round((time.monotonic() - at) * 1000, 2)
+    diag["embedding_cache_hit"] = hit
+    literal = "[" + ",".join(repr(float(x)) for x in vec) + "]" if vec else None
+    diag["vector_strategy"] = (
+        "exact_small_scope" if small_scope else "exact_scope" if exact_scope else "hnsw"
+    )
     # GIN/pg_trgm accelerates literal substring matching too. Evaluating fuzzy
     # word_similarity repeatedly over Korean 700-character chunks cost >900ms.
     stop = {
@@ -206,47 +268,90 @@ def _search_chunks(
     )
     raw, lex = [], []
     stage = "vector"
-    budgets: dict[str, int] = {}
-    diag["statement_budgets_ms"] = budgets
     at = time.monotonic()
-    try:
-        with store.tx() as c:
-            c.execute("SET LOCAL hnsw.iterative_scan=relaxed_order")
-            if literal:
-                budgets["vector"] = _set_search_timeout(c, deadline, 350 if terms else 150)
-                raw = c.execute(
-                    sqlv + " ORDER BY k.embedding <=> ?::vector LIMIT 64",
-                    [literal, *params, literal],
-                ).fetchall()
-            timing["vector_db_ms"] = round((time.monotonic() - at) * 1000, 2)
-            at = time.monotonic()
-            stage = "lexical"
-            if terms:
-                budgets["lexical"] = _set_search_timeout(c, deadline, 150)
-                clause = " AND (" + " OR ".join("k.chunk_text ILIKE ?" for _ in terms) + ")"
-                # Rank text matches before fetching/toasting their 1536-d vectors.
-                # Computing every match's vector distance before LIMIT cost >1s.
-                lex = c.execute(
-                    "WITH lexical_hits AS MATERIALIZED (SELECT k.turn_id,k.model,"  # noqa: S608
-                    " k.chunk_version,k.content_hash,k.chunk_index,"
-                    + lexical
-                    + " AS lexical_score"
-                    + candidate_join
-                    + clause
-                    + " ORDER BY lexical_score DESC LIMIT 32) SELECT "
-                    + columns
-                    + ",1-(k.embedding <=> ?::vector) AS score,h.lexical_score"
-                    " FROM lexical_hits h JOIN conversation_search_chunks k"
-                    " USING(turn_id,model,chunk_version,content_hash,chunk_index)"
-                    " ORDER BY h.lexical_score DESC",
-                    [*patterns, len(terms), *params, *patterns, literal],
-                ).fetchall()
-            timing["lexical_db_ms"] = round((time.monotonic() - at) * 1000, 2)
-    except Exception as exc:
-        diag["empty_reason"] = "database_error_or_timeout"
-        diag["database_error_code"] = str(getattr(exc, "sqlstate", "") or type(exc).__name__)
-        diag["database_error_stage"] = stage
-        return finish(_error("vector_search_unavailable"))
+    for attempt in range(2):
+        try:
+            with store.tx() as c:
+                c.execute("SET LOCAL hnsw.iterative_scan=relaxed_order")
+                if literal:
+                    budgets["vector"] = _set_search_timeout(c, deadline, 350 if terms else 150)
+                    if small_scope:
+                        # Materialization guarantees exact ranking of this bounded scope,
+                        # avoiding a global ANN walk followed by a highly selective ACL.
+                        # Recheck ACL/hash after embedding; pin the observed chunk keys.
+                        raw = c.execute(
+                            "WITH scoped_chunks AS MATERIALIZED (SELECT "  # noqa: S608
+                            + columns
+                            + ",k.embedding"
+                            + join
+                            + " AND (k.turn_id,k.content_hash,k.chunk_index) IN"
+                            " (SELECT * FROM unnest(?::text[],?::text[],?::integer[])))"
+                            " SELECT " + columns + ",1-(k.embedding <=> ?::vector) AS score"
+                            " FROM scoped_chunks k ORDER BY k.embedding <=> ?::vector LIMIT 64",
+                            [
+                                *params,
+                                [r["turn_id"] for r in scoped],
+                                [r["content_hash"] for r in scoped],
+                                [r["chunk_index"] for r in scoped],
+                                literal,
+                                literal,
+                            ],
+                        ).fetchall()
+                    elif exact_scope:
+                        # ORDER BY score DESC는 HNSW 연산자 순서와 달라 색인을 쓸 수 없다 → 범위 안
+                        # 직접 계산. MATERIALIZED 없이 top-N 정렬만 해 임시 파일을 쓰지 않는다
+                        # (운영 실측 66ms·임시 611페이지 → 40ms·0, 1213-LG28 S1 보강).
+                        raw = c.execute(
+                            "SELECT "  # noqa: S608
+                            + columns
+                            + ",1-(k.embedding <=> ?::vector) AS score"
+                            + join
+                            + " ORDER BY score DESC LIMIT 64",
+                            [literal, *params],
+                        ).fetchall()
+                    else:
+                        raw = c.execute(
+                            sqlv + " ORDER BY k.embedding <=> ?::vector LIMIT 64",
+                            [literal, *params, literal],
+                        ).fetchall()
+                timing["vector_db_ms"] = round((time.monotonic() - at) * 1000, 2)
+                at = time.monotonic()
+                stage = "lexical"
+                if terms:
+                    budgets["lexical"] = _set_search_timeout(c, deadline, 150)
+                    clause = " AND (" + " OR ".join("k.chunk_text ILIKE ?" for _ in terms) + ")"
+                    # Rank text matches before fetching/toasting their 1536-d vectors.
+                    # Computing every match's vector distance before LIMIT cost >1s.
+                    lex = c.execute(
+                        "WITH lexical_hits AS MATERIALIZED (SELECT k.turn_id,k.model,"  # noqa: S608
+                        " k.chunk_version,k.content_hash,k.chunk_index,"
+                        + lexical
+                        + " AS lexical_score"
+                        + candidate_join
+                        + clause
+                        + " ORDER BY lexical_score DESC LIMIT 32) SELECT "
+                        + columns
+                        + ",1-(k.embedding <=> ?::vector) AS score,h.lexical_score"
+                        " FROM lexical_hits h JOIN conversation_search_chunks k"
+                        " USING(turn_id,model,chunk_version,content_hash,chunk_index)"
+                        " ORDER BY h.lexical_score DESC",
+                        [*patterns, len(terms), *params, *patterns, literal],
+                    ).fetchall()
+                timing["lexical_db_ms"] = round((time.monotonic() - at) * 1000, 2)
+            break
+        except Exception as exc:
+            code = str(getattr(exc, "sqlstate", "") or type(exc).__name__)
+            # 색인이 DB 메모리에 없을 때(차가운 캐시) 첫 질의만 느리다 — 첫 시도가 색인 일부를
+            # 올려 두므로 남은 시간 안에서 한 번 더 한다(1213-LG28 D01-C, 실측 첫 672ms → 16ms).
+            left_ms = (deadline - time.monotonic()) * 1000
+            if attempt == 0 and code == "57014" and left_ms >= SEARCH_RETRY_MIN_MS:
+                diag["retried_after_timeout"] = stage
+                raw, lex, stage = [], [], "vector"
+                continue
+            diag["empty_reason"] = "database_error_or_timeout"
+            diag["database_error_code"] = code
+            diag["database_error_stage"] = stage
+            return finish(_error("vector_search_unavailable"))
     floor = max(0.4, float(getattr(settings, "conversation_search_min_score", 0.4)))
     diag.update(vector_chunks=len(raw), lexical_chunks=len(lex), semantic_available=bool(vec))
     diag["lexical_method"] = "gin_trgm_literal_term_coverage"
@@ -805,3 +910,49 @@ def search_conversations(
         out["below_min_score"] = below
         out["min_score"] = min_score
     return out
+
+
+def _estimated_chunks(store: Any, c: Any) -> int:
+    """청크 표의 추정 행 수(통계값, 즉시) — PostgreSQL이 아니거나 모르면 0(HNSW 경로 유지)."""
+    if not getattr(store, "_pg", False):
+        return 0
+    row = c.execute(
+        "SELECT reltuples::bigint AS n FROM pg_class"
+        " WHERE oid='conversation_search_chunks'::regclass"
+    ).fetchone()
+    return max(int(row["n"] or 0), 0) if row else 0
+
+
+def prewarm_search_index(store: Any) -> int:
+    """대화 검색 HNSW 색인과 청크 표를 DB 메모리에 올린다 — 올린 페이지 수, 못 하면 0.
+
+    색인(33MB)이 DB 공유 메모리에 없으면 질의마다 디스크를 읽어 첫 질의가 0.3~1초+ 걸리고
+    의미 단계 시간 상한을 넘었다(1213-LG28 D01-A, 4차 확인 9회 중 6회 57014). 데모 워커가
+    시작할 때와 주기적으로 부른다. pg_prewarm 확장이 없거나 SQLite면 아무 일도 하지 않는다.
+    """
+    if not getattr(store, "_pg", False):
+        return 0
+    try:
+        with store.tx() as c:
+            if c.execute("SELECT to_regproc('pg_prewarm') IS NOT NULL AS ok").fetchone()["ok"]:
+                # 직접 계산은 임베딩이 든 TOAST를 읽는다(첫 실행 4,156ms → 62ms) — 표·TOAST를
+                # 올리고, HNSW 색인은 직접 계산 상한을 넘는 큰 자료일 때만 올린다(S1).
+                # 표·TOAST·TOAST 색인과 검색이 거치는 색인(출처·문자), 대화 턴 표·색인까지 올린다
+                # — 표·TOAST만 데웠을 때 날짜 조건 없는 첫 직접 계산이 2,815ms였다(S1 보강).
+                row = c.execute(
+                    "WITH base AS (SELECT oid, reltoastrelid FROM pg_class"
+                    " WHERE relname IN ('conversation_search_chunks','conversation_turns')"
+                    " AND relnamespace=current_schema()::regnamespace),"
+                    " rels AS (SELECT oid FROM base UNION SELECT reltoastrelid FROM base"
+                    " WHERE reltoastrelid<>0),"
+                    " targets AS (SELECT oid FROM rels UNION SELECT indexrelid FROM pg_index"
+                    " WHERE indrelid IN (SELECT oid FROM rels))"
+                    " SELECT COALESCE(SUM(pg_prewarm(oid)), 0) AS pages FROM targets"
+                    " WHERE oid<>'idx_conv_chunks_hnsw'::regclass OR (SELECT reltuples FROM"
+                    " pg_class WHERE oid='conversation_search_chunks'::regclass) > ?",
+                    [EXACT_SCAN_MAX_CHUNKS],
+                ).fetchone()
+                return int(row["pages"] or 0)
+    except Exception as exc:
+        logger.warning("search prewarm skipped: %s", type(exc).__name__)
+    return 0

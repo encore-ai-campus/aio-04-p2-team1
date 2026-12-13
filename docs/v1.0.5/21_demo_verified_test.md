@@ -2057,6 +2057,8 @@ flowchart LR
 
 - 5회 질문 모두 정답을 내지 못했다. 시각으로 찾는 질문은 시간순 나열 도구가 필요하다고 판단한다.
 
+| SA-V55 | 2026-12-13 | 1213-LG28 S1 범위 직접 계산·TOAST 예열, S2 not_found 결과 목록 판단, S3 스킬 도구 값 확인, S4 답 예시, S5 물은 것만 | runtime·llm·api/runtime·데모 워커 549건 통과, ruff·mypy 통과(answer_format.py 서식 차이는 Codex 코드라 미적용). 실서비스는 재시작 후 확인 | 부분 |
+| SA-V54 | 2026-12-13 | 1213-D01 A 색인 예열(마이그레이션36·워커 5분 주기)·C 시간 초과 1회 재시도, 범위 사전 확인 시험 정리 | 단위 전체 2,878건 통과·3건 실패(기존: 시험 순서에 따른 설정 값 1건·Windows tar 2건, 변경 전에도 같음), ruff·mypy 통과, 운영 계정 확장 설치 권한 읽기 전용 확인. 실서비스는 재시작 후 확인 | 부분 |
 | SA-V53 | 2026-12-13 | 1213-LG28 H1 여러 세션 답 모양 규칙·H3 질문 자체 인용 근거 제외 | 시험 1건 추가, runtime·llm·api runtime·워커 539건 통과, ruff·mypy 통과. 실서비스는 재시작 후 확인 | 부분 |
 | SA-V52 | 2026-12-13 | 1213-LG28 B 시간 초과(error만) 검색에도 불완전 검색 안내 | 시험 1건 확장, runtime·llm·api runtime·워커 538건 통과, ruff·mypy 통과. 실서비스는 재시작 후 확인 | 부분 |
 | SA-V51 | 2026-12-13 | 1213-LG28 4차 G1 인용 마크다운 무시·G2 앞 답 세션 id 주입·G3 본문 인용 중복 금지 | 시험 1건 추가·1건 확장, runtime·llm·api runtime·워커 527건 통과(Codex quote_ref 진행분 포함), ruff·mypy 통과. 실서비스는 재시작 후 확인 | 부분 |
@@ -2546,3 +2548,55 @@ flowchart LR
 **수용 판정:** 검색 정상3/4, 정상3회는2초 이내지만 빠른 오류1회를 성공으로 세지 않는다. 전체 안정성은 미통과다. 참조/오류 차단은 운영 확인됐고, 다음 수정 후보는 요청 없는 날짜 제한 방지·빈 권한/기간 범위에서 불필요한 벡터 탐색 방지·검색 실패를 근거 없음으로 숨기지 않는 안내·최신 상태 및 부재 단정의 범위 제한이다. 이번은 읽기 전용 확인/기존 문서 기록만 했으며 새 모델0·운영코드/설정/재시작 변경0·원문/벡터 쓰기0이다. 세 문항은 같은 세션에서 이어졌으므로 독립 통제 비교가 아니다. 개별 물리 인덱스 사용 계획도 재수집하지 않았다.
 
 [실제 로그](../../data/eval-preprocessing/runtime-user-check-20261213T171200/actual-runs.json) · [판정](../../data/eval-preprocessing/runtime-user-check-20261213T171200/assessment.json) · [잘못된 기간의 건수 확인](../../data/eval-preprocessing/runtime-user-check-20261213T171200/period-check.json).
+
+### develop 재병합 검증(2026-12-13 17시대)
+
+`develop` `c88fc82`(psm 스킬레이더 기능 복구)와 `khj` 복구 커밋 `d778c5f`가 같은 기능을 따로 복구해 충돌했다. `develop` 쪽을 채택하고 `khj`의 1213-LG28 변경만 합쳤다. 병합이 두 사본을 모두 가져온 `topic_required`·카드 수집·서버 작성 답 블록은 한 벌만 남겼다. 마이그레이션 `conversation_search_chunks`는 34→35로 이동했다(회귀 시험 `test_search_chunks_ledger_number_is_moved_to_35`). runtime 517건·임베딩 79건 통과. [22번](22_demo_TODO_list.md)
+
+### 1213-D01 무호출 자동 회귀시험 구성·실행 (2026-12-13)
+
+**결과:** 기존 회귀650건 모두통과, 장애 재현4건 중1통과·3실패, 실행기 보호 확인1건 통과. 합계655건 중652통과·3실패·건너뜀0이다. 전체 통과가 아니며 최근 장애3개를 가짜 모델/DB 입력으로 재현해 앞으로 자동 검출할 수 있게 했다. xfail이나 건너뛰기로 이 실패를 숨기지 않는다. 이 작업은 제품 보완이 아니라 시험 구성/실행 단계다.
+
+| 검사 묶음 | 판정 |
+| --- | --- |
+| runtime 전체·관제/검색 API·대화 전처리/적재/격리/동기화 | 기존649건 실행 후 환경 차단45건만 같은 고정 코드에서 재확인. 최종649통과(SS01 비교1건은 자료 복사 후 추가 통과) |
+| 검사 중 추가된 청크 장부35번 시험 | 최신 시험 파일만 복사해 추가1건 통과. 운영 장부 적용은 하지 않음 |
+| 날짜 미지정 질문에 모델이 day_offset=30 생성 | 실패: 요청하지 않은 날짜가 검색 실행기로 그대로 전달됨 |
+| 사용자가 명시한30일 전 하루 | 통과: 정상 날짜 조건은 유지 |
+| 권한/기간 범위가 빈 더미 DB | 실패: 빈 범위의 벡터 탐색 전 종료가 없어 ANN SQL을 시작함. 실제 PostgreSQL 실행계획/시간 측정은 아님 |
+| 검색 시간 초과 뒤 근거 없음으로 최종 응답 | 실패: 검색 불가와 근거 없음이 구분되지 않는 답이 나옴 |
+| 격리 보호장치 | 통과: 실제 모델·PostgreSQL·외부 SQLite·네트워크·영역 밖 쓰기·임의 자식 실행 더미 시도를 차단 |
+
+**범위:** tests/unit/runtime 전체, tests/unit/api/runtime 전체, test_conversation_embedding/isolation/redaction/sync.py. 날짜·권한·빈 결과/오류·재사용·인용·예시/계획/완료·원문 전처리·청킹을 함께 다룬다. 파일명/시험명 기반 범주 집계는 중복되며 코드 줄/분기 커버리지가 아니다. 모델을 가짜 응답으로 고정한 코드/계약 시험이므로 실제 모델의 일반 언어 판단 정확도나 운영 검색2초를 보증하지 않는다. SS01 비교 자료는 원래 프로젝트에 있었으나 처음 격리 복사본에서 제외돼1건을 건너뛰었다. 원본751파일을 읽기 전용 복사/해시 고정 후 그 시험도 통과했고 원본 해시 보존을 확인했다.
+
+**재실행:** C:/TeamProject_2/agentcenter에서 아래 명령을 실행한다. 실행 때마다 현재 파일을 data/offline-regression/<한국시각>/snapshot에 복사하고 해시·로그·JUnit XML·실패 시험 목록을 남긴다. 실패가 있으면 종료코드1로 끝나므로 다음 수정의 자동 통과 조건으로 사용할 수 있다. 첫 안정화 실행의 환경 오류와 재검을 합친 최종 결과는 아래 summary.json을 기준으로 본다.
+
+```powershell
+.\.venv\Scripts\python.exe C:\AI4\agentcenter_eval\run_offline_regression.py
+```
+
+실행기: C:/AI4/agentcenter_eval/run_offline_regression.py. 장애 재현 입력: C:/AI4/agentcenter_eval/test_retrieval_regression_contracts.py. 새 Python 파일은 개인 기본 경로에 보관했다. CI/정기 실행 등록은 하지 않았다.
+
+**격리/보존:** 실제 모델/신규 임베딩/운영DB 연결·쓰기0, 원문/기존 벡터 쓰기0, 운영 설정/재시작/커밋/병합 인덱스 조작0. 시험 SQLite와 임시 파일만 격리 폴더에서 생성/갱신했다. .env는 복사하지 않고 시험 프로세스의 비밀값과 환경 파일 로딩을 비활성화한다. Windows asyncio 내부 깨우기용 socketpair의 루프백만 허용하고 외부 연결은 차단한다. 프로세스 간 지문 비교는 구문 검사한 고정 _args_hash 리터럴 입력/출력만 예외로 허용하며 임의 실행은 차단한다. 실행기 Ruff 검사 통과.
+
+**버전/중간 실패 구분:** 시작 시 저장소는 병합 중(Git 미해결5파일, 작업 파일 충돌 표시 없음)이었다. 첫 중간본에서 _install_status_answer의 evidence 인자 불일치를 발견했으나 동시 병합 작업으로 파일이 바뀌어17:49:50 KST의 최신 작업 파일을 다시 고정했다. 고정본 복사 중 변경0. 이후 변경은 문서와 새 시험1개였고, 그 새 시험은 별도 확인했다. 병합 완료 자체를 판정한 것은 아니다. Windows NUL/OS 메타데이터·socketpair/자식 프로세스 보호 설정 때문에 생긴 실행기 거짓 실패는 분리하고 영향을 받은 건만 재실행했다. 중간 로그는 보존한다. 기존650건 통과/건너뜀과 신규 수용 조건3실패를 섞어 '전체 통과'로 보고하지 않는다.
+
+[최종 통합 결과](../../data/offline-regression/20261213T174950/summary.json) · [기존 전체 실행 원자료](../../data/offline-regression/20261213T174950/baseline.xml) · [환경 차단 재확인](../../data/offline-regression/20261213T174950/guard-correction-retry/baseline.xml) · [지문/보호 최종 확인](../../data/offline-regression/20261213T174950/final-guard-check/baseline.xml) · [추가 장부 시험](../../data/offline-regression/20261213T174950/latest-test-check/baseline.xml) · [최종 장애 재현](../../data/offline-regression/20261213T174950/final-contracts/contracts.xml) · [고정 코드 해시](../../data/offline-regression/20261213T174950/snapshot-manifest.json).
+
+
+SS01 추가 확인: [실행 결과](../../data/offline-regression/20261213T174950/ss01-check/baseline.xml) · [원본 보존 해시](../../data/offline-regression/20261213T174950/ss01-fixture-manifest.json).
+
+### D01 중단/Claude 이관 상태 (2026-12-13)
+
+사용자 지시로 전체 후속은 Claude가 수행한다. 검색 변경 전 직접 읽기 전용 계획에서 빈 기간 HNSW가4,347후보를 제거하고 하위 계획을4,347회 반복해0건을 반환하는 것을 확인했다(약1169.745ms). 저장 질문 벡터 재사용·운영 쓰기/모델0. [실제 변경 전 계획](../../data/eval-preprocessing/d01-query-budget-20261213T181745/before.json).
+
+현재 search.py에는 범위 선조회/빈 범위 조기 종료/128청크 이하 정확 거리 검색 초안이 **미시험 상태**로 적용돼 있다. 이후 단위·정적·실제SQL 검증을 하지 않았으며, 기존650통과 기록을 이 초안의 검증으로 사용하면 안 된다. 시험 fake의 probe/청크 키 대응도 아직 수정하지 않았다. [Claude 전체 인계](22_demo_TODO_list.md). 재시작/운영 장부 적용/설정 변경/커밋 없음.
+
+
+## 1213-LG25 Rust 제목 이식 검증 (2026-12-13, Claude)
+
+| 항목 | 결과 | 범위·한계 |
+|---|---|---|
+| 규칙 대조 | 코드 읽기 | Python `_claude_custom_title`·`_claude_title`·`_clean_codex_title`와 목록·우선순위 대조 |
+| `cargo test -p ac-sources` | **미실행** | 이 PC에 Rust 도구 없음. 컴파일 오류 가능성 있음 — 실행 가능한 환경에서 먼저 돌려야 함 |
+| 추가 시험(코드만 작성) | 미실행 | `claude.rs` 2개(최근 이름 우선·isMeta 제외), `codex.rs` 2개(주입 문구 제외·공백 정리) |
