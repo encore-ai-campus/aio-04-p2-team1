@@ -987,3 +987,61 @@ def test_obfuscation_rule_detects_powershell_ec_abbreviation() -> None:
     이 탐지까지 지우면 안 된다(적대적 리뷰 F3)."""
     outcome = _scan("scripts/run.ps1", "powershell -ec U3RhcnQtUHJvY2Vzcw==\n")
     assert _by_rule(outcome, "code_exec.obfuscation")
+
+
+def test_regex_exec_method_is_not_dynamic_eval() -> None:
+    """JS 정규식 .exec() 메서드는 코드 실행이 아니다 — rules-0.5.2 오탐 수정."""
+    outcome = _scan(
+        "graph-query.js",
+        "const m = /^s:(.*)#(\\d+)$/.exec(id);\nconst f = files.get(m[1]);\n",
+    )
+    assert not _by_rule(outcome, "code_exec.dynamic_eval")
+
+
+def test_bare_eval_exec_still_detected() -> None:
+    """bare eval(/exec( 호출은 계속 탐지한다."""
+    outcome = _scan("evil.py", "eval(user_input)\nexec(payload)\n")
+    assert _by_rule(outcome, "code_exec.dynamic_eval")
+    outcome_js = _scan("evil.js", "eval(atob(encoded))\n")
+    assert _by_rule(outcome_js, "code_exec.dynamic_eval")
+
+
+def test_xmlns_namespace_is_not_cleartext() -> None:
+    """SVG/XML 네임스페이스 식별자는 접속 대상이 아니다 — rules-0.5.2 오탐 수정."""
+    outcome = _scan(
+        "icon.svg",
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"></svg>\n',
+    )
+    assert not _by_rule(outcome, "network.cleartext_endpoint")
+
+
+def test_object_eval_still_detected() -> None:
+    """window.eval/globalThis.eval 등 객체 경유 eval은 동적 실행 — rules-0.5.2 탐지 유지."""
+    assert _by_rule(_scan("a.js", "window.eval(payload)\n"), "code_exec.dynamic_eval")
+    assert _by_rule(_scan("a.js", "globalThis.eval(x)\n"), "code_exec.dynamic_eval")
+
+
+def test_eval_line_attribution_is_exact() -> None:
+    """줄 맨 앞 eval은 자기 라인·자기 증거로 기록된다 — 개행 소비 회귀 방지."""
+    outcome = _scan("a.py", "const a=1\neval(payload)\n")
+    findings = _by_rule(outcome, "code_exec.dynamic_eval")
+    assert findings
+    assert all(f.start_line == 2 for f in findings)
+    assert all("eval" in (f.evidence or "") for f in findings)
+
+
+def test_w3_org_suffix_domain_still_detected() -> None:
+    """www.w3.org.evil.com 같은 접미사 도메인은 xmlns 예외가 아니다."""
+    outcome = _scan("a.js", 'const u = "http://www.w3.org.evil.com/x";\n')
+    assert _by_rule(outcome, "network.cleartext_endpoint")
+
+
+def test_arrow_exec_still_detected() -> None:
+    """PHP/객체 ->exec( 메서드 호출은 계속 탐지한다."""
+    assert _by_rule(_scan("a.php", "$obj->exec($cmd);\n"), "code_exec.dynamic_eval")
+
+
+def test_real_cleartext_endpoint_still_detected() -> None:
+    """실제 공개 cleartext 엔드포인트는 계속 탐지한다."""
+    outcome = _scan("config.js", 'const api = "http://api.example.com/v1";\n')
+    assert _by_rule(outcome, "network.cleartext_endpoint")

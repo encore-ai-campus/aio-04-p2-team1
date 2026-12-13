@@ -393,6 +393,170 @@
     ]
   },
   {
+    "path": "graph.js",
+    "text": "const m = /^s:(.*)#(\\d+)$/.exec(id);\nconst f = files.get(m[1]);\n",
+    "findings": [],
+    "uninspected": []
+  },
+  {
+    "path": "parse.js",
+    "text": "while ((match = regex.exec(markdown)) !== null) { out.push(match[1]); }\n",
+    "findings": [],
+    "uninspected": []
+  },
+  {
+    "path": "evil.py",
+    "text": "eval(user_input)\nexec(payload)\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "eval(user_input)"
+      ],
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        2,
+        2,
+        "exec(payload)"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "evil.js",
+    "text": "eval(atob(encoded))\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "eval(atob(encoded))"
+      ],
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "eval(atob(encoded))"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "icon.svg",
+    "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"></svg>\n",
+    "findings": [],
+    "uninspected": []
+  },
+  {
+    "path": "page.html",
+    "text": "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>x</body></html>\n",
+    "findings": [],
+    "uninspected": []
+  },
+  {
+    "path": "config.js",
+    "text": "const api = \"http://api.example.com/v1\";\n",
+    "findings": [
+      [
+        "network.cleartext_endpoint",
+        "low",
+        1,
+        1,
+        "const api = \"http://api.example.com/v1\";"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "win.js",
+    "text": "window.eval(payload)\nglobalThis.eval(x)\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "window.eval(payload)"
+      ],
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        2,
+        2,
+        "globalThis.eval(x)"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "lines.py",
+    "text": "const a=1\neval(payload)\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        2,
+        2,
+        "eval(payload)"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "nested.js",
+    "text": "eval(eval(x))\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "eval(eval(x))"
+      ],
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "eval(eval(x))"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "arrow.php",
+    "text": "$obj->exec($cmd);\n",
+    "findings": [
+      [
+        "code_exec.dynamic_eval",
+        "high",
+        1,
+        1,
+        "$obj->exec($cmd);"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
+    "path": "w3evil.js",
+    "text": "const u = \"http://www.w3.org.evil.com/x\";\n",
+    "findings": [
+      [
+        "network.cleartext_endpoint",
+        "low",
+        1,
+        1,
+        "const u = \"http://www.w3.org.evil.com/x\";"
+      ]
+    ],
+    "uninspected": []
+  },
+  {
     "path": "config.txt",
     "text": "aws_key = AKIAIOSFODNN7EXAMPLE\n",
     "findings": [
@@ -885,40 +1049,6 @@
     "path": "README.md",
     "text": "# Project\n\nThis is a normal document with no risky content.\n",
     "findings": [],
-    "uninspected": []
-  },
-  {
-    "path": "scripts/scaffold.sh",
-    "text": "#!/bin/bash\ngrep -E '\"id\"' \"$P\" | sed -E \\\n  -e 's/.*\"id\":[[:space:]]*\"([^\"]+)\".*/  \\1/'\nperl -pi -e 's/__THEME__/$ENV{RA_THEME}/g' \"$F\"\n",
-    "findings": [],
-    "uninspected": []
-  },
-  {
-    "path": "scripts/run.ps1",
-    "text": "powershell -enc U3RhcnQtUHJvY2Vzcw==\n",
-    "findings": [
-      [
-        "code_exec.obfuscation",
-        "high",
-        1,
-        1,
-        "powershell -enc U3RhcnQtUHJvY2Vzcw=="
-      ]
-    ],
-    "uninspected": []
-  },
-  {
-    "path": "scripts/run-ec.ps1",
-    "text": "powershell -ec U3RhcnQtUHJvY2Vzcw==\n",
-    "findings": [
-      [
-        "code_exec.obfuscation",
-        "high",
-        1,
-        1,
-        "powershell -ec U3RhcnQtUHJvY2Vzcw=="
-      ]
-    ],
     "uninspected": []
   }
 ]

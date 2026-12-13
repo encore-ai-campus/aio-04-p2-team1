@@ -56,7 +56,7 @@ fn scan_payload_contains_inspection_only_when_enabled() {
         json.get("inspection").is_some(),
         "inspection field present by default"
     );
-    assert_eq!(json["inspection"]["rule_set_version"], "rules-0.5.1");
+    assert_eq!(json["inspection"]["rule_set_version"], "rules-0.5.2");
     assert_eq!(
         json["inspection"]["package_sha256"],
         item.package_sha256.unwrap_or_default()

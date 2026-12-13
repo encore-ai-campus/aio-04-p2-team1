@@ -1,6 +1,6 @@
 {
   "package_sha256": "f353dabe2224408090962fed0ed32b402a770eceb3e7e8a0c0433d49903800b4",
-  "rule_set_version": "rules-0.5.1",
+  "rule_set_version": "rules-0.5.2",
   "security": {
     "completeness": "complete",
     "finding_count": 5,

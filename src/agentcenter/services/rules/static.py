@@ -402,7 +402,9 @@ _REMOTE_EXEC_PIPE = _rx(
 
 _EVAL_EXEC = (
     _rx(
-        r"\beval\s*\(|\bexec\s*\(|os\.system\s*\(|"
+        # `.exec(`(JS 정규식 메서드)만 제외 — eval은 객체 경유(window.eval)도 동적 실행이라 유지.
+        # lookbehind는 폭 제로라 직전 개행을 소비하지 않아 라인·증거가 정확하다.
+        r"\beval\s*\(|(?<![\w.])exec\s*\(|os\.system\s*\(|"
         r"subprocess\.(?:call|run|Popen|check_output)\s*\([^)\n]*shell\s*=\s*True|"
         r"child_process\.(?:exec|execSync|execFile|spawn)\s*\(|"
         r"\bInvoke-Expression\b|\biex\s*\(|\bStart-Job\b[^\n]*-ScriptBlock"
@@ -555,7 +557,8 @@ _PRIVATE_ENDPOINT = _rx(
 )
 
 _CLEARTEXT_ENDPOINT = _rx(
-    r"http://(?!localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)"
+    # www.w3.org는 XML 네임스페이스 식별자 — 식별자일 뿐 접속 대상이 아니다.
+    r"http://(?!localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|www\.w3\.org(?![\w.\-]))"
     r"[A-Za-z0-9][^\s\"'<>`),;\]]{2,200}"
 )
 
