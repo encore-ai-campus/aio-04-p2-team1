@@ -715,12 +715,32 @@ def _registry(ctx: AssistantContext, state: AssistantState) -> ToolRegistry:
     return reg
 
 
-@functools.cache
+CHECKPOINT_THREAD_PREFIX = "assistant:"
+
+
+def checkpoint_thread(run_id: str) -> str:
+    """어시스턴트 실행의 기록용 체크포인트 스레드 이름."""
+    return f"{CHECKPOINT_THREAD_PREFIX}{run_id}"
+
+
 def compiled_graph(checkpointer: Any = None) -> Any:
     """그래프는 실행마다 다시 만들지 않는다 — 실행별 값은 invoke(context=...)로 넘긴다.
 
-    체크포인터는 아직 운영 실행에 붙이지 않는다(승인 흐름 때, 1212-LG09 2단계). 인자는 상태만으로
-    재개되는지 시험하는 용도다."""
+    체크포인터 없는 그래프만 캐시한다. 기록용 체크포인터(AGENTCENTER_ASSISTANT_CHECKPOINT)는
+    실행마다 새 저장기라, 인자째 캐시하면 실행 수만큼 컴파일 결과가 쌓인다 — 빌더만 재사용한다."""
+    if checkpointer is None:
+        return _compiled_default()
+    return _graph_builder().compile(checkpointer=checkpointer)
+
+
+@functools.cache
+def _compiled_default() -> Any:
+    return _graph_builder().compile()
+
+
+@functools.cache
+def _graph_builder() -> Any:
+    """노드·간선만 정의한 그래프(컴파일 전). 체크포인터만 바꿔 여러 번 컴파일할 수 있다."""
     from langgraph.graph import END, START, StateGraph
     from langgraph.runtime import Runtime
 
@@ -1578,7 +1598,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
     graph.add_edge("tools", "agent")
     graph.add_conditional_edges("verify", after_verify, {"finish": "finish", "agent": "agent"})
     graph.add_edge("finish", END)
-    return graph.compile(checkpointer=checkpointer)
+    return graph
 
 
 def _run_ctx(ctx: AssistantContext) -> dict[str, Any]:
@@ -1857,8 +1877,20 @@ def run_assistant(
     storeio.update_run_status(store, run_id, "running")
     from langgraph.errors import GraphRecursionError
 
+    checkpointer, graph_config = None, {"recursion_limit": _recursion_limit(budget)}
+    if getattr(settings, "assistant_checkpoint", False):
+        # 기록 전용 — 실패한 답의 초안(answer·final)과 검증 판정(last_category·last_problem)을
+        # 단계별로 남긴다. 재개는 지금처럼 runtime_messages로 한다(thread는 실행마다 새로).
+        from .checkpoint import RecordingCheckpointSaver
+
+        checkpointer = RecordingCheckpointSaver(store)
+        graph_config["configurable"] = {
+            "thread_id": checkpoint_thread(run_id),
+            "run_id": run_id,
+            "organization_id": org,
+        }
     try:
-        final: AssistantState = compiled_graph().invoke(
+        final: AssistantState = compiled_graph(checkpointer).invoke(
             {
                 "messages": messages,
                 "task": task,
@@ -1869,7 +1901,7 @@ def run_assistant(
                 "prior_answers": prior,
                 "conversation": {},
             },
-            config={"recursion_limit": _recursion_limit(budget)},
+            config=graph_config,
             context=ctx,
         )
     except GraphRecursionError:

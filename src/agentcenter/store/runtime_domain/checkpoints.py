@@ -174,6 +174,21 @@ class RuntimeCheckpointsStoreMixin:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def purge_runtime_checkpoints(
+        self, *, thread_prefix: str, before_iso: str, limit: int = 500
+    ) -> int:
+        """thread_prefix로 시작하고 before_iso보다 오래된 체크포인트 스레드를 지운다(보관 기한).
+        반환: 지운 스레드 수. 한 번에 limit개까지만 — 나머지는 다음 주기에 지운다."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT thread_id FROM runtime_checkpoints"
+            " WHERE thread_id LIKE ? AND created_at < ? LIMIT ?",
+            (thread_prefix.replace("%", "") + "%", before_iso, int(limit)),
+        ).fetchall()
+        threads = [str(r["thread_id"] if isinstance(r, dict) else r[0]) for r in rows]
+        for thread_id in threads:
+            self.delete_runtime_thread(thread_id)
+        return len(threads)
+
     def delete_runtime_thread(self, thread_id: str) -> None:
         """스레드의 체크포인트+와이트 전부 삭제(와이트 먼저 — FK 없음)."""
         with self.tx() as c:
