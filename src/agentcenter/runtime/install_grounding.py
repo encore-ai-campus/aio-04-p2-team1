@@ -43,15 +43,22 @@ def needs_server_answer(
     status_tool_bound: bool,
     queried_before: bool,
     other_evidence: bool,
+    detail_evidence: bool = False,
 ) -> bool:
-    """이 답을 서버 작성 설치 상태 요약으로 바꿔야 하는가."""
-    if status_tool_used:
-        return True
-    if not status_tool_bound:
-        return False
+    """이 답을 서버 작성 설치 상태 요약으로 바꿔야 하는가.
+
+    detail_evidence: 본인 Skill 목록·상세·비교 결과도 읽었는가. 설치 상태를 묻지 않은 상세 질문에서
+    모델이 상태 도구까지 부른 경우(격리 실제 모델: "done-skill 자세히 알려줘")는 답 전체를 상태
+    요약으로 바꾸지 않고, 설치 완료를 주장할 때만 바꾼다."""
     rest = draft
     for notice in BOUNDARY_NOTICES:
         rest = rest.replace(notice, "")
+    if status_tool_used:
+        if detail_evidence and not _INSTALL_CLAIM.search(question):
+            return bool(_COMPLETION.search(rest))
+        return True
+    if not status_tool_bound:
+        return False
     # 정해진 안내만 있는 첫 답은 그대로 둔다. 안내에 다른 말을 덧붙였거나, 앞에서 상태를 조회한
     # 대화라면 아래 규칙을 똑같이 적용한다(안내 문장이 완료 주장의 통로가 되지 않게).
     if not rest.strip() and draft.strip() and not queried_before:

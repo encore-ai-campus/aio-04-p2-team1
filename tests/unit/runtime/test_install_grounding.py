@@ -226,3 +226,23 @@ def test_stored_status_answers_are_not_reused_as_evidence(store: Store, monkeypa
         session_id=d["last_session"],
     )  # fmt: skip
     assert seen == [[]]
+
+
+@pytest.mark.parametrize(
+    ("question", "draft", "detail", "expected"),
+    [
+        # 상세 질문에서 상태 도구까지 불렀어도 완료 주장이 없으면 모델 답을 둔다(격리 실제 모델)
+        ("done-skill 자세히 알려줘", "done-skill은 alice-pc의 codex 소스에 있습니다.", True, False),
+        # 완료 주장은 그대로 서버 답으로 바꾼다
+        ("done-skill 자세히 알려줘", "done-skill 설치 완료됐습니다.", True, True),
+        # 설치 상태를 물었으면 상세 결과가 있어도 서버 답
+        ("done-skill 설치 상태 알려줘", "상세입니다.", True, True),
+        # 상세 근거가 없으면 기존대로 서버 답
+        ("done-skill 자세히 알려줘", "상세입니다.", False, True),
+    ],
+)
+def test_status_tool_with_detail_evidence(question, draft, detail, expected) -> None:
+    assert ig.needs_server_answer(
+        question=question, draft=draft, status_tool_used=True, status_tool_bound=True,
+        queried_before=False, other_evidence=True, detail_evidence=detail,
+    ) is expected  # fmt: skip

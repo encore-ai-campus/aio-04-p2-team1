@@ -87,6 +87,31 @@ _SEARCH_STOP_NOTE = (
     "대화 검색이 두 번 비었습니다. 더 검색하지 말고 final_answer로 찾지 못했다고 답하세요"
     "(not_found 주장, ref는 빈 검색 결과의 results)."
 )
+# 대화 검색 밖의 조회 도구도 빈 결과에 인자만 바꿔 상한(8회)까지 반복했다(2026-12-13 격리 실제
+# 모델: "비활성 스킬" → skill_list_own query 7회, "최근 세션" → monitor_sessions_own 8회).
+# 같은 도구가 두 번 비면 그 도구를 빼고 지금까지의 결과로 답하게 한다.
+_EMPTY_TOOL_NOTE = (
+    "같은 조회 도구가 두 번 빈 결과를 냈습니다. 그 도구는 더 부르지 말고 지금까지 받은 결과"
+    "(앞서 받은 전체 목록 포함)로 final_answer를 내세요. 없으면 찾지 못했다고 답합니다."
+)
+_LIST_KEYS = ("items", "results", "sessions", "runs", "candidates", "turns")
+
+
+def _empty_lookup(found: Any) -> bool:
+    """조회 결과가 비었는가 — total 0, 목록 키가 모두 빔, 레이더 검색 무결과·주제 필요."""
+    if not isinstance(found, dict):
+        return False
+    if found.get("status") == "topic_required":
+        return True
+    radar, catalog = found.get("radar"), found.get("catalog")
+    if isinstance(radar, dict) and isinstance(catalog, dict):
+        return not radar.get("items") and not catalog.get("items")
+    if found.get("total") == 0:
+        return True
+    lists = [found[k] for k in _LIST_KEYS if isinstance(found.get(k), list)]
+    return bool(lists) and not any(lists)
+
+
 _FAILED_AGAIN_NOTE = (
     "[같은 호출이 이미 실패했습니다. 같은 인자로 다시 부르지 말고 인자를 바꾸거나 "
     "지금까지의 결과로 final_answer를 내세요] "
@@ -262,6 +287,7 @@ class AssistantState(TypedDict, total=False):
     # 1213-LG24 반복 차단 — 실패한 같은 호출, 비어 버린 대화 검색 횟수.
     failed_calls: list[str]  # 실패한 (도구, 인자) 키 — 같은 호출은 다시 실행하지 않는다
     empty_searches: int  # 결과가 빈 대화 검색 횟수 — 2회부터 검색 도구를 뺀다
+    empty_tools: dict[str, int]  # 도구별 빈 결과·같은 호출 재사용 횟수 — 2회부터 그 도구를 뺀다
     # psm 스킬레이더 통합 — 서버 작성 답 표시와 주제 되묻기 노드 분기.
     server_answer: bool  # 서버가 작성한 답 — 본문 정리(근거 표시 제거) 대상 아님
     clarify: bool  # 주제 없는 레이더 탐색 — agent 없이 되묻기 노드로 간다
@@ -473,6 +499,10 @@ def _install_status_answer(
         status_tool_bound=tool in bound_tools,
         queried_before=ctx.status_queried_before,
         other_evidence=bool(evidence),
+        detail_evidence=any(
+            e.startswith(("[skill_list_own", "[skill_detail_own", "[skill_compare_own"))
+            for e in evidence
+        ),
     ):
         return None
     if not ctx.status_tool_used:  # 조회 없이 상태를 말하려 함 — 지금 권한으로 새로 조회한다
@@ -712,6 +742,14 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             ]  # fmt: skip
             if not any(m.get("content") == _SEARCH_STOP_NOTE for m in messages):
                 messages.append({"role": "user", "content": _SEARCH_STOP_NOTE})
+        dropped = {
+            name for name, n in (state.get("empty_tools") or {}).items()
+            if n >= _EMPTY_SEARCH_LIMIT
+        }  # fmt: skip
+        if dropped and not wrap_up:
+            bound_schemas = [s for s in bound_schemas if s["function"]["name"] not in dropped]
+            if not any(m.get("content") == _EMPTY_TOOL_NOTE for m in messages):
+                messages.append({"role": "user", "content": _EMPTY_TOOL_NOTE})
         t0 = time.monotonic()
         try:
             result, step_usage = ctx.provider.complete_with_tools(
@@ -814,6 +852,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         results = list(state.get("results") or [])
         failed = list(state.get("failed_calls") or [])
         empty_searches = int(state.get("empty_searches") or 0)
+        empty_tools = dict(state.get("empty_tools") or {})
         run_now = pending[:MAX_CALLS_PER_STEP]
         for index, call in enumerate(run_now):
             args = call["arguments"] if isinstance(call["arguments"], dict) else {}
@@ -832,6 +871,8 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             )
             if reused:  # 같은 호출 반복 — 다시 실행하지 않고 직전 결과를 돌려준다
                 content, ok = call_cache[key], key not in failed
+                # 새 정보가 없는 반복도 빈 결과처럼 센다(격리 실제 모델: 같은 목록 조회 6회 재사용)
+                empty_tools[call["name"]] = empty_tools.get(call["name"], 0) + 1
                 if not ok:  # 실패한 같은 호출을 4번 반복했다(1213-LG24, 실행 28c6ee6d)
                     content = _FAILED_AGAIN_NOTE + content
             else:
@@ -855,6 +896,13 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                         found.get("results") or found.get("candidate_pool")
                     ):
                         empty_searches += 1
+                elif ok:
+                    try:
+                        found = json.loads(content)
+                    except ValueError:
+                        found = None
+                    if _empty_lookup(found):
+                        empty_tools[call["name"]] = empty_tools.get(call["name"], 0) + 1
             patterns = injection.scan(content)
             if patterns:
                 storeio.record_audit(
@@ -872,7 +920,10 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 )
             # psm 스킬레이더 — 스킬 도구 결과로 카드를 모으고 상태 조회 흔적을 남긴다.
             if call["name"] == radar_routing.SEARCH_TOOL and '"topic_required"' in content:
-                ctx.topic_required = True  # 검색하지 않았으므로 카드도 만들지 않는다
+                # 검색하지 않았으므로 카드도 만들지 않는다. 이미 주제로 검색한 뒤 모델이 검색어를
+                # "skill"로 줄인 경우(격리 실제 모델: "done-skill 자세히 알려줘")는 되묻지 않는다.
+                if not ctx.radar_results:
+                    ctx.topic_required = True
             elif not reused and spec.is_skill_tool(call["name"]):
                 if call["name"] == radar_routing.SEARCH_TOOL:
                     parsed = storeio.loads_json(content, {}) if ok else {}
@@ -928,6 +979,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             "results": results,
             "failed_calls": failed,
             "empty_searches": empty_searches,
+            "empty_tools": empty_tools,
             "conversation": registry.export_conversation_state(),
         }
 
