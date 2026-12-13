@@ -1548,7 +1548,7 @@ export const en: Record<string, string> = {
   "inlineSkill.title": "Skill, candidate and install evidence",
   "inlineSkill.introOwn": "Here are your Skills:",
   "inlineSkill.introStatus": "Here are your installation request statuses:",
-  "inlineSkill.introCandidates": "Here are Skill candidates to review:",
+  "inlineSkill.introCandidates": "These Skill candidates are for review. Their availability for installation has not been confirmed.",
   "inlineSkill.introMixed": "Here are the Skills and candidates found:",
   "inlineSkill.noKoreanDescription": "No Korean description provided.",
   "inlineSkill.expand": "Show details",

@@ -1550,7 +1550,7 @@ export const ko: Record<string, string> = {
   "inlineSkill.title": "답변의 Skill·후보·설치 근거",
   "inlineSkill.introOwn": "조회한 본인 Skill 목록은 다음과 같습니다:",
   "inlineSkill.introStatus": "본인 설치 요청 상태는 다음과 같습니다:",
-  "inlineSkill.introCandidates": "검토할 Skill 후보 목록은 다음과 같습니다:",
+  "inlineSkill.introCandidates": "검토할 Skill 후보 목록입니다. 설치 가능 여부가 확인된 목록은 아닙니다.",
   "inlineSkill.introMixed": "조회한 Skill과 후보 목록은 다음과 같습니다:",
   "inlineSkill.noKoreanDescription": "한국어 설명이 제공되지 않았습니다.",
   "inlineSkill.expand": "상세 펼치기",
