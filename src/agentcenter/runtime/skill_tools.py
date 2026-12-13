@@ -313,7 +313,8 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
         },
         "semantic_search": "not_connected",
         "note": "일치 근거는 키워드 포함 여부다. 같은 기능이라는 뜻이 아니다. "
-        "의미 검색은 연결되지 않았다.",
+        "의미 검색은 연결되지 않았다. 본인에게 설치된 Skill을 이름으로 묻는 질문이면 "
+        "skill_list_own(query=이름)과 skill_detail_own으로 본다.",
     }
 
 
