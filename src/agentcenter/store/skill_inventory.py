@@ -415,6 +415,85 @@ class SkillInventoryStoreMixin:
         assert row is not None
         return row, op
 
+    def find_local_korean_donor(
+        self, organization_id: str, package_sha256: str, *, config_version: str
+    ) -> dict[str, Any] | None:
+        """같은 조직·같은 패키지 해시의 저장된 결과(completed 우선) — 재사용 원본."""
+        row = self._conn.execute(
+            "SELECT * FROM local_skill_korean_content WHERE organization_id=?"
+            " AND package_sha256=? AND config_version=?"
+            " AND status IN ('completed','partial') AND description_ko<>''"
+            " ORDER BY CASE status WHEN 'completed' THEN 0 ELSE 1 END, created_at DESC, id DESC"
+            " LIMIT 1",
+            (organization_id, package_sha256, config_version),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def has_active_local_korean(
+        self, organization_id: str, package_sha256: str, *, config_version: str, since_iso: str
+    ) -> bool:
+        """같은 조직·해시의 생성이 최근에 진행 중인지(오래 멈춘 행은 제외)."""
+        row = self._conn.execute(
+            "SELECT 1 AS n FROM local_skill_korean_content WHERE organization_id=?"
+            " AND package_sha256=? AND config_version=? AND updated_at>=?"
+            " AND status IN ('reading','queued','running') LIMIT 1",
+            (organization_id, package_sha256, config_version, since_iso),
+        ).fetchone()
+        return row is not None
+
+    def list_local_korean_failure_times(
+        self,
+        organization_id: str,
+        *,
+        machine_id: str,
+        source_id: str,
+        name: str,
+        package_sha256: str,
+        config_version: str,
+        since_iso: str,
+    ) -> list[str]:
+        """이 스킬·해시의 실패 시각(최신순) — 자동 재접수 제한용."""
+        rows = self._conn.execute(
+            "SELECT updated_at FROM local_skill_korean_content WHERE organization_id=?"
+            " AND machine_id=? AND source_id=? AND name=? AND package_sha256=?"
+            " AND config_version=? AND status='failed' AND updated_at>=?"
+            " ORDER BY updated_at DESC",
+            (organization_id, machine_id, source_id, name, package_sha256, config_version,
+             since_iso),
+        ).fetchall()
+        return [str(r["updated_at"]) for r in rows]
+
+    def copy_local_korean(
+        self,
+        donor: dict[str, Any],
+        *,
+        machine_id: str,
+        source_id: str,
+        name: str,
+        requested_by: str,
+    ) -> dict[str, Any]:
+        """donor 결과를 이 스킬의 행으로 복제(모델·수집기 호출 없음, read_op_id 공백)."""
+        rid = uuid.uuid4().hex
+        now = _iso(_now())
+        copied = (
+            "organization_id", "package_sha256", "config_version", "status", "description_ko",
+            "description_en", "description_zh", "usage_ko", "unverified_json",
+            "validation_reasons_json", "redaction_count", "source_sha256", "model_version",
+        )
+        cols = ("id", "machine_id", "source_id", "name", "requested_by", "created_at",
+                "updated_at", *copied)
+        values = (rid, machine_id, source_id, name, requested_by, now, now,
+                  *[donor[k] for k in copied])
+        marks = ",".join("?" for _ in cols)
+        with self.tx() as c:
+            c.execute(
+                f"INSERT INTO local_skill_korean_content({','.join(cols)}) VALUES({marks})",  # noqa: S608 — 고정 컬럼
+                values,
+            )
+        row = self.get_local_korean(rid)
+        assert row is not None
+        return row
+
     def get_local_korean(self, request_id: str) -> dict[str, Any] | None:
         row = self._conn.execute(
             "SELECT * FROM local_skill_korean_content WHERE id=?", (request_id,)
@@ -492,9 +571,10 @@ class SkillInventoryStoreMixin:
         return list(latest.values())
 
     def count_local_korean_requests_since(self, organization_id: str, since_iso: str) -> int:
+        """모델로 보낸 생성 요청 수 — 재사용 복제 행(read_op_id 공백)은 세지 않는다."""
         row = self._conn.execute(
             "SELECT COUNT(*) AS n FROM local_skill_korean_content WHERE organization_id=?"
-            " AND created_at>=?",
+            " AND created_at>=? AND read_op_id<>''",
             (organization_id, since_iso),
         ).fetchone()
         return int(row["n"] if row else 0)

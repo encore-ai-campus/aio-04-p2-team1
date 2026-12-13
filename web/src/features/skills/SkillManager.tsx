@@ -1,3 +1,4 @@
+import { parseSkillSelection, resolveSkillSelection, type SkillSelection } from "../assistant/skill-navigation";
 import { SkillCardDescription } from "./components/SkillCardDescription";
 import { licenseShort } from "../radar/model";
 /** Skill Manager — 로컬 스킬 인벤토리 목록/주제 필터/3D 그래프 + 관리 ops.
@@ -89,9 +90,17 @@ export default function SkillManager() {
   const [notice, setNotice] = useState("");
   const [dialog, setDialog] = useState<DialogKind>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [viewTarget, setViewTarget] = useState<SkillSelection | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LocalSkillTarget | null>(null);
   useEffect(() => {
     const readIntent = () => {
+      const view = parseSkillSelection(window.location.hash);
+      setViewTarget(view);
+      if (view) {
+        setRefreshTick(n => n + 1);
+        setQ(""); setQDraft(""); setSource(""); setEnabledFilter("all"); setMachineId(view.machineId);
+        setUserFilter(""); setSelectedTopic(null); setLibraryOpen(false); setSelectedKey(null); setDialog(null); setTab("list"); setDeleteRequested(false);
+      }
       const target = parseDeleteConfirmation(window.location.hash);
       setDeleteTarget(target);
       if (target) {
@@ -186,6 +195,16 @@ export default function SkillManager() {
     }
   }, [error, loading, foundSelected]);
 
+  // Re-resolve the exact installation from a fresh API response, never from a chat label.
+  useEffect(() => {
+    if (!viewTarget || loading || q || source || selectedTopic || enabledFilter !== "all" || userFilter || machineId !== viewTarget.machineId) return;
+    const target = error ? null : resolveSkillSelection(rawItems, viewTarget);
+    if (target) { setDeleteRequested(false); setSelectedKey(skillKey(target)); }
+    else setNotice(t("assistantSkills.reselect"));
+    setViewTarget(null);
+    if (typeof window !== "undefined" && parseSkillSelection(window.location.hash))
+      window.history.replaceState(window.history.state, "", "#skills");
+  }, [viewTarget, loading, error, rawItems, q, source, enabledFilter, machineId, userFilter, selectedTopic]);
   // Resolve navigation after stale selection cleanup, so a settled lookup keeps its new selection.
   useEffect(() => {
     if (!deleteTarget || loading || q || source || selectedTopic || enabledFilter !== "all" || userFilter || machineId !== deleteTarget.machineId) return;
@@ -631,8 +650,3 @@ export default function SkillManager() {
     </div>
   );
 }
-
-
-
-
-

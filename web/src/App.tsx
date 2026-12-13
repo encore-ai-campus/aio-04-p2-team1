@@ -24,7 +24,7 @@ import { ensureLang, getLang, setLang, t, type Lang } from "./i18n";
 type View = "dashboard" | "monitor" | "sessions" | "runtime" | "audit" | "infra" | "skills" | "radar" | "usage";
 
 const viewFromHash = (): View =>
-  location.hash === "#radar" ? "radar"
+  (location.hash === "#radar" || location.hash.startsWith("#radar?")) ? "radar"
     : (location.hash === "#skills" || location.hash.startsWith("#skills?")) ? "skills"
     : location.hash === "#usage" ? "usage"
     : (location.hash === "#sessions" || location.hash === "#runs" || location.hash.startsWith("#runs?")) ? "sessions"
@@ -249,4 +249,3 @@ function AppShell() {
     </>
   );
 }
-

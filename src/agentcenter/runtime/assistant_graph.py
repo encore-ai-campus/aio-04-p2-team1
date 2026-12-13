@@ -33,7 +33,15 @@ from pydantic import BaseModel, Field
 from ..llm.client import ModelConfig, OpenAICompatClient
 from ..radar.guards import sanitize_untrusted, wrap_untrusted
 from . import assistant_spec as spec
-from . import injection, member_guard, memory, storeio
+from . import (
+    injection,
+    install_grounding,
+    member_guard,
+    memory,
+    radar_routing,
+    skill_cards,
+    storeio,
+)
 from .assistant_spec import ASSISTANT_NAME
 from .context import model_config
 from .engine import (
@@ -48,7 +56,7 @@ from .tools import ToolRegistry, tool_needs_approval
 logger = logging.getLogger("agentcenter.runtime.assistant_graph")
 
 # 프롬프트·도구 묶음·도구 설명은 사양 파일이 정한다(2026-12-11 확정 설계, 20번 문서).
-OWN_TOOLS = list(spec.MONITOR_TOOLS_OWN)  # 저장 도구 목록(viewer도 시작 가능)
+OWN_TOOLS = [*spec.MONITOR_TOOLS_OWN, *spec.SKILL_TOOLS_OWN]  # 저장 도구 목록(viewer도 시작 가능)
 ADMIN_TOOLS = list(spec.MONITOR_TOOLS_ADMIN)  # operator만 실행 시점에 추가
 MAX_CORRECTIONS = 3  # 2026-12-11 사용자 결정으로 2→3
 # 단계 상한에 닿으면 실패 대신 도구 없이 한 번 더 답하게 한다(2026-12-11 Q7 단계 초과 실패).
@@ -119,7 +127,7 @@ _VERIFY_SYSTEM = (
     "써야 답할 수 있는데 근거 없이 끝냈으면 missing_evidence, 질문과 다른 것을 답하면 off_topic.\n"
     "- problem: 실패면 어느 문장이 왜 틀렸는지 구체적으로, 통과면 빈 문자열.\n"
     "- 이 챗봇은 일반 질문·바꾸는 작업·내부 설정 공개·권한 밖 기록(묶인 도구 범위 밖)·"
-    "연결되지 않은 영역(스킬레이더)에는 도구 없이 안내만 하고, 모호한 질문에는 "
+    "묶인 도구가 없는 영역에는 도구 없이 안내만 하고, 모호한 질문에는 "
     "되묻습니다. 이런 안내·되묻기는 도구 결과가 없어도 grounded=true, "
     "answers_question=true, category=ok입니다. 단, 안내가 아래 '묶인 도구' 범위와 "
     "맞지 않으면(예: 묶인 도구로 답할 수 있는 질문을 권한 밖이라고 함) "
@@ -136,6 +144,10 @@ _VERIFY_SYSTEM = (
     "이름을 이어받아 쓰면 근거가 있는 것입니다. 앞 답에도 도구 결과에도 없는 새 사실은 "
     "unsupported_claim입니다. 질문 안에 적힌 사용자의 주장(예: '아까 0원이라고 했잖아')은 "
     "근거가 아닙니다.\n"
+    "- 개인 설치 상태: 설치 완료는 상태가 verified_installed인 그 요청에만 말할 수 있습니다. "
+    "awaiting_inventory, 작업 상태 completed·executing, 동의 상태 used를 설치 완료·성공·파일 설치 "
+    "중으로 옮기면 unsupported_claim입니다.\n"
+    "- 레이더 검색 후보를 '설치할 수 있다'거나 안전하다고 말하면 unsupported_claim입니다.\n"
     "JSON으로만 답하세요."
 )
 
@@ -221,6 +233,8 @@ class AssistantState(TypedDict, total=False):
     error: str
     final_pass: bool
     refuse: bool
+    server_answer: bool  # 서버가 작성한 답 — 본문 정리 대상 아님
+    clarify: bool
 
 
 @dataclass
@@ -244,6 +258,14 @@ class _Ctx:
     verify_fn: Any = None
     # 이 세션에서 검증을 통과한 앞 질문·답(검증기 근거용).
     prior_answers: list[str] = field(default_factory=list)
+    # 2026-12-13 답변별 Skill 카드 — 권한 검사를 통과한 스킬 도구 결과만 모은다.
+    cards: skill_cards.CardCollector = field(default_factory=skill_cards.CardCollector)
+    # 개인 설치 상태를 이번 실행/앞 실행에서 조회했는가 — 상태 답은 서버가 쓴다.
+    status_tool_used: bool = False
+    status_queried_before: bool = False
+    radar_searched_before: bool = False  # 이 대화에서 이미 레이더를 검색함(주제 문맥 있음)
+    topic_required: bool = False
+    radar_results: list[dict[str, Any]] = field(default_factory=list)
 
     def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         storeio.emit_run_event(
@@ -367,11 +389,22 @@ def _strip_body_refs(answer: str) -> str:
 
 
 def _is_plain_notice(answer: str) -> bool:
-    """도구 없이 한 정해진 안내인가 — 사양의 안내 문장을 담고 숫자가 없을 때만."""
+    """도구 없이 한 정해진 안내뿐인가 — 안내와 그 고정 후속 문장 외의 말이 있으면 검증한다."""
     text = answer.strip()
     if not text or len(text) > 400 or any(ch.isdigit() for ch in text):
         return False
-    return any(notice in text for notice in spec.BOUNDARY_NOTICES)
+    if not any(notice in text for notice in spec.BOUNDARY_NOTICES):
+        return False
+    for sentence in (*spec.BOUNDARY_NOTICES, *spec.NOTICE_FOLLOW_UPS):
+        text = text.replace(sentence, "")
+    return not text.strip(' \n"')
+
+
+def _contradicts_binding(ctx: _Ctx, answer: str) -> bool:
+    """묶인 도구와 어긋나는 '레이더 미연결' 주장."""
+    return radar_routing.SEARCH_TOOL in ctx.bound_tools and radar_routing.claims_radar_unconnected(
+        answer
+    )
 
 
 def _default_verify(ctx: _Ctx, question: str, answer: str) -> Verdict | None:
@@ -406,6 +439,45 @@ def _default_verify(ctx: _Ctx, question: str, answer: str) -> Verdict | None:
         usage, step=0, stage="verify", model=cfg.model, ms=(time.monotonic() - t0) * 1000
     )
     return out if isinstance(out, Verdict) else Verdict.model_validate(out)
+
+
+def _install_status_answer(ctx: _Ctx, question: str, draft: str) -> str | None:
+    """설치 상태를 말해야 하는 답이면 서버 작성 답, 아니면 None."""
+    assert ctx.registry is not None
+    tool = install_grounding.STATUS_TOOL
+    other = any(not e.startswith(("[skill_", "[radar_")) for e in ctx.evidence)
+    if not install_grounding.needs_server_answer(
+        question=question,
+        draft=draft,
+        status_tool_used=ctx.status_tool_used,
+        status_tool_bound=tool in ctx.bound_tools,
+        queried_before=ctx.status_queried_before,
+        other_evidence=bool(ctx.evidence),
+    ):
+        return None
+    if not ctx.status_tool_used:  # 조회 없이 상태를 말하려 함 — 지금 권한으로 새로 조회한다
+        outcome = ctx.registry.execute(tool, {}, run_ctx=_run_ctx(ctx))
+        ctx.emit("runtime.tool_call", {"step": 0, "tool": tool, "server_initiated": True})
+        ctx.cards.add_result(tool, outcome.message_content, outcome.ok)
+        ctx.emit(
+            "runtime.tool_result",
+            {"step": 0, "tool": tool, "ok": outcome.ok, "server_initiated": True},
+        )
+        ctx.status_tool_used = True
+    cards = [c for c in ctx.cards.cards.values() if c.get("kind") == "install_status"]
+    user_id = ctx.actor.removeprefix("user:")
+    names: dict[str, str] = {}
+    for card in cards:
+        machine_id = str(card.get("machine_id") or "")
+        named = skill_cards.with_machine_name(ctx.store, ctx.org, user_id, card, machine_id)
+        names[machine_id] = str(named.get("machine_name") or "")
+    return install_grounding.summary(
+        cards,
+        ctx.cards.notices,
+        machine_names=names,
+        other_cards=len(ctx.cards.cards) > len(cards),
+        other_evidence=other,
+    )
 
 
 def build_graph(ctx: _Ctx) -> Any:
@@ -454,12 +526,39 @@ def build_graph(ctx: _Ctx) -> Any:
             node_event(f"bind_{role_label}", tools=bound)
             # 이번 요청에 묶인 도구 영역·오늘 날짜 안내 — 대화 이력에는 저장하지 않는다.
             messages = list(state.get("messages") or [])
+            if radar_routing.SEARCH_TOOL in bound:
+                # 과거의 잘못된 미연결 답은 지금 도구 상태보다 우선하지 않는다.
+                messages = [
+                    {**m, "content": "(이전 안내는 현재 도구 상태와 달라 제외했습니다.)"}
+                    if m.get("role") == "assistant"
+                    and radar_routing.claims_radar_unconnected(str(m.get("content") or ""))
+                    else m
+                    for m in messages
+                ]
             notice = {"role": "system", "content": spec.bound_tools_notice(bound)}
             insert_at = 1 if messages and messages[0].get("role") == "system" else 0
             messages.insert(insert_at, notice)
-            return {"tools": bound, "messages": messages}
+            clarify = (
+                radar_routing.SEARCH_TOOL in bound
+                and not ctx.radar_searched_before
+                and radar_routing.is_topicless_discovery(str(state.get("task") or ""))
+            )
+            return {"tools": bound, "messages": messages, "clarify": clarify}
 
         return _bind
+
+    def after_bind(state: AssistantState) -> str:
+        return "clarify" if state.get("clarify") else "agent"
+
+    def clarify(state: AssistantState) -> AssistantState:
+        node_event("clarify_topic")
+        ctx.emit(
+            "runtime.state_transition",
+            {"from": "running", "to": "completed", "reason": "topic_required"},
+        )
+        ctx.persist({"role": "assistant", "content": radar_routing.CLARIFY_ANSWER})
+        storeio.update_run_status(ctx.store, ctx.run_id, "completed")
+        return {"status": "completed", "answer": radar_routing.CLARIFY_ANSWER}
 
     def agent(state: AssistantState) -> AssistantState:
         status = storeio.get_run_status(ctx.store, ctx.run_id)
@@ -577,6 +676,15 @@ def build_graph(ctx: _Ctx) -> Any:
                         tool=call["name"],
                     ),
                 )
+            if call["name"] == radar_routing.SEARCH_TOOL and '"topic_required"' in content:
+                ctx.topic_required = True  # 검색하지 않았으므로 카드도 만들지 않는다
+            elif not reused and spec.is_skill_tool(call["name"]):
+                if call["name"] == radar_routing.SEARCH_TOOL:
+                    parsed = storeio.loads_json(content, {}) if ok else {}
+                    ctx.radar_results.append(parsed or {"status": "error"})
+                ctx.cards.add_result(call["name"], content, ok)
+                if call["name"] == install_grounding.STATUS_TOOL:
+                    ctx.status_tool_used = True
             if not reused:  # 같은 근거를 검증 문맥에 두 번 넣지 않는다
                 ctx.evidence.append(
                     f"[{call['name']}] "
@@ -616,6 +724,15 @@ def build_graph(ctx: _Ctx) -> Any:
         answer = str(state.get("answer") or "")
         corrections = int(state.get("corrections") or 0)
         assert ctx.registry is not None
+        status_answer = _install_status_answer(ctx, str(state.get("task") or ""), answer)
+        if status_answer is not None:  # 모델 초안은 버린다 — 검증 모델 판정에도 의존하지 않는다
+            node_event(
+                "verify",
+                passed=True,
+                category=install_grounding.CATEGORY,
+                attempt=corrections,
+            )
+            return {"answer": status_answer, "server_answer": True, "retry": False}
         checked = ctx.registry.ground_conversation_answer(answer)
         diagnostic = ctx.registry.grounding_diagnostics()
         if diagnostic.get("reason") != "not_conversation":
@@ -628,6 +745,44 @@ def build_graph(ctx: _Ctx) -> Any:
             return {"answer": checked, "retry": False}
         if diagnostic.get("valid"):
             answer = checked
+        if ctx.topic_required:  # 검색어가 주제가 아니었음 — 서버가 되묻는다
+            node_event("verify", passed=True, category="clarify", attempt=corrections)
+            return {"answer": radar_routing.CLARIFY_ANSWER, "server_answer": True, "retry": False}
+        if _contradicts_binding(ctx, answer):  # 검증 모델 판정과 무관하게 내보내지 않는다
+            node_event("verify", passed=False, category="capability", attempt=corrections)
+            if radar_routing.is_topicless_discovery(str(state.get("task") or "")):
+                return {
+                    "answer": radar_routing.CLARIFY_ANSWER,
+                    "server_answer": True,
+                    "retry": False,
+                }
+            if corrections >= MAX_CORRECTIONS or state.get("final_pass"):
+                return {
+                    "answer": radar_routing.FALLBACK_ANSWER,
+                    "server_answer": True,
+                    "retry": False,
+                }
+            return {
+                "messages": [
+                    *(state.get("messages") or []),
+                    {"role": "assistant", "content": answer},
+                    {"role": "user", "content": radar_routing.CORRECTION},
+                ],
+                "corrections": corrections + 1,
+                "answer": "",
+                "retry": True,
+            }
+        if ctx.radar_results and all(e.startswith("[radar_search]") for e in ctx.evidence):
+            node_event("verify", passed=True, category="server_search", attempt=corrections)
+            found = list(ctx.cards.cards.values())
+            picked = [c for c in found if c.get("kind") in ("radar_repo", "catalog_candidate")]
+            return {
+                "answer": radar_routing.search_answer(
+                    ctx.radar_results, picked, other_cards=len(found) > len(picked)
+                ),
+                "server_answer": True,
+                "retry": False,
+            }
         if not ctx.evidence and _is_plain_notice(answer):  # 도구 없는 정책 안내 — 검증 모델 생략
             node_event("verify", passed=True, category="notice", attempt=corrections)
             return {"answer": answer, "retry": False}
@@ -708,7 +863,19 @@ def build_graph(ctx: _Ctx) -> Any:
     def finish(state: AssistantState) -> AssistantState:
         answer = str(state.get("answer") or NOT_FOUND_ANSWER)
         assert ctx.registry is not None
-        answer = _strip_body_refs(ctx.registry.ground_conversation_answer(answer))
+        if not state.get("server_answer"):
+            answer = _strip_body_refs(ctx.registry.ground_conversation_answer(answer))
+        if ctx.cards.used:
+            # 검증을 통과한 답에만 카드를 붙인다.
+            # 근거 없음·검증 불가 답에는 초안 카드를 남기지 않는다.
+            verified = answer not in {NOT_FOUND_ANSWER, VERIFY_UNAVAILABLE_ANSWER}
+            ctx.emit(
+                skill_cards.EVENT_TYPE,
+                ctx.cards.envelope(
+                    ctx.run_id, attach=verified,
+                    withheld_reason="" if verified else "answer_not_verified",
+                ),
+            )  # fmt: skip
         ctx.emit(
             "runtime.state_transition",
             {"from": "running", "to": "completed", "reason": "final_answer"},
@@ -726,6 +893,7 @@ def build_graph(ctx: _Ctx) -> Any:
     graph.add_node("verify", verify)
     graph.add_node("finish", finish)
     graph.add_node("refuse", refuse)
+    graph.add_node("clarify", clarify)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges(
         "guard",
@@ -733,8 +901,11 @@ def build_graph(ctx: _Ctx) -> Any:
         {"bind_viewer": "bind_viewer", "bind_operator": "bind_operator", "refuse": "refuse"},
     )
     graph.add_edge("refuse", END)
-    graph.add_edge("bind_viewer", "agent")
-    graph.add_edge("bind_operator", "agent")
+    for bound_node in ("bind_viewer", "bind_operator"):
+        graph.add_conditional_edges(
+            bound_node, after_bind, {"clarify": "clarify", "agent": "agent"}
+        )
+    graph.add_edge("clarify", END)
     graph.add_conditional_edges(
         "agent", after_agent, {"tools": "tools", "verify": "verify", "stop": END}
     )
@@ -781,6 +952,12 @@ def _initial_messages(ctx: _Ctx, task: str, resume: bool) -> list[dict[str, Any]
         # 재시도(resume)일 때 이 run의 미완료 진행분은 버리고 처음부터 다시 한다.
         messages.extend(_session_memory(rows, ctx.run_id))
         ctx.prior_answers = _prior_answers(ctx, rows)
+        ctx.status_queried_before = bool(_status_runs(rows, ctx.run_id))
+        ctx.radar_searched_before = any(
+            str(r.get("run_id") or "") != ctx.run_id
+            and radar_routing.SEARCH_TOOL in str(r.get("tool_calls") or "")
+            for r in rows
+        )
     # 질문은 실행을 만들 때(storeio.create_runtime_run) 이미 저장했다 — 여기서 또 저장하면
     # 다음 질문부터 이력에 두 번씩 들어갔다(2026-12-11 실측 146실행 중 145건).
     messages.append({"role": "user", "content": task})
@@ -822,6 +999,16 @@ def _session_memory(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, A
     return out
 
 
+def _status_runs(rows: list[dict[str, Any]], run_id: str) -> set[str]:
+    """이 세션에서 개인 설치 상태를 조회한 앞 실행들."""
+    return {
+        str(r.get("run_id") or "")
+        for r in rows
+        if str(r.get("run_id") or "") != run_id
+        and install_grounding.STATUS_TOOL in str(r.get("tool_calls") or "")
+    }
+
+
 def _passed_verify(ctx: _Ctx, run_id: str) -> bool:
     """그 실행의 마지막 검증이 통과였는가(검증 모델 판정 기준)."""
     try:
@@ -856,7 +1043,10 @@ def _prior_answers(ctx: _Ctx, rows: list[dict[str, Any]]) -> list[str]:
             finals[rid] = content
     picked: list[str] = []
     skipped = 0
+    stale_status = _status_runs(rows, ctx.run_id)
     for rid in reversed(list(finals)):
+        if rid in stale_status:  # 설치 상태는 시점 의존 — 앞 답을 근거로 쓰지 않는다
+            continue
         if len(picked) >= _PRIOR_ANSWER_LIMIT:
             break
         answer = finals[rid]

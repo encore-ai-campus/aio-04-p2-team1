@@ -6,6 +6,7 @@ import { errorKey, splitEvidence } from "../features/assistant/model";
 import { useRunStream } from "../features/assistant/useRunStream";
 import { LogoMark } from "./icons";
 import { MarkdownText } from "./MarkdownText";
+import { AnswerSkillCards, skillCardsIntro } from "../features/assistant/AnswerSkillCards";
 
 interface ChatMessage {
   id: string;
@@ -17,7 +18,7 @@ interface ChatMessage {
 }
 
 /** 한 번의 답변 — GET /runtime/runs/{id}/stream으로 진행 안내를 보이고 완료되면 답변을 표시한다. */
-function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
+export function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
   const stream = useRunStream(runId);
   const failed =
     stream.error ||
@@ -40,12 +41,15 @@ function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
     );
   }
   const { body, evidence } = splitEvidence(stream.done.answer || t("assistant.empty"));
+  const bundle=stream.done.skillCards;
+  const cardAnswer=!!bundle && bundle.run_id === runId && bundle.status === "attached" && bundle.cards.length > 0;
   return (
     <>
       <div className="chatbot-bubble-text">
-        <MarkdownText text={body} />
+        {cardAnswer ? <p>{skillCardsIntro(bundle)}</p> : <MarkdownText text={body} />}
       </div>
-      {evidence.length > 0 && (
+      <AnswerSkillCards runId={runId} bundle={stream.done.skillCards} />
+      {!cardAnswer && evidence.length > 0 && (
         <ul className="chatbot-evidence" aria-label={t("assistant.evidence")}>
           {evidence.map((e, i) => (
             <li key={i}>

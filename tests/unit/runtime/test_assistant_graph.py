@@ -443,7 +443,8 @@ def test_spec_prompt_notice_and_descriptions_reach_the_model(store, monkeypatch)
     assert sent[0]["role"] == "system" and "## 2-2. 스킬레이더 영역" in sent[0]["content"]
     notice = sent[1]
     assert notice["role"] == "system" and "오늘(한국 시간):" in notice["content"]
-    assert "스킬레이더: 아직 연결되지 않음" in notice["content"]
+    # 2026-12-13 스킬 도구 묶임
+    assert "skill_list_own" in notice["content"].split("스킬레이더:")[1]
     assert "본인 범위만" in notice["content"]
     desc = {t["function"]["name"]: t["function"]["description"] for t in provider.calls[0]["tools"]}
     assert "conversation_read_own에 넘겨" in desc["conversation_search_own"]

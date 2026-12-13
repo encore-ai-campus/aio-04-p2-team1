@@ -8,11 +8,27 @@ from agentcenter.runtime import assistant_spec as spec
 from agentcenter.runtime.conversation.setup import _TOOL_DEFS
 
 
-def test_role_binding_monitor_only_today() -> None:
-    assert spec.tools_for_role("viewer") == spec.MONITOR_TOOLS_OWN
-    assert spec.tools_for_role("approver") == spec.MONITOR_TOOLS_OWN
-    assert spec.tools_for_role("operator") == spec.MONITOR_TOOLS_OWN + spec.MONITOR_TOOLS_ADMIN
+def test_role_binding_monitor_and_skill_tools() -> None:
+    own = spec.MONITOR_TOOLS_OWN + spec.SKILL_TOOLS_OWN
+    assert spec.tools_for_role("viewer") == own
+    assert spec.tools_for_role("approver") == own
+    admin = spec.MONITOR_TOOLS_ADMIN + spec.SKILL_TOOLS_ADMIN
+    assert spec.tools_for_role("operator") == own + admin
     assert "rag_search" not in spec.tools_for_role("operator")  # 대상 문서 0건 — 제외
+    # 2026-12-13: 스킬 조회 도구는 본인·공용만이라 관리자 묶음을 더하지 않는다.
+    assert spec.SKILL_TOOLS_ADMIN == []
+
+
+def test_skill_tools_are_declared_read_only_and_radar_described() -> None:
+    from agentcenter.runtime.tool_policy import TOOL_MIN_ROLE, USER_BOUND_TOOLS
+
+    for name in spec.SKILL_TOOLS_OWN:
+        assert name in _TOOL_DEFS, name
+        assert spec.is_skill_tool(name)
+        assert name in TOOL_MIN_ROLE and TOOL_MIN_ROLE[name] == "viewer"
+        assert name in USER_BOUND_TOOLS
+        assert spec.tool_description(name, "").startswith("[스킬레이더]")
+        assert _TOOL_DEFS[name][0].startswith("[스킬레이더]")
 
 
 def test_every_monitor_tool_is_declared() -> None:
@@ -31,10 +47,13 @@ def test_skill_tools_plug_in_by_list(monkeypatch: pytest.MonkeyPatch) -> None:
     assert spec.is_skill_tool("radar_trending") and not spec.is_skill_tool("monitor_runs_own")
 
 
-def test_notice_marks_skill_radar_unconnected_and_scope() -> None:
+def test_notice_marks_skill_radar_unconnected_and_scope(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spec, "SKILL_TOOLS_OWN", [])
     viewer = spec.bound_tools_notice(spec.tools_for_role("viewer"))
     assert "스킬레이더: 아직 연결되지 않음" in viewer
     assert "본인 범위만" in viewer
+    bound = spec.bound_tools_notice(spec.tools_for_role("viewer") + ["radar_search"])
+    assert "스킬레이더: radar_search" in bound
     op = spec.bound_tools_notice(spec.tools_for_role("operator"))
     assert "본인 + 조직 범위" in op
     both = spec.bound_tools_notice([*spec.MONITOR_TOOLS_OWN, "radar_trending"])
@@ -106,7 +125,7 @@ def test_boundary_notices_are_verbatim_in_the_prompt() -> None:
 def test_prompt_lists_wrong_body_reference_examples() -> None:
     for example in ('"(턴 94)"', '"(110번 턴)"', '"689e67f0 세션에서"', "답 맨 끝에 한 번만"):
         assert example in spec.PROMPT
-    assert len(spec.LEGACY_PROMPT_SHA256) == 7
+    assert len(spec.LEGACY_PROMPT_SHA256) == 10  # 2026-12-13 레이더 되묻기 규칙 전 판 추가
 
 
 def test_today_label_matches_notice() -> None:

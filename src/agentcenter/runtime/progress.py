@@ -18,6 +18,11 @@ _TOOL_LABELS: tuple[tuple[str, str], ...] = (
     ("monitor_runs", "실행 기록을 조회하는 중"),
     ("monitor_usage", "사용량을 조회하는 중"),
     ("org_members", "조직 구성원을 조회하는 중"),
+    ("skill_list", "Skill 목록을 조회하는 중"),
+    ("skill_detail", "Skill 상세를 조회하는 중"),
+    ("skill_compare", "설치본과 후보를 비교하는 중"),
+    ("skill_install", "설치 정보를 확인하는 중"),
+    ("radar_search", "레이더 후보를 찾는 중"),
 )
 _DEFAULT_TOOL_LABEL = "도구를 실행하는 중"
 

@@ -1,0 +1,130 @@
+{
+  "contract": "assistant-skill-cards-v1",
+  "status": "implemented_unverified",
+  "date": "2026-12-13",
+  "owner": "Claude Code (backend/runtime)",
+  "scope": "Per-answer structured Skill cards for the Assistant (stages 1-3 of docs/v1.0.5/23). Read-only. No in-chat install/consent (stage 5) and no semantic search (stage 4).",
+  "source_of_truth": [
+    "src/agentcenter/runtime/skill_tools.py",
+    "src/agentcenter/runtime/skill_cards.py",
+    "src/agentcenter/api/routers/runtime/skill_cards.py",
+    "src/agentcenter/api/routers/runtime/stream.py",
+    "src/agentcenter/api/routers/runtime/sessions.py"
+  ],
+  "tools": {
+    "common": {
+      "side_effect": "read",
+      "permission_scope": "runtime:read",
+      "min_role": "viewer",
+      "user_bound": true,
+      "context": "actor user:<id> from the run; active membership rechecked on every call (authorize_user). API-key runs cannot start the Assistant.",
+      "ownership": "machines.owner_user_id == actor user id; unowned machines are never own; foreign/other-org/unowned machines return the same not-found shape",
+      "registration": "conversation/setup._TOOL_DEFS + assistant_spec.SKILL_TOOLS_OWN + tool_policy.TOOL_MIN_ROLE/USER_BOUND_TOOLS; ensure_assistant_agent creates rows and upgrades the stored Assistant tool list and untouched prompt"
+    },
+    "skill_list_own": {"input": {"query": "string<=100?", "machine_id": "string<=128? (must be own)", "limit": "int 1..20?"}},
+    "skill_detail_own": {"input": {"machine_id": "string<=128", "source_id": "string<=256", "name": "string<=128"}},
+    "radar_search": {"input": {"query": "string<=100", "limit": "int 1..20?"}, "gate": "radar-access-v1 (own collector connected); otherwise status=collector_required with no data", "channels": {"radar": "radar_items last 30 days, latest row per repo, keyword_contains", "catalog": "stored org Skill assets, keyword BM25F (skill-candidates-v1)"}, "semantic_search": "not_connected"},
+    "skill_compare_own": {"input": {"machine_id": "string (own)", "repo": "owner/name"}, "classification": ["same_package", "possible_similar", "undetermined", "not_installed"], "basis": "same_package = exact package_sha256 on that machine (radar_skill_cards link + canonical digest); possible_similar = same folder name, different digest; undetermined = no package identity; names/keywords never yield same_package"},
+    "skill_install_target_own": {"input": {"repo": "owner/name", "skill_path": "string<=300", "machine_id": "string (own)", "source_id": "string<=64"}, "executes": "nothing (no import/scan/consent/operation)"},
+    "skill_install_status_own": {"input": {"consent_id": "string<=64?", "limit": "int 1..20?"}, "enforces": "consent.organization_id == org AND consent.user_id == actor", "executes": "nothing"}
+  },
+  "delivery": {
+    "storage": "one event type runtime.skill_cards per run, written by the graph finish node only when skill tools were used",
+    "stream": "GET /api/v1/runtime/runs/{run_id}/stream -> done frame adds skill_cards (envelope|null) and structured_contracts ['assistant-skill-cards-v1']; existing fields unchanged; no progress frame for card events",
+    "read": "GET /api/v1/runtime/runs/{run_id}/skill-cards -> {run_id,status,skill_cards,structured_contracts}; access like stream (same org; run creator or operator; else 404); skill_cards null unless run status completed",
+    "history": "GET /api/v1/runtime/sessions/{sid}/messages -> skill_cards on the last final assistant message (no tool_calls) of each run that has a card event; key absent otherwise",
+    "refresh": "GET /api/v1/runtime/skill-cards/install-status/{consent_id} -> {contract, snapshot:false, card}; user session only (403 user_session_required); same org AND consenting user else 404 not_found; read-only",
+    "null_vs_empty": "skill_cards null = no structured result for this answer (no skill tool used, older run, not completed). Envelope status empty = tools ran but nothing to show (see notices). withheld = not shown (see withheld_reason)."
+  },
+  "envelope": {
+    "contract": "assistant-skill-cards-v1",
+    "run_id": "string",
+    "bundle_id": "<run_id>:skill_cards (stable per answer)",
+    "status": "attached | empty | withheld",
+    "withheld_reason": "null | answer_not_verified | access_revoked | user_session_required",
+    "snapshot": "true (cards are the lookup taken while answering, not current state)",
+    "observed_at": "ISO time the bundle was assembled",
+    "cards": "array (<= 30), unique by key",
+    "notices": "array (<= 12) of {tool, status, reason|null}; status in collector_required | machine_not_found | candidates_not_requested | candidates_not_ready | candidate_not_found | not_found | empty | truncated | partial | error",
+    "truncated": "bool (more than 30 cards collected)",
+    "limits": {"max_cards": 30, "max_notices": 12},
+    "redacted_count": "int, cards removed by read-time revalidation for this reader"
+  },
+  "attach_policy": "Cards are built from tool results that passed server permission checks, never from model text. Attached only when the final answer passed the verifier; NOT_FOUND / VERIFY_UNAVAILABLE answers store status=withheld with no cards/notices. Failed/cancelled runs have no envelope.",
+  "read_time_revalidation": {
+    "reader": "session user of the request (operators reading another user's run get no own_skill/comparison/install cards)",
+    "membership": "inactive or missing -> withheld access_revoked; no user session -> withheld user_session_required",
+    "own_skill": "machine must still be owned by reader; adds current_state present|changed|missing (current package digest vs card)",
+    "candidate_comparison": "local_target.machine_id owned by reader",
+    "install_target": "machine_id owned by reader",
+    "install_status": "consent org == org AND consent.user_id == reader",
+    "radar_repo": "radar-access-v1 allowed for reader at read time",
+    "catalog_candidate": "org member",
+    "unknown_kind": "dropped"
+  },
+  "cards": {
+    "own_skill": {
+      "key": "own_skill:<machine_id>:<source_id>:<name>",
+      "identity": {"machine_id": "string", "source_id": "string", "name": "string"},
+      "machine_name": "string|null", "enabled": "bool", "version": "string|null",
+      "description": {"text": "string|null (untrusted, <=300)", "provenance": "skill_frontmatter"},
+      "description_ko": "null | {text, basis: generated|asset_match|original_korean}",
+      "package": {"sha256": "64-hex|null", "identifiable": "bool"},
+      "inspection": {"state": "uninspected|no_findings|risk|partial", "risk": "string|null", "completeness": "string|null", "finding_count": "int|null", "stale": "bool", "uninspected_reason": "string|null", "inspected_at": "string|null"},
+      "observed_at": "inventory synced_at|null",
+      "detail": "bool (true when from skill_detail_own; adds file_count, license)",
+      "current_state": "present|changed|missing (read time only)",
+      "navigation": {"target": "skill_manager", "machine_id": "", "source_id": "", "name": "", "package_sha256": "64-hex|null"}
+    },
+    "radar_repo": {
+      "key": "radar_repo:<repo>", "repo": "owner/name", "url": "https://github.com/... or null",
+      "platform": "string|null", "collected_date": "YYYY-MM-DD|null", "stars": "int|null", "license": "string|null",
+      "topics": "string[] <=10", "description": "string|null (untrusted)",
+      "match": {"method": "keyword_contains", "fields": "name|description|topics|summary"},
+      "install_ready": false,
+      "navigation": {"target": "radar", "repo": "owner/name", "commit": null, "path": null}
+    },
+    "catalog_candidate": {
+      "key": "catalog_candidate:<version_id>", "name": "string|null", "asset_id": "string|null", "version_id": "string|null", "source_ref": "string|null",
+      "match": {"method": "keyword_bm25f", "rank": "int|null"}, "install_ready": false, "navigation": null
+    },
+    "candidate_comparison": {
+      "key": "candidate_comparison:<machine_id>:<repo>:<skill_path>", "repo": "owner/name", "commit_sha": "40-hex|null",
+      "skill_path": "string|null", "folder_name": "string|null", "local_target": {"machine_id": "string"}, "machine_name": "string|null (filled at read time, only for a machine the reader owns now)",
+      "classification": "same_package|possible_similar|undetermined|not_installed", "basis": "string|null",
+      "matched_local": "[{name, source_id, enabled}] (same digest on that machine)",
+      "same_name_different_package": "source_id[]", "package_identity_available": "bool", "functional_equivalence": "unverified",
+      "navigation": "null | {target: radar_install, repo, commit: 40-hex, path} (only with a pinned commit and path)"
+    },
+    "install_target": {
+      "key": "install_target:<machine_id>:<source_id>:<repo>:<skill_path>",
+      "status": "blocked | ready_for_consent_screen", "repo": "", "commit_sha": "40-hex|null", "skill_path": "", "machine_id": "", "machine_name": "string|null (read time, reader-owned machine only)", "source_id": "",
+      "asset_version_id": "string|null", "package_sha256": "64-hex|null", "planned_folder_name": "string|null", "license_state": "string|null",
+      "blockers": "[{code}] codes: operator_required (reader role below operator when the answer was made), personal_install_disabled, unsupported_capability, not_imported, source_not_allowed, source_unavailable, target_exists, scan_required, scan_pending, scan_failed, scan_stale, risk_blocked, not_found, not_a_skill, package_unavailable, invalid_skill_name",
+      "checks": {"server_feature": "enabled|disabled", "install_capability": "verified|not_verified", "collector_install_executor": "not_checked_by_server", "requires_license_acknowledgment": "bool"},
+      "classification": "same as candidate_comparison", "navigation": "null | radar_install"
+    },
+    "install_status": {
+      "key": "install_status:<consent_id>", "consent_id": "string", "consent_state": "valid|used|expired", "expires_at": "string",
+      "machine_id": "", "machine_name": "string|null (read time; null when the reader no longer owns the machine)", "source_id": "", "planned_folder_name": "", "asset_version_id": "", "package_sha256": "64-hex|null",
+      "scan": {"scan_report_id": "", "risk": "", "completeness": ""}, "license_state": "",
+      "operation_id": "string|null", "operation_status": "string|null", "install_state": "raw install.state",
+      "display": "not_started | processing | failed | awaiting_inventory | verified_installed | inventory_mismatch | unknown",
+      "display_rule": "verified_installed only from server inventory check; completed operation without inventory match is processing/awaiting_inventory; collector wait vs file install are never distinguished",
+      "observed_at": "string", "refresh": {"method": "GET", "path": "/api/v1/runtime/skill-cards/install-status/<consent_id>"}, "navigation": null
+    }
+  },
+  "untrusted_fields": ["description.text", "description_ko.text", "radar_repo.description", "radar_repo.topics", "names", "folder_name", "skill_path", "source_ref"],
+  "ui_rules": [
+    "Render text fields as text only (no HTML/Markdown links from them).",
+    "Build hashes from navigation identifiers only; navigation is a selection hint, not authorization or consent. Destination screens re-verify with existing APIs.",
+    "No navigation for radar_repo except repository browse; radar_install only when commit is 40-hex.",
+    "No install/consent buttons in cards; refresh install_status with the refresh path only."
+  ],
+  "known_limits": [
+    "GET /runtime/runs/{id}/events (creator/operator) returns the raw runtime.skill_cards payload without read-time revalidation, same as other runtime events.",
+    "Existing organizations need POST /api/v1/runtime/conversation-agents/ensure (operator) to create the six tool rows and upgrade the stored Assistant; not executed against any server.",
+    "Radar search needs the reader's own collector connected (radar-access-v1).",
+    "Cards are not re-verified against the answer text sentence by sentence; the verifier checks the answer against the same tool results."
+  ]
+}

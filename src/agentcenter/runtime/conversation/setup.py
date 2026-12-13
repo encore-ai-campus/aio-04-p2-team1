@@ -259,6 +259,71 @@ _ORG_MEMBERS_SCHEMA = {
     "additionalProperties": False,
 }
 
+_SKILL_MACHINE = {"type": "string", "maxLength": 128, "description": "본인 소유 기기 아이디"}
+_SKILL_SOURCE = {
+    "type": "string", "maxLength": 256, "description": "소스 아이디(codex·claude·agents 등)"
+}  # fmt: skip
+_SKILL_LIMIT = {"type": "integer", "minimum": 1, "maximum": 20}
+_SKILL_LIST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "maxLength": 100, "description": "이름·설명 부분 일치"},
+        "machine_id": {**_SKILL_MACHINE, "description": "한 기기만 볼 때(본인 소유여야 함)"},
+        "limit": _SKILL_LIMIT,
+    },
+    "additionalProperties": False,
+}
+_SKILL_DETAIL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "machine_id": _SKILL_MACHINE,
+        "source_id": _SKILL_SOURCE,
+        "name": {"type": "string", "maxLength": 128},
+    },
+    "required": ["machine_id", "source_id", "name"],
+    "additionalProperties": False,
+}
+_RADAR_SEARCH_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "query": {"type": "string", "maxLength": 100, "description": "검색 키워드"},
+        "limit": _SKILL_LIMIT,
+    },
+    "required": ["query"],
+    "additionalProperties": False,
+}
+_SKILL_COMPARE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "machine_id": _SKILL_MACHINE,
+        "repo": {"type": "string", "maxLength": 200, "description": "owner/name"},
+    },
+    "required": ["machine_id", "repo"],
+    "additionalProperties": False,
+}
+_SKILL_INSTALL_TARGET_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "repo": {"type": "string", "maxLength": 200, "description": "owner/name"},
+        "skill_path": {
+            "type": "string", "maxLength": 300, "description": "저장소 안 Skill 폴더 경로"
+        },  # fmt: skip
+        "machine_id": _SKILL_MACHINE,
+        "source_id": _SKILL_SOURCE,
+    },
+    "required": ["repo", "skill_path", "machine_id", "source_id"],
+    "additionalProperties": False,
+}
+_SKILL_INSTALL_STATUS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "consent_id": {"type": "string", "maxLength": 64, "description": "개인 설치 동의 아이디"},
+        "limit": _SKILL_LIMIT,
+    },
+    "additionalProperties": False,
+}
+
+
 _TOOL_DEFS = {
     # name: (description, schema)
     "conversation_read_own": ("본인 대화 세션만 조회", _READ_SCHEMA),
@@ -306,6 +371,32 @@ _TOOL_DEFS = {
         )
         for suffix, scope_label in (("own", "본인 소유 머신:"), ("admin", "조직 전체:"))
     },
+    # 2026-12-13 스킬레이더 연결 — 조회 전용. 실행은 runtime/skill_tools.py.
+    "skill_list_own": (
+        "[스킬레이더] 본인 소유 기기의 Skill 목록(이름·설명 요약·기기·소스·검사 상태)",
+        _SKILL_LIST_SCHEMA,
+    ),
+    "skill_detail_own": (
+        "[스킬레이더] 본인 기기 Skill 한 건의 상세(machine_id·source_id·name)",
+        _SKILL_DETAIL_SCHEMA,
+    ),
+    "radar_search": (
+        "[스킬레이더] 레이더 수집분·저장된 Skill 자산에서 검색어 키워드 일치 항목 검색",
+        _RADAR_SEARCH_SCHEMA,
+    ),
+    "skill_compare_own": (
+        "[스킬레이더] 레이더 저장소 설치 후보와 본인 기기 설치본 비교"
+        "(동일 패키지/유사 가능성/판단 불가)",
+        _SKILL_COMPARE_SCHEMA,
+    ),
+    "skill_install_target_own": (
+        "[스킬레이더] 레이더 후보의 개인 설치 확인 정보(실행 없음, 차단 사유 포함)",
+        _SKILL_INSTALL_TARGET_SCHEMA,
+    ),
+    "skill_install_status_own": (
+        "[스킬레이더] 본인 개인 설치 요청의 읽기 전용 상태(재시도·실행 없음)",
+        _SKILL_INSTALL_STATUS_SCHEMA,
+    ),
 }
 
 MONITOR_AGENT_NAME = "Monitoring Assistant"

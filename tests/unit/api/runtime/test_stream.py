@@ -94,6 +94,8 @@ def test_stream_order_done_answer_and_no_leak(api_env, monkeypatch) -> None:
         assert frames[-1][1] == {
             "run_id": run_id, "status": "completed", "answer": "답변 본문입니다", "error_code": "",
             "citations": [],  # 근거 줄 없는 답 — 빈 목록(2026-12-11 원문 근거 설명 추가)
+            # 2026-12-13 assistant-skill-cards-v1 — 카드 이벤트 없는 답은 null
+            "skill_cards": None, "structured_contracts": ["assistant-skill-cards-v1"],
         }  # fmt: skip
         # 진행 프레임에는 답변·도구 인자가 없다
         assert "답변 본문" not in "".join(json.dumps(d) for e, d, _ in frames if e == "progress")

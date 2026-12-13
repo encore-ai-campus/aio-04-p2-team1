@@ -56,6 +56,12 @@ SECRET_BLOCK_SEVERITIES = frozenset({"high", "critical"})
 _ACTIVE = ("reading", "queued", "running")
 _DONE = ("completed", "partial")
 
+# 자동 접수 제한 — 실패한 스킬이 매 sync마다 일일 상한을 소모하지 않게 한다.
+AUTO_RETRY_BACKOFF = timedelta(hours=6)
+AUTO_RETRY_WINDOW = timedelta(days=7)
+AUTO_RETRY_MAX_FAILURES = 3
+ACTIVE_ELSEWHERE_TTL = timedelta(hours=1)
+
 
 class GenerationError(Exception):
     """Request refused before any model call; the router maps it to an HTTP error."""
@@ -428,7 +434,8 @@ def auto_enqueue_local(
     sync은 수집 파이프라인이므로 번역 불가가 sync을 실패시키면 안 된다 —
     개별 거부(미설정·검사 부재·비밀 findings·일일 상한 등)는 (None, False)로
     조용히 건너뛴다. 같은 digest의 활성/완료 행은 _enqueue_local_impl이
-    재사용해 중복 접수되지 않는다."""
+    재사용해 중복 접수되지 않는다. 실패한 스킬은 AUTO_RETRY_BACKOFF 간격으로,
+    AUTO_RETRY_WINDOW 안에서 AUTO_RETRY_MAX_FAILURES회까지만 다시 접수한다."""
     if not private_skills_allowed(settings):
         return None, False
     try:
@@ -441,6 +448,7 @@ def auto_enqueue_local(
             name=name,
             package_sha256=package_sha256,
             requested_by=requested_by,
+            automatic=True,
         )
     except GenerationError as e:
         logger.debug(
@@ -460,7 +468,9 @@ def _enqueue_local_impl(
     name: str,
     package_sha256: str,
     requested_by: str,
+    automatic: bool = False,
 ) -> tuple[dict[str, Any], bool]:
+    """(row, created). created=True means a new request that will send text to the model."""
     if not korean_transfer_allowed(settings):
         raise GenerationError(409, "llm_not_configured", "model transfer is not configured")
     skill = store.get_local_skill(
@@ -488,6 +498,19 @@ def _enqueue_local_impl(
         and existing.get("status") in (*_ACTIVE, *_DONE)
     ):
         return existing, False
+    # 같은 조직의 같은 패키지 해시는 같은 SKILL.md — 결과를 복제해 다시 보내지 않는다.
+    donor = store.find_local_korean_donor(organization_id, digest, config_version=CONFIG_VERSION)
+    if donor is not None:
+        copied = store.copy_local_korean(
+            donor, machine_id=machine_id, source_id=source_id, name=name,
+            requested_by=requested_by,
+        )
+        return copied, False
+    if automatic:
+        _check_auto_retry(
+            store, organization_id, machine_id=machine_id, source_id=source_id,
+            name=name, digest=digest,
+        )
     cap = int(getattr(settings, "korean_private_daily_cap", 20))
     if store.count_local_korean_requests_since(organization_id, _utc_midnight_iso()) >= cap:
         raise GenerationError(429, "private_daily_cap", "daily local generation cap reached",
@@ -502,6 +525,39 @@ def _enqueue_local_impl(
         requested_by=requested_by,
     )
     return row, True
+
+
+def _check_auto_retry(
+    store: Store,
+    organization_id: str,
+    *,
+    machine_id: str,
+    source_id: str,
+    name: str,
+    digest: str,
+) -> None:
+    """Automatic path only: wait for a same-digest request elsewhere and back off failures."""
+    now = _now()
+    if store.has_active_local_korean(
+        organization_id, digest, config_version=CONFIG_VERSION,
+        since_iso=(now - ACTIVE_ELSEWHERE_TTL).isoformat(),
+    ):
+        # 다른 머신·소스에서 생성 중 — 다음 sync가 그 결과를 복제한다.
+        raise GenerationError(409, "generation_in_progress", "same package is being generated")
+    failures = store.list_local_korean_failure_times(
+        organization_id,
+        machine_id=machine_id,
+        source_id=source_id,
+        name=name,
+        package_sha256=digest,
+        config_version=CONFIG_VERSION,
+        since_iso=(now - AUTO_RETRY_WINDOW).isoformat(),
+    )
+    if failures and (
+        len(failures) >= AUTO_RETRY_MAX_FAILURES
+        or failures[0] >= (now - AUTO_RETRY_BACKOFF).isoformat()
+    ):
+        raise GenerationError(429, "auto_retry_backoff", "recent generation failures")
 
 
 def on_skill_doc_result(store: Store, op_row: dict[str, Any]) -> None:

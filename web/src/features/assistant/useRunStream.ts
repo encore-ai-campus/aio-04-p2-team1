@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { decodeFrame, takeSseFrames } from "./model";
+import type { SkillCardBundle } from "./skill-cards";
 
 export interface RunStreamState {
   label: string;
-  done: { status: string; answer: string; errorCode: string } | null;
+  done: { status: string; answer: string; errorCode: string; skillCards?: SkillCardBundle | null; structuredContracts?: string[] } | null;
   /** 연결·시간 초과 등 스트림 자체의 오류 코드. */
   error: string;
 }
@@ -45,11 +46,13 @@ export function useRunStream(runId: string | null): RunStreamState {
         let buffer = "";
         for (;;) {
           const { value, done } = await reader.read();
+          if (ctrl.signal.aborted) return;
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
           const { frames, rest } = takeSseFrames(buffer);
           buffer = rest;
           for (const frame of frames) {
+            if (finished || ctrl.signal.aborted) break;
             const ev = decodeFrame(frame);
             if (!ev) continue;
             if (ev.kind === "progress") {
@@ -57,7 +60,7 @@ export function useRunStream(runId: string | null): RunStreamState {
               setState((s) => ({ ...s, label: ev.label }));
             } else if (ev.kind === "done") {
               finished = true;
-              setState({ label: "", done: { status: ev.status, answer: ev.answer, errorCode: ev.errorCode }, error: "" });
+              setState({ label: "", done: { status: ev.status, answer: ev.answer, errorCode: ev.errorCode, skillCards:ev.skillCards, structuredContracts:ev.structuredContracts }, error: "" });
             } else {
               finished = true;
               setState((s) => ({ ...s, label: "", error: ev.code || "generic" }));
