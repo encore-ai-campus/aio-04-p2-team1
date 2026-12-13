@@ -272,22 +272,30 @@ class SkillOpsEngine:
         recovery.checked(self._dirs[source_id], target)
         if target.is_symlink() or not target.is_file():
             raise ValueError("SKILL.md missing or not a regular file")
-        if target.stat().st_size > SKILL_DOC_MAX_BYTES:
-            raise ValueError("SKILL.md exceeds the translation size limit")
         with target.open("rb") as f:
-            data = f.read(SKILL_DOC_MAX_BYTES + 1)
-        if len(data) > SKILL_DOC_MAX_BYTES or _looks_binary(data):
+            data = f.read(SKILL_DOC_MAX_BYTES)
+        if _looks_binary(data):
             raise ValueError("SKILL.md is not a bounded text file")
+        # 상한을 넘는 문서는 끝을 잘라 보낸다 — frontmatter·개요는 선두에 있어
+        # 설명·사용법 생성에 충분하고, 잘린 꼬리 때문에 문서 전체를 번역 불가로
+        # 버리는 것보다 낫다.
+        truncated = target.stat().st_size > len(data)
         try:
             text = data.decode("utf-8")
-        except UnicodeDecodeError:
-            raise ValueError("SKILL.md is not utf-8 text") from None
+        except UnicodeDecodeError as e:
+            # 절단면의 멀티바이트 문자 절삭만 허용한다 — 파일을 끝까지 읽은
+            # 경우라면 절단 artifact가 있을 수 없으므로 decode 실패는 비UTF-8 거부.
+            if truncated and e.start >= len(data) - 4:
+                text = data[: e.start].decode("utf-8")
+            else:
+                raise ValueError("SKILL.md is not utf-8 text") from None
         after = package_digest(skill) or ""
         return {
             "source_id": source_id,
             "name": name,
             "text": text,
             "bytes": len(data),
+            "truncated": truncated,
             "package_sha256_before": before,
             "package_sha256_after": after,
         }
