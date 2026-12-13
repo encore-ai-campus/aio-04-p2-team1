@@ -67,6 +67,12 @@ _NO_TEMPERATURE: set[tuple[str, str]] = set()
 # `max_tokens`를 더는 받지 않는 모델(예: gpt-6-luna — max_completion_tokens 요구)은
 # 한 번 거절당하면 기억해 이후 호출부터 올바른 키로 보낸다.
 _NO_MAX_TOKENS: set[tuple[str, str]] = set()
+# reasoning이 기본인 모델(gpt-6-luna)은 chat/completions에서 함수 도구와
+# reasoning_effort를 함께 쓸 수 없다 — 거절당하면 reasoning_effort=none을
+# 명시해 도구를 쓸 수 있게 한다. 이 캐시는 complete_with_tools만 읽는다 —
+# tools=None으로 이 경로를 쓰는 호출에도 적용되지만 complete()는 무영향.
+# reasoning 없음은 비용·지연에 유리하고 도구 호출에서는 선택지가 아니라 필수다.
+_NO_REASONING_NONE: set[tuple[str, str]] = set()
 
 
 def _temperature_rejected(status: int, body: str) -> bool:
@@ -83,6 +89,13 @@ def _max_tokens_rejected(status: int, body: str) -> bool:
 def _swap_max_tokens_key(payload: dict[str, Any]) -> None:
     if "max_tokens" in payload:
         payload["max_completion_tokens"] = payload.pop("max_tokens")
+
+
+def _reasoning_tools_rejected(status: int, body: str) -> bool:
+    # "Function tools with reasoning_effort are not supported …
+    # set reasoning_effort to 'none'" — 원인(reasoning_effort)과 처방이
+    # 함께 명시될 때만. 무관한 400이 우연히 한쪽만 언급해도 오염시키지 않는다.
+    return status == 400 and "reasoning_effort" in body and "not supported" in body and "none" in body
 
 
 class LLMClient(Protocol):
@@ -320,6 +333,8 @@ class OpenAICompatClient:
             payload.pop("temperature")
         if (model.base_url, model.model) in _NO_MAX_TOKENS:
             _swap_max_tokens_key(payload)
+        if (model.base_url, model.model) in _NO_REASONING_NONE:
+            payload["reasoning_effort"] = "none"
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice
@@ -346,6 +361,18 @@ class OpenAICompatClient:
                     )
                     _NO_MAX_TOKENS.add((model.base_url, model.model))
                     _swap_max_tokens_key(payload)
+                    continue
+                if (
+                    "tools" in payload
+                    and "reasoning_effort" not in payload
+                    and _reasoning_tools_rejected(resp.status_code, resp.text)
+                ):
+                    logger.info(
+                        "llm %s rejects tools with reasoning — reasoning_effort=none 적용",
+                        model.model,
+                    )
+                    _NO_REASONING_NONE.add((model.base_url, model.model))
+                    payload["reasoning_effort"] = "none"
                     continue
                 if resp.status_code in (429, 500, 502, 503, 504) and transient < self._max_retries:
                     transient += 1
