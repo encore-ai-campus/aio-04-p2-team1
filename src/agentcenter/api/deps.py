@@ -119,6 +119,67 @@ def resolve_scope(request: Request, ctx: Any, store: Store) -> OrgScope | None:
     return None
 
 
+def resolve_explicit_org_target(
+    request: Request,
+    ctx: Any,
+    store: Store,
+    scope: OrgScope,
+    raw_organization_id: Any,
+    *,
+    min_role: str = "operator",
+) -> tuple[str | None, JSONResponse | None]:
+    """명시 enrollment 대상 조직 검증 → (organization_id, 오류).
+
+    organization_id가 None(생략/null)이면 기존 scope 규칙을 그대로 적용한다.
+    명시된 경우에는 current session org가 아니라 대상 org의 active 멤버십
+    역할을 직접 본다 — 전역 users.role 승격은 대체하지 않는다. API 키는
+    멤버십이 없으므로 명시 선택을 허용하지 않는다(권한 범위 확장 방지)."""
+    if raw_organization_id is None:
+        need = ROLE_RANK.get(min_role)
+        if need is None or ROLE_RANK.get(scope.role, -1) < need:
+            return None, ctx.err(
+                403,
+                "forbidden",
+                f"requires {min_role} role or higher",
+                request,
+            )
+        return scope.org_id, None
+    if not isinstance(raw_organization_id, str) or not raw_organization_id.strip():
+        return None, ctx.err(
+            422,
+            "validation_failed",
+            "organization_id must be a non-empty string or null",
+            request,
+            details={"field": "organization_id"},
+        )
+    target = raw_organization_id.strip()
+    if scope.kind != "session":
+        return None, ctx.err(
+            403,
+            "forbidden",
+            f"requires active {min_role} membership in the target organization",
+            request,
+        )
+    member = store.get_membership(target, scope.user_id)
+    need = ROLE_RANK.get(min_role)
+    member_rank = ROLE_RANK.get(str((member or {}).get("role") or ""), -1)
+    if (
+        need is not None
+        and _org_active(store, target)
+        and store.get_user_by_id(scope.user_id)
+        and member is not None
+        and member.get("status") == "active"
+        and member_rank >= need
+    ):
+        return target, None
+    return None, ctx.err(
+        403,
+        "forbidden",
+        f"requires active {min_role} membership in the target organization",
+        request,
+    )
+
+
 def require_org(
     request: Request,
     ctx: Any,

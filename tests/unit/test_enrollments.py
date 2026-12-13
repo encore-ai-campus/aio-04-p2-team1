@@ -520,7 +520,9 @@ def test_api_unbound_enrollment_full_flow(api_env) -> None:
             "organization_id",
             "credential",
             "recovery_epoch",
+            "cross_org_match_count",
         }
+        assert enrolled["cross_org_match_count"] == 0
         assert enrolled["organization_id"] == str(org["id"])
         machine = store.get_machine(str(enrolled["machine_id"]))
         assert machine is not None

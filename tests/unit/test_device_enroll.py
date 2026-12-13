@@ -176,6 +176,7 @@ def test_start_verify_approve_token_happy_path(store: Store, tmp_path) -> None:
             "machine_name": "studio-mac",
             "machine_os": "macOS 15",
             "organization_id": str(org["id"]),
+            "cross_org_matches": [],
         }
         c.cookies.clear()
 

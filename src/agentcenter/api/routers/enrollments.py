@@ -30,10 +30,11 @@ from ...services.connectors import (
     issue_enrollment,
     issue_install_key,
     list_install_keys,
+    live_cross_org_fingerprint_matches,
     revoke_install_key,
 )
 from ...services.installer import build_installer, validate_base_url
-from ..deps import org_resource, principal_id, require_org
+from ..deps import org_resource, principal_id, require_org, resolve_explicit_org_target
 from ..json_body import parse_json_object as _parse_json_object
 
 
@@ -56,7 +57,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         enroll 시 클라이언트 보고 machine{name,os}로 머신이 자동 생성된다
         (contracts/self-enroll.md)."""
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="")
         if denied is not None:
             return denied
         assert scope is not None
@@ -65,15 +66,25 @@ def register(app: FastAPI, ctx: Any) -> None:
         if err is not None:
             return err
         assert payload is not None
+        target_org, target_err = resolve_explicit_org_target(
+            request,
+            ctx,
+            store,
+            scope,
+            payload.get("organization_id"),
+        )
+        if target_err is not None:
+            return target_err
+        assert target_org is not None
         machine_id = str(payload.get("machine_id") or "").strip()
         if machine_id:
-            # 대상 머신은 같은 조직 스코프 — 다른 조직 머신은 404.
-            machine = org_resource(store, scope.org_id, "machine", machine_id)
+            # 대상 머신은 발급 대상 조직 스코프 — 다른 조직 머신은 404.
+            machine = org_resource(store, target_org, "machine", machine_id)
             if machine is None:
                 return ctx.err(404, "not_found", "machine not found", request)
         token, row = issue_enrollment(
             store,
-            scope.org_id,
+            target_org,
             machine_id or None,
             created_by=principal_id(scope),
         )
@@ -81,7 +92,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         ctx._audit(
             request,
             "connector_enrollment_created",
-            organization_id=scope.org_id,
+            organization_id=target_org,
             actor_type=scope.kind,
             actor_id=principal_id(scope),
             details={
@@ -109,7 +120,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         enroll 시 일회용 토큰과 동일하게 machine{name,os}로 머신이
         자동 생성되지만 키는 소비되지 않고 반복 사용 가능하다."""
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="")
         if denied is not None:
             return denied
         assert scope is not None
@@ -118,6 +129,16 @@ def register(app: FastAPI, ctx: Any) -> None:
         if err is not None:
             return err
         assert payload is not None
+        target_org, target_err = resolve_explicit_org_target(
+            request,
+            ctx,
+            store,
+            scope,
+            payload.get("organization_id"),
+        )
+        if target_err is not None:
+            return target_err
+        assert target_org is not None
         label = str(payload.get("label") or "").strip()[:200]
         ttl_days, bad_field = _optional_int(payload.get("ttl_days"), "ttl_days")
         if bad_field is not None:
@@ -140,7 +161,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         try:
             key, row = issue_install_key(
                 store,
-                scope.org_id,
+                target_org,
                 label=label,
                 created_by=principal_id(scope),
                 ttl_days=ttl_days,
@@ -158,7 +179,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         ctx._audit(
             request,
             "install_key_created",
-            organization_id=scope.org_id,
+            organization_id=target_org,
             actor_type=scope.kind,
             actor_id=principal_id(scope),
             details={
@@ -301,12 +322,14 @@ def register(app: FastAPI, ctx: Any) -> None:
             )
         # machine 페이로드는 미바인딩 토큰에서만 의미가 있다 — 바인딩
         # 토큰이면 서비스가 무시한다(계약). 검증 실패는 422 + field.
+        enrollment_context: dict[str, Any] = {}
         try:
             result = enroll_with_token(
                 store,
                 token,
                 settings=request.app.state.settings,
                 machine=payload.get("machine"),
+                enrollment_context_out=enrollment_context,
             )
         except EnrollMachineError as exc:
             return ctx.err(
@@ -330,16 +353,29 @@ def register(app: FastAPI, ctx: Any) -> None:
                 request,
             )
         connector, credential = result
+        cross_org_matches: list[dict[str, str]] = []
+        if enrollment_context.get("unbound"):
+            machine = store.get_machine(str(connector.get("machine_id") or ""))
+            cross_org_matches = live_cross_org_fingerprint_matches(
+                store,
+                str(connector.get("organization_id") or ""),
+                str((machine or {}).get("fingerprint") or ""),
+                str(enrollment_context.get("actor_principal") or ""),
+            )
+        details: dict[str, Any] = {
+            "connector_id": connector.get("id"),
+            "machine_id": connector.get("machine_id"),
+        }
+        if cross_org_matches:
+            # 감사는 건수만 남긴다 — 조직명/id/fingerprint는 조직 경계를 넘는다.
+            details["cross_org_match_count"] = len(cross_org_matches)
         ctx._audit(
             request,
             "connector_enrolled",
             organization_id=str(connector.get("organization_id") or ""),
             actor_type="connector",
             actor_id=str(connector.get("id") or ""),
-            details={
-                "connector_id": connector.get("id"),
-                "machine_id": connector.get("machine_id"),
-            },
+            details=details,
         )
         return JSONResponse(
             status_code=201,
@@ -349,5 +385,6 @@ def register(app: FastAPI, ctx: Any) -> None:
                 "organization_id": connector.get("organization_id"),
                 "credential": credential,
                 "recovery_epoch": connector.get("recovery_epoch") or "",
+                "cross_org_match_count": len(cross_org_matches),
             },
         )
