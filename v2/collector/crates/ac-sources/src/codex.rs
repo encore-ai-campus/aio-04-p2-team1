@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn title_skips_system_injected_preambles() {
         let snap = parse(&[
-            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"# AGENTS.md instructions for /repo"}]}}"#,
+            r##"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"# AGENTS.md instructions for /repo"}]}}"##,
             r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"The following is the Codex agent history"}]}}"#,
             r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"AgentCenter demo health check."}]}}"#,
             r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"  어제   작업한\n세션 알려줘 "}]}}"#,
