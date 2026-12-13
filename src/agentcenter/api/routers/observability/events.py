@@ -15,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
 from ....services import sse as sse_svc
-from ...deps import org_resource, require_org
+from ...deps import require_org
 from ...pagination import (
     LIMIT_MAX as _LIMIT_MAX,
 )
@@ -56,7 +56,10 @@ def register(app: FastAPI, ctx: Any) -> None:
                 external_run_id = run_id
 
         if machine_id:
-            if org_resource(store, scope.org_id, "machine", machine_id) is None:
+            # events는 이력 표면이다 — tombstone 머신의 과거 이벤트를
+            # machine_id로 조회하는 것은 허용하되 조직 경계는 그대로 검증한다.
+            machine = store.get_machine_including_retired(machine_id)
+            if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
                 return ctx.err(404, "not_found", "machine not found", request)
 
         raw_cursor = _q(request, "cursor", 64)

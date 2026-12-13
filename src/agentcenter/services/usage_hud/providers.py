@@ -289,6 +289,23 @@ def build_providers_view(
         r for r in store.list_usage_snapshots(organization_id)
         if not cat.is_retired(str(r.get("provider_instance") or ""))
     ]
+    # tombstone 머신의 마지막 스냅샷은 이력으로만 남긴다 — 현재 HUD에
+    # ghost 머신 카드로 다시 표시하지 않는다. hard delete 등으로 machine row가
+    # 아예 없는 레거시 행은 기존 동작을 유지해 지우지 않는다.
+    machine_cache: dict[str, dict[str, Any] | None] = {}
+    live_rows: list[dict[str, Any]] = []
+    for row in rows:
+        mid = str(row.get("machine_id") or "")
+        if not mid:
+            live_rows.append(row)
+            continue
+        if mid not in machine_cache:
+            machine_cache[mid] = store.get_machine_including_retired(mid)
+        machine = machine_cache[mid]
+        if machine is not None and machine.get("retired_at"):
+            continue
+        live_rows.append(row)
+    rows = live_rows
     if machine_id:
         rows = [r for r in rows if str(r.get("machine_id") or "") == machine_id]
     accounts = accounts_by_instance(store, organization_id)

@@ -242,8 +242,11 @@ def register(app: FastAPI, ctx: Any) -> None:
         machine_id = (request.query_params.get("machine_id") or "").strip()[:128]
         project_id = (request.query_params.get("project_id") or "").strip()[:128]
         if machine_id:
-            machine = org_resource(store, scope.org_id, "machine", machine_id)
-            if machine is None:
+            # machine_id가 명시된 조회는 마지막 스냅샷이라는 이력 표면이다 —
+            # tombstone 머신의 보존 데이터를 조회할 수 있게 하되 조직 경계는
+            # 유지한다. machine_id 없는 fleet 현재 목록은 store 쿼리가 숨긴다.
+            machine = store.get_machine_including_retired(machine_id)
+            if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
                 return ctx.err(404, "not_found", "machine not found", request)
         if project_id:
             proj = org_resource(store, scope.org_id, "project", project_id)
@@ -255,6 +258,7 @@ def register(app: FastAPI, ctx: Any) -> None:
             scope.org_id,
             machine_id=machine_id,
             project_id=project_id,
+            include_retired_machine=bool(machine_id),
         )
         # (received_at, id) DESC 키셋 — 커서는 두 값의 튜플 비교로 필터.
         if cursor is not None:

@@ -353,7 +353,9 @@ def register(app: FastAPI, ctx: Any) -> None:
         ):
             return ctx.err(422, "validation_failed", "history limit must be 1..50", request)
         if machine_id:
-            machine = store.get_machine(machine_id)
+            # skill_ops는 이력 표면이다 — tombstone 머신의 과거 op도 조회할 수
+            # 있어야 하지만 조직 경계는 live 조회와 동일하게 검증한다.
+            machine = store.get_machine_including_retired(machine_id)
             if not machine or machine.get("organization_id") != scope.org_id:
                 return ctx.err(404, "not_found", "machine not found", request)
         cursor, error = parse_cursor(request, ctx)

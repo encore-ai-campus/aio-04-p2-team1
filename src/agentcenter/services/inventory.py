@@ -410,6 +410,7 @@ def current_inventory_items(
     *,
     machine_id: str = "",
     project_id: str = "",
+    include_retired_machine: bool = False,
 ) -> list[dict[str, Any]]:
     """GET /inventory 원천 행 — 머신별 최신 스냅샷의 설치 자산만.
 
@@ -423,6 +424,7 @@ def current_inventory_items(
         organization_id,
         machine_id=machine_id,
         project_id=project_id,
+        include_retired_machine=include_retired_machine,
     )
     # 머신별 최신 스냅샷만 — received_at,id 최대 행의 snapshot_id를 채택.
     latest: dict[str, tuple[str, str]] = {}

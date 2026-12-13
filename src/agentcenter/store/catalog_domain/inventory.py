@@ -191,6 +191,7 @@ class CatalogInventoryStoreMixin:
         *,
         machine_id: str = "",
         project_id: str = "",
+        include_retired_machine: bool = False,
         limit: int = 10000,
     ) -> list[dict[str, Any]]:
         """설치 자산 + 소속 스냅샷 메타데이터 조인 목록 (GET /inventory 원천).
@@ -198,7 +199,9 @@ class CatalogInventoryStoreMixin:
         '현재 설치' 해석(머신별 최신 스냅샷 선택)·페이지네이션은 서비스
         계층 책임 — 여기서는 필터된 전체 후보를 received_at DESC,
         ia.id DESC 정렬로 반환한다. 스냅샷 컬럼은 snapshot_* 접두사로
-        구분해 installed_assets의 동명 컬럼(scope 등)과 충돌하지 않게 한다."""
+        구분해 installed_assets의 동명 컬럼(scope 등)과 충돌하지 않게 한다.
+        include_retired_machine은 명시적 tombstone 이력 조회 전용이다 — 기본
+        fleet 현재 목록에서는 retired 머신을 계속 숨긴다."""
         from ..util import _clamp_limit
 
         n = _clamp_limit(limit, default=10000, maximum=50000)
@@ -210,8 +213,12 @@ class CatalogInventoryStoreMixin:
             " s.observed_at, s.received_at"
             " FROM installed_assets ia"
             " JOIN inventory_snapshots s ON s.id = ia.snapshot_id"
+            " LEFT JOIN machines m ON m.id = s.machine_id"
+            " AND m.organization_id = ia.organization_id"
             " WHERE ia.organization_id=?"
         )
+        if not include_retired_machine:
+            sql += " AND (m.id IS NULL OR m.retired_at IS NULL)"
         params: list[Any] = [organization_id]
         if machine_id:
             sql += " AND s.machine_id=?"

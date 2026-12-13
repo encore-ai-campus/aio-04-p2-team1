@@ -359,6 +359,19 @@ class IdentityStoreMixin:
         return out
 
     def get_machine(self, machine_id: str) -> dict[str, Any] | None:
+        """live 머신 조회 — tombstone은 공개·운영 경로에서 존재하지 않는 것처럼 숨긴다."""
+        r = self._conn.execute(
+            "SELECT * FROM machines WHERE id=? AND retired_at IS NULL",
+            (machine_id,),
+        ).fetchone()
+        if not r:
+            return None
+        out = dict(r)
+        out["project_scope"] = _loads_list(out.get("project_scope") or "[]")
+        return out
+
+    def get_machine_including_retired(self, machine_id: str) -> dict[str, Any] | None:
+        """tombstone 포함 조회 — retirement 감사·내부 복구·이력 보존 확인 전용."""
         r = self._conn.execute("SELECT * FROM machines WHERE id=?", (machine_id,)).fetchone()
         if not r:
             return None
@@ -378,7 +391,7 @@ class IdentityStoreMixin:
             # 진행 중인 수동 PATCH를 409로 깨면 안 된다.
             cur = c.execute(
                 "UPDATE machines SET name=?, updated_at=?"
-                " WHERE id=? AND name<>?",
+                " WHERE id=? AND name<>? AND retired_at IS NULL",
                 (name, now, machine_id, name),
             )
         return int(getattr(cur, "rowcount", 0) or 0) > 0
@@ -451,9 +464,56 @@ class IdentityStoreMixin:
                 c.execute(sql, (machine_id,))
         return {"revoked_connectors": revoked, "consumed_enrollments": consumed}
 
+    def retire_machine(
+        self,
+        machine_id: str,
+        *,
+        reason: str,
+        replaced_by_machine_id: str = "",
+    ) -> dict[str, Any] | None:
+        """머신을 non-destructive tombstone으로 retire한다.
+
+        머신 행과 인벤토리·스킬·운영 이력은 남기고 live 조회에서만 숨긴다.
+        활성 credential과 미소비 등록 토큰은 같은 트랜잭션에서 폐기·소비해
+        retire 이후에도 구 세대 수집기가 계속 살아 있는 split-brain을 막는다.
+        반환은 폐기/소비 건수와 already_retired 여부, 대상이 없으면 None."""
+        now = cast(str, _iso(_now()))
+        with self.tx(immediate=True) as c:
+            sql = "SELECT * FROM machines WHERE id=?"
+            if self._pg:
+                sql += " FOR UPDATE"
+            row = c.execute(sql, (machine_id,)).fetchone()
+            if row is None:
+                return None
+            if row["retired_at"]:
+                return {
+                    "revoked_connectors": 0,
+                    "consumed_enrollments": 0,
+                    "already_retired": True,
+                }
+            cur = c.execute(
+                "UPDATE machines SET retired_at=?, retirement_reason=?,"
+                " replaced_by_machine_id=?, version=version+1, updated_at=?"
+                " WHERE id=? AND retired_at IS NULL",
+                (now, reason, replaced_by_machine_id, now, machine_id),
+            )
+            if int(getattr(cur, "rowcount", 0) or 0) == 0:
+                return {
+                    "revoked_connectors": 0,
+                    "consumed_enrollments": 0,
+                    "already_retired": True,
+                }
+            revoked = self._revoke_machine_connectors_tx(c, machine_id, now)
+            consumed = self._consume_machine_enrollments_tx(c, machine_id, now)
+        return {
+            "revoked_connectors": revoked,
+            "consumed_enrollments": consumed,
+            "already_retired": False,
+        }
+
     def consume_machine_enrollments(self, machine_id: str) -> int:
-        """머신에 바인딩된 미소비 등록 토큰 전부 소비 처리 — 삭제된 머신에
-        새 커넥터 자격증명이 발급되는 경로를 끊는다."""
+        """머신에 바인딩된 미소비 등록 토큰 전부 소비 처리 — 삭제·retire된
+        머신에 새 커넥터 자격증명이 발급되는 경로를 끊는다."""
         now = cast(str, _iso(_now()))
         with self.tx() as c:
             return self._consume_machine_enrollments_tx(c, machine_id, now)
@@ -475,7 +535,7 @@ class IdentityStoreMixin:
         from .util import _clamp_limit
 
         n = _clamp_limit(limit, default=50, maximum=1000)
-        sql = "SELECT * FROM machines WHERE organization_id=?"
+        sql = "SELECT * FROM machines WHERE organization_id=? AND retired_at IS NULL"
         params: list[Any] = [organization_id]
         if cursor is not None:
             ts, mid = cursor
@@ -497,7 +557,7 @@ class IdentityStoreMixin:
         machines.name에는 UNIQUE 제약이 없다(표시명일 뿐 식별자는 id) —
         이 조회는 "같은 표시명이 이미 있는가"만 답한다."""
         r = self._conn.execute(
-            "SELECT * FROM machines WHERE organization_id=? AND name=?",
+            "SELECT * FROM machines WHERE organization_id=? AND name=? AND retired_at IS NULL",
             (organization_id, name),
         ).fetchone()
         if not r:
@@ -511,7 +571,8 @@ class IdentityStoreMixin:
     ) -> dict[str, Any] | None:
         """조직 내 같은 하드웨어 fingerprint의 머신 — 동시 enroll 경합의 승자 조회용."""
         r = self._conn.execute(
-            "SELECT * FROM machines WHERE organization_id=? AND fingerprint=?",
+            "SELECT * FROM machines WHERE organization_id=? AND fingerprint=?"
+            " AND fingerprint<>'' AND retired_at IS NULL",
             (organization_id, fingerprint),
         ).fetchone()
         if not r:
@@ -529,7 +590,7 @@ class IdentityStoreMixin:
         먼저 중복이 생긴 경우를 위해 결정적 순서로 모두 반환한다."""
         rows = self._conn.execute(
             "SELECT * FROM machines WHERE organization_id=? AND fingerprint=?"
-            " ORDER BY created_at ASC, id ASC",
+            " AND fingerprint<>'' AND retired_at IS NULL ORDER BY created_at ASC, id ASC",
             (organization_id, fingerprint),
         ).fetchall()
         out: list[dict[str, Any]] = []
@@ -554,10 +615,55 @@ class IdentityStoreMixin:
             " FROM machines m"
             " JOIN connectors c ON c.machine_id=m.id"
             " AND c.organization_id=m.organization_id"
-            " WHERE m.organization_id=? AND m.fingerprint=''"
+            " WHERE m.organization_id=? AND m.fingerprint='' AND m.retired_at IS NULL"
             " AND c.reported_fingerprint=?"
+            " AND c.reported_fingerprint<>''"
             " ORDER BY m.created_at ASC, m.id ASC",
             (organization_id, fingerprint),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for r in rows:
+            machine_id = str(r["id"])
+            if machine_id in seen:
+                continue
+            seen.add(machine_id)
+            d = dict(r)
+            d["project_scope"] = _loads_list(d.get("project_scope") or "[]")
+            out.append(d)
+        return out
+
+    def list_machines_by_fingerprint_all_orgs(self, fingerprint: str) -> list[dict[str, Any]]:
+        """모든 조직의 live direct-fingerprint 머신 — enrollment cross-org 정리 전용.
+
+        조직 경계를 넘는 내부 조회이므로 API/라우터에서는 사용하지 않는다.
+        반환 rows만으로 어느 조직이 일치했는지 외부에 드러내서는 안 된다."""
+        rows = self._conn.execute(
+            "SELECT * FROM machines WHERE fingerprint=? AND fingerprint<>'' AND retired_at IS NULL"
+            " ORDER BY created_at ASC, id ASC",
+            (fingerprint,),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["project_scope"] = _loads_list(d.get("project_scope") or "[]")
+            out.append(d)
+        return out
+
+    def list_legacy_machines_by_reported_fingerprint_all_orgs(
+        self, fingerprint: str
+    ) -> list[dict[str, Any]]:
+        """모든 조직의 credential-bound legacy fingerprint 머신 — cross-org 정리 전용."""
+        rows = self._conn.execute(
+            "SELECT m.*"
+            " FROM machines m"
+            " JOIN connectors c ON c.machine_id=m.id"
+            " AND c.organization_id=m.organization_id"
+            " WHERE m.fingerprint='' AND m.retired_at IS NULL"
+            " AND c.reported_fingerprint=?"
+            " AND c.reported_fingerprint<>''"
+            " ORDER BY m.created_at ASC, m.id ASC",
+            (fingerprint,),
         ).fetchall()
         out: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -580,7 +686,7 @@ class IdentityStoreMixin:
         1개로 수렴한다. SQLite는 FOR UPDATE가 없어 일반 SELECT로 충분하다 —
         tx(immediate=True)의 쓰기 잠금이 같은 직렬화 역할을 한다
         (get_command_for_update와 동일 패턴)."""
-        sql = "SELECT * FROM machines WHERE id=?"
+        sql = "SELECT * FROM machines WHERE id=? AND retired_at IS NULL"
         if getattr(self, "_pg", False):
             sql += " FOR UPDATE"
         r = self._conn.execute(sql, (machine_id,)).fetchone()
@@ -597,7 +703,7 @@ class IdentityStoreMixin:
         with self.tx() as c:
             cur = c.execute(
                 "UPDATE machines SET fingerprint=?, updated_at=?"
-                " WHERE id=? AND organization_id=? AND fingerprint=''",
+                " WHERE id=? AND organization_id=? AND fingerprint='' AND retired_at IS NULL",
                 (fingerprint, _iso(_now()), machine_id, organization_id),
             )
             return int(getattr(cur, "rowcount", 0) or 0) > 0
@@ -638,12 +744,79 @@ class IdentityStoreMixin:
         params += [machine_id, expected_version]
         with self.tx() as c:
             cur = c.execute(
-                f"UPDATE machines SET {', '.join(sets)} WHERE id=? AND version=?",  # noqa: S608 — sets는 고정 컬럼명만 포함, 값은 전부 바인딩
+                f"UPDATE machines SET {', '.join(sets)} WHERE id=? AND version=?"  # noqa: S608 — sets는 고정 컬럼명만 포함, 값은 전부 바인딩
+                " AND retired_at IS NULL",
                 params,
             )
             if int(getattr(cur, "rowcount", 0) or 0) == 0:
                 return None
         return self.get_machine(machine_id)
+
+    def lock_machine_fingerprint_for_enrollment(self, fingerprint: str) -> None:
+        """같은 fingerprint enroll 경합을 트랜잭션 종료까지 직렬화한다(PG).
+
+        SQLite는 enroll 최외곽 `BEGIN IMMEDIATE`가 이미 쓰기 트랜잭션을
+        직렬화하므로 no-op이다. PG에서는 row lock 순서만으로 insert-race
+        winner까지 완전히 정렬하기 어려우므로, enrollment hot path 한정의
+        advisory xact lock을 fingerprint 해시에 건다. collision은 같은
+        fingerprint가 아닌 enroll끼리 드물게 직렬화될 뿐 정합성에는 영향이
+        없다. 호출부는 반드시 최외곽 tx 안에서 호출해야 한다 — autocommit
+        경로에서는 xact lock이 즉시 해제돼 의미가 없다."""
+        if self._pg and fingerprint:
+            self._conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(?))",
+                (f"machine-fingerprint:{fingerprint}",),
+            )
+
+    def machine_has_activity_since(
+        self, organization_id: str, machine_id: str, cutoff_iso: str
+    ) -> bool:
+        """machine-scoped 수집 활동이 cutoff 이후 하나라도 있으면 True.
+
+        cross-org stale 판정 전용 내부 조회다. heartbeat만 끊기고 인벤토리/
+        이벤트/스킬/usage/skill action 보고가 계속되는 수집기를 비활성으로
+        오인하지 않게 커넥터 시각 외의 서버 수신 증거도 함께 본다. 조직 경계를 넘는 API
+        표면에서는 사용하지 않는다."""
+        queries = (
+            (
+                "SELECT 1 FROM inventory_snapshots"
+                " WHERE organization_id=? AND machine_id=? AND received_at>? LIMIT 1",
+                (organization_id, machine_id, cutoff_iso),
+            ),
+            (
+                "SELECT 1 FROM skill_sources"
+                " WHERE organization_id=? AND machine_id=? AND synced_at>? LIMIT 1",
+                (organization_id, machine_id, cutoff_iso),
+            ),
+            (
+                "SELECT 1 FROM usage_provider_snapshots"
+                " WHERE organization_id=? AND machine_id=? AND updated_at>? LIMIT 1",
+                (organization_id, machine_id, cutoff_iso),
+            ),
+            (
+                "SELECT 1 FROM events e"
+                " JOIN connectors c ON c.id=e.connector_id"
+                " AND c.organization_id=e.organization_id"
+                " WHERE c.organization_id=? AND c.machine_id=? AND e.received_at>? LIMIT 1",
+                (organization_id, machine_id, cutoff_iso),
+            ),
+            (
+                "SELECT 1 FROM skill_ops"
+                " WHERE organization_id=? AND machine_id=?"
+                " AND (claimed_at>? OR finished_at>?) LIMIT 1",
+                (organization_id, machine_id, cutoff_iso, cutoff_iso),
+            ),
+            (
+                "SELECT 1 FROM skill_actions"
+                " WHERE organization_id=? AND machine_id=?"
+                " AND (claimed_at>? OR finished_at>?) LIMIT 1",
+                (organization_id, machine_id, cutoff_iso, cutoff_iso),
+            ),
+        )
+        for sql, params in queries:
+            if self._conn.execute(sql, params).fetchone() is not None:
+                return True
+        return False
 
     # ---- connectors / connector_enrollments ----
 

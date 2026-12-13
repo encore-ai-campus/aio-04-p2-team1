@@ -206,6 +206,7 @@ class SkillInventoryStoreMixin:
             " FROM skills s"
             " INNER JOIN machines m ON m.id = s.machine_id"
             " AND m.organization_id = s.organization_id"
+            " AND m.retired_at IS NULL"
             " LEFT JOIN skill_sources src"
             "  ON src.organization_id = s.organization_id"
             " AND src.machine_id = s.machine_id"
@@ -258,6 +259,7 @@ class SkillInventoryStoreMixin:
         sql += (
             " AND EXISTS (SELECT 1 FROM machines m WHERE m.id = skills.machine_id"
             " AND m.organization_id = skills.organization_id"
+            " AND m.retired_at IS NULL"
         )
         if owner_user_id:
             sql += " AND m.owner_user_id=?"
@@ -279,6 +281,7 @@ class SkillInventoryStoreMixin:
             "SELECT src.*, m.name AS machine_name FROM skill_sources src"
             " INNER JOIN machines m ON m.id = src.machine_id"
             " AND m.organization_id = src.organization_id"
+            " AND m.retired_at IS NULL"
             " WHERE src.organization_id=?"
         )
         params: list[Any] = [organization_id]
@@ -916,6 +919,7 @@ class SkillInventoryStoreMixin:
             " AND status IN ('queued','running')"
             " AND EXISTS (SELECT 1 FROM machines m WHERE m.id = skill_ops.machine_id"
             " AND m.organization_id = skill_ops.organization_id"
+            " AND m.retired_at IS NULL"
         )
         params: list[Any] = [organization_id]
         if machine_id:
