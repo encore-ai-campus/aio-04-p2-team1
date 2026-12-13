@@ -127,12 +127,9 @@ fn parse_codex_text(path: &Path, text: &str) -> Option<Snapshot> {
                         doing = clipped;
                         last_signal = "assistant".into();
                     }
-                    if role == "user"
-                        && title.is_empty()
-                        && !text.trim().is_empty()
-                        && !text.trim().starts_with('<')
-                    {
-                        title = clip(&text, 60);
+                    if role == "user" && title.is_empty() {
+                        // Python _clean_codex_title과 같은 규칙 — 시스템 주입·점검 문구는 제목이 아니다.
+                        title = clean_codex_title(&clip(&text, 60));
                     }
                 }
                 "function_call" | "custom_tool_call" | "local_shell_call" => {
@@ -277,6 +274,41 @@ pub fn scan_codex_dir(root: &Path) -> Vec<Snapshot> {
     out
 }
 
+// Python connector/scanners/codex.py `_NOISE_TITLE_*`와 같은 목록(제목 후보에서 제외).
+const NOISE_TITLE_PREFIXES: [&str; 8] = [
+    "# AGENTS.md",
+    "AGENTS.md",
+    "<INSTRUCTIONS>",
+    "<environment_context>",
+    "<user_instructions>",
+    "<SYSTEM_MESSAGE>",
+    "The following is the ",
+    "AgentCenter demo health check.",
+];
+const NOISE_TITLE_CONTAINS: [&str; 5] = [
+    "AGENTS.md",
+    "<INSTRUCTIONS>",
+    "<environment_context>",
+    "<user_instructions>",
+    "<SYSTEM_MESSAGE>",
+];
+
+/// 시스템 주입 프리앰블·점검 프롬프트를 뺀 유효한 세션 제목만 돌려준다(없으면 빈 문자열).
+fn clean_codex_title(text: &str) -> String {
+    let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if cleaned.is_empty() || cleaned.starts_with('<') {
+        return String::new();
+    }
+    if NOISE_TITLE_PREFIXES.iter().any(|p| cleaned.starts_with(p)) {
+        return String::new();
+    }
+    let head: String = cleaned.chars().take(64).collect();
+    if NOISE_TITLE_CONTAINS.iter().any(|t| head.contains(t)) {
+        return String::new();
+    }
+    cleaned
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +410,25 @@ mod tests {
             r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"real question here"}]}}"#,
         ]);
         assert_eq!(snap.title, "real question here");
+    }
+
+    #[test]
+    fn title_skips_system_injected_preambles() {
+        let snap = parse(&[
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"# AGENTS.md instructions for /repo"}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"The following is the Codex agent history"}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"AgentCenter demo health check."}]}}"#,
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"  어제   작업한\n세션 알려줘 "}]}}"#,
+        ]);
+        assert_eq!(snap.title, "어제 작업한 세션 알려줘");
+    }
+
+    #[test]
+    fn clean_title_rejects_noise_in_head() {
+        assert_eq!(clean_codex_title("보기 <environment_context> 안내"), "");
+        assert_eq!(clean_codex_title("  \n "), "");
+        assert_eq!(clean_codex_title("<system>x</system>"), "");
+        assert_eq!(clean_codex_title("fix  the\nbug"), "fix the bug");
     }
 
     #[test]

@@ -53,6 +53,100 @@ def populated_store(owner="a"):
     return store
 
 
+def test_read_quote_refs_round_trip_exact_raw_and_reject_forgery():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    raw = "**2단계 수집 오류 수정을 마쳤습니다.**\n\n`상태`  갱신을 완료했습니다."
+    store._conn.execute("UPDATE conversation_turns SET final_answer_text=?", (raw,))
+    result = registry._dispatch("builtin:conversation_read_own", {"session_id": "session"},
+                                {}, {"actor": "user:a"})
+    q = result["turns"][0]["quote_refs"][0]
+    assert q["quote"] == raw[q["start"]:q["end"]]
+    claims, problems = registry.resolve_quote_claims([
+        {"kind": "quote", "quote_ref": q["quote_ref"]}])
+    assert not problems and claims[0]["quote"] == raw
+    from agentcenter.runtime.answer_format import quote_payload
+    payload = quote_payload("수집 오류를 수정했습니다.", claims)
+    assert raw in registry.ground_conversation_answer(payload)
+    assert registry.grounding_diagnostics()["valid"]
+    _, problems = registry.resolve_quote_claims([
+        {"kind": "quote", "quote_ref": "q:invented"}])
+    assert problems
+    _, problems = registry.resolve_quote_claims([
+        {"kind": "quote", "quote_ref": q["quote_ref"], "turn_no": 99}])
+    assert problems
+    restored = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    restored.load_conversation_state(registry.export_conversation_state())
+    assert restored.resolve_quote_claims([{"quote_ref": q["quote_ref"]}])[1] == []
+
+
+def test_long_read_model_message_preserves_all_shown_handles_in_valid_json():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    result = {"session_id": "session", "turns": [
+        {"id": f"t{i}", "turn_no": i, "user_text": "질문" * 10000,
+         "final_answer_text": "정확한 완료 원문입니다.\n" * 10000}
+        for i in range(5)]}
+    registry._attach_quote_refs(result)
+    text = registry.model_message_content(json.dumps(result, ensure_ascii=False))
+    compact = json.loads(text)
+    assert len(text) < 8000 and compact["has_more"]
+    assert len(compact["turns"]) == 3
+    assert all(t["quote_refs"] and t["text_truncated"] for t in compact["turns"])
+
+
+@pytest.mark.parametrize(("user", "answer", "kind"), [
+    ("확인할 질문만 줘봐", "쿠버네티스 장애를 해결한 기록을 찾아줘.", "question_example"),
+    ("질문 예시 몇개 줘봐", "배포 장애 해결 기록을 찾아줘.", "question_example"),
+    ("정답 순위와 유사도 보여줘", "검색 평가를 완료했습니다.", "evaluation_discussion"),
+    ("진행해", "**2단계 수집 오류 수정을 마쳤습니다.** 다음 계획도 있습니다.",
+     "completion_statement"),
+    ("수정 방향을 정리해줘", "아직 수정은 시작하지 않았습니다.", "plan"),
+    ("배경 " * 200 + "그때의 수정 방향은 어떻게 되는데?",
+     "통합 수집기가 완성되면 읽는 부분은 남겨야 합니다.", "plan"),
+    ("남은 일 정리해줘", "# 남은 일\n\n## 끝난 것\n전환과 재부팅 시험 통과",
+     "completion_statement"),
+])
+def test_record_hints_distinguish_examples_evaluation_plans_and_completion(user, answer, kind):
+    assert ToolRegistry._record_kind({"user_text": user, "final_answer_text": answer}) == kind
+
+
+def test_example_reference_can_prove_mention_but_not_completed_incident():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    result = {"session_id": "session", "turns": [{"id": "t1", "turn_no": 1,
+               "user_text": "확인할 질문만 줘봐",
+               "final_answer_text": "쿠버네티스 배포 장애를 해결한 기록을 찾아줘."}]}
+    registry._attach_quote_refs(result)
+    registry._conversation_sources = [{**result["turns"][0], "session_id": "session"}]
+    ref = result["turns"][0]["quote_refs"][0]["quote_ref"]
+    _, problems = registry.resolve_quote_claims([
+        {"kind": "quote", "quote_ref": ref, "evidence_use": "completion"}])
+    assert problems == ["example_or_plan_does_not_prove_completion"]
+    claims, problems = registry.resolve_quote_claims([
+        {"kind": "quote", "quote_ref": ref, "evidence_use": "mention"}])
+    assert not problems and claims[0]["quote_ref"] == ref
+    shown = json.loads(registry.model_message_content(json.dumps(result, ensure_ascii=False)))
+    assert shown["turns"][0]["record_kind"] == "question_example"
+
+
+def test_exact_legacy_quote_gets_server_reference_but_paraphrase_does_not():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    registry._conversation_sources = [{"session_id": "s", "turn_no": 1,
+                                       "final_answer_text": "수집 오류 수정을 마쳤습니다."}]
+    claims, problems = registry.resolve_quote_claims([{"kind": "quote", "session_id": "s",
+        "turn_no": 1, "quote": "수집 오류 수정을 마쳤습니다."}])
+    assert not problems and claims[0]["quote_ref"] in registry.quote_options()
+    bad, _ = registry.resolve_quote_claims([{"kind": "quote", "session_id": "s",
+        "turn_no": 1, "quote": "모든 수집 오류를 완벽히 해결했습니다."}])
+    assert not bad[0].get("quote_ref")
+
+
 def test_owner_only_and_minimal_audit():
     store = populated_store()
     result = read_conversation(store, "org", "user:a", "session", admin=False)
@@ -402,3 +496,21 @@ def test_read_accepts_candidate_turn_number_and_feedback_names_bad_citation(monk
     text = registry.conversation_feedback(final=True)
     assert "1번째 인용(세션 session · 턴 7)" in text and "원문에 없는 긴 문장" not in text
     assert '"citations"' not in text and '"citations"' in registry.conversation_feedback()
+    # 1213-LG28 F1: 원문의 줄바꿈을 띄어쓰기로 옮긴 인용도 같은 문장으로 본다.
+    store._conn.execute(
+        "UPDATE conversation_turns SET user_text=? WHERE id='turn'",
+        ("박스가 안이쁘다.\n다른 박스처럼 바꿔줘",),
+    )
+    registry._dispatch("builtin:conversation_read_own", args, {}, {"actor": "user:a"})
+    cite = {"session_id": "session", "turn_no": 1, "quote": "박스가 안이쁘다. 다른 박스처럼"}
+    registry.ground_conversation_answer(json.dumps({"answer": "본문", "citations": [cite]}))
+    assert registry.grounding_diagnostics()["valid"]
+    # G1: 굵게(**)·줄 앞 목록 표시(- )를 빼고 옮긴 인용도 같은 문장으로 본다.
+    store._conn.execute(
+        "UPDATE conversation_turns SET user_text=? WHERE id='turn'",
+        ("검사 결과 **121 통과**입니다.\n- 아직 재시작 전입니다",),
+    )
+    registry._dispatch("builtin:conversation_read_own", args, {}, {"actor": "user:a"})
+    cite["quote"] = "검사 결과 121 통과입니다. 아직 재시작 전"
+    registry.ground_conversation_answer(json.dumps({"answer": "본문", "citations": [cite]}))
+    assert registry.grounding_diagnostics()["valid"]

@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     # 원문 재정렬: 최대 20후보·최종 3건. 시간 초과 시 원문 확인이 필요한 기존 후보로 복귀.
     conversation_rerank_timeout_seconds: float = 5.0
     conversation_rerank_model: str = ""  # 비우면 llm_judge_model → llm_model
+    # Enable only after chunk migration/backfill; legacy vectors remain untouched.
+    conversation_chunk_search_enabled: bool = False
+    conversation_chunk_rerank_enabled: bool = False
+    conversation_search_target_seconds: float = 2.0
+    # 1213-LG28 1단계 B — 대화 내용 질문이면 첫 AI 판단 없이 서버가 바로 검색(되돌리기용 스위치).
+    assistant_presearch_enabled: bool = True
     # Build first, switch search later. Defaults never trigger a new-version backfill.
     conversation_embedding_preprocess_version: Literal["legacy", "format-v1"] = "legacy"
     conversation_search_preprocess_version: Literal["legacy", "format-v1"] = "legacy"

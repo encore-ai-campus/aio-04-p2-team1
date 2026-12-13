@@ -254,10 +254,19 @@ pub fn parse_claude_lines<'a>(
                 }
             }
             "user" => {
-                if snap.title.is_empty() {
+                // Python _claude_title: isMeta 항목과 `<`로 시작하는 메타 프롬프트는 제목이 아니다.
+                let is_meta = entry
+                    .get("isMeta")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if snap.title.is_empty() && !is_meta {
                     if let Some(text) = texts_of(&content).next() {
-                        if !text.starts_with('<') && !text.starts_with("[Request interrupted") {
-                            snap.title = crate::localdb::clip(&text, 60);
+                        let text = text.trim();
+                        if !text.is_empty()
+                            && !text.starts_with('<')
+                            && !text.starts_with("[Request interrupted")
+                        {
+                            snap.title = crate::localdb::clip(text, 60);
                         }
                     }
                 }
@@ -346,6 +355,53 @@ pub fn parse_claude_lines<'a>(
     snap
 }
 
+/// 사용자가 바꾼 세션 제목 — 없으면 빈 문자열(Python `_claude_custom_title` 대응).
+///
+/// 우선순위: `<세션id>/custom-title.json`의 `customTitle` → transcript의 마지막
+/// `type=custom-title` 줄. 이름을 여러 번 바꿀 수 있어 마지막 값이 이긴다.
+/// 큰 파일도 놓치지 않도록 해당 문자열이 든 줄만 파싱하며 파일 끝까지 훑는다.
+fn claude_custom_title(path: &Path) -> String {
+    use std::io::{BufRead, BufReader};
+    fn title_text(value: Option<&Value>) -> String {
+        match value.and_then(Value::as_str) {
+            Some(s) if !s.trim().is_empty() => crate::localdb::clip(s.trim(), 60),
+            _ => String::new(),
+        }
+    }
+    let companion = path.with_extension("").join("custom-title.json");
+    if let Ok(text) = fs::read_to_string(&companion) {
+        if let Ok(data) = serde_json::from_str::<Value>(&text) {
+            let title = title_text(data.get("customTitle"));
+            if !title.is_empty() {
+                return title;
+            }
+        }
+    }
+    let Ok(file) = fs::File::open(path) else {
+        return String::new();
+    };
+    const NEEDLE: &[u8] = b"\"custom-title\"";
+    let mut title = String::new();
+    for raw in BufReader::new(file).split(b'\n') {
+        let Ok(raw) = raw else {
+            return title;
+        };
+        if !raw.windows(NEEDLE.len()).any(|w| w == NEEDLE) {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_slice::<Value>(&raw) else {
+            continue;
+        };
+        if entry.get("type").and_then(Value::as_str) == Some("custom-title") {
+            let next = title_text(entry.get("customTitle"));
+            if !next.is_empty() {
+                title = next;
+            }
+        }
+    }
+    title
+}
+
 fn head_title(path: &Path) -> String {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -402,6 +458,11 @@ pub fn scan_claude_dir(root: &Path) -> std::io::Result<Vec<Snapshot>> {
                 .unwrap_or("session")
                 .to_string();
             let mut snap = parse_claude_lines(&key, &path, text.lines(), mtime);
+            // 사용자가 직접 바꾼 제목이 있으면 첫 프롬프트보다 우선한다(Python과 같은 우선순위).
+            let custom = claude_custom_title(&path);
+            if !custom.is_empty() {
+                snap.title = custom;
+            }
             // 꼬리 구간에서 잘려 나간 첫 프롬프트 — 긴 세션은 머리 구간에서 제목을 찾는다.
             if snap.title.is_empty() && meta.len() > TAIL_BYTES {
                 snap.title = head_title(&path);
@@ -785,6 +846,40 @@ mod tests {
             r#"{"type":"user","message":{"role":"user","content":"  fix the login bug  "}}"#,
         ]);
         assert_eq!(snap.title, "fix the login bug");
+    }
+
+    #[test]
+    fn custom_title_prefers_last_rename_in_transcript() {
+        let dir = std::env::temp_dir().join(format!("ac-claude-title-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s1.jsonl");
+        std::fs::write(
+            &path,
+            "{\"type\":\"user\",\"message\":{\"content\":\"first prompt\"}}\n\
+             {\"type\":\"custom-title\",\"customTitle\":\"old name\"}\n\
+             {\"type\":\"custom-title\",\"customTitle\":\"  new   name \"}\n",
+        )
+        .unwrap();
+        assert_eq!(claude_custom_title(&path), "new name");
+        let no_custom = dir.join("s2.jsonl");
+        std::fs::write(&no_custom, "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n").unwrap();
+        assert_eq!(claude_custom_title(&no_custom), "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn title_skips_meta_entries() {
+        let snap = parse_claude_lines(
+            "",
+            Path::new("x.jsonl"),
+            [
+                r#"{"type":"user","isMeta":true,"message":{"content":"caveat text"}}"#,
+                r#"{"type":"user","message":{"content":"real prompt"}}"#,
+            ]
+            .into_iter(),
+            None,
+        );
+        assert_eq!(snap.title, "real prompt");
     }
 
     #[test]

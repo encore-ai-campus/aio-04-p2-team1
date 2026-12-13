@@ -13,6 +13,23 @@ RUNS = af.result_record(
 )  # fmt: skip
 
 
+def test_read_sources_switch_quote_schema_to_exact_reference_selection():
+    import copy
+
+    before = copy.deepcopy(af.FINAL_ANSWER_SCHEMA)
+    schema = af.final_answer_schema(["q:one", "q:two"])
+    quote, other = schema["function"]["parameters"]["properties"]["claims"]["items"]["oneOf"]
+    assert quote["properties"]["quote_ref"]["enum"] == ["q:one", "q:two"]
+    assert quote["required"] == ["kind", "quote_ref", "evidence_use"]
+    assert "quote" not in quote["properties"] and "session_id" not in quote["properties"]
+    assert "quote" not in other["properties"]["kind"]["enum"]
+    assert af.FINAL_ANSWER_SCHEMA == before
+    assert af.final_answer_schema([]) is af.FINAL_ANSWER_SCHEMA
+    pure = af.final_answer_schema(["q:one"], conversation_only=True)
+    items = pure["function"]["parameters"]["properties"]["claims"]
+    assert "not_found" not in items["items"]["oneOf"][1]["properties"]["kind"]["enum"]
+
+
 def test_fill_formats_values_and_rejects_text_fields() -> None:
     body, problems, used = af.fill_placeholders(
         "{r1.total}건, {r1.totals.estimated_cost.USD}, {r1.turns[0].occurred_at}", [RUNS]
@@ -74,6 +91,40 @@ def test_lg26_kinds_conditions_inline_values_and_claim_sources() -> None:
     assert af.source_lines(["r1"], [RUNS], {"r1": ["total"]}) == ["조회: 조직 전체 · 어제 · 실행"]
 
 
+def test_lg28_rounded_numbers_pass_but_other_numbers_do_not() -> None:
+    """1213-LG28 R3 — 결과 값을 같은 자릿수로 반올림한 수는 통과, 다른 수는 계속 잡는다."""
+    claims = [{"kind": "value", "topic": "usage", "ref": "r1.totals.estimated_cost.USD"}]
+    assert af.check_claims("예상 비용 $155.78", claims, [RUNS]) == []
+    assert "155.79" in " ".join(af.check_claims("예상 비용 $155.79", claims, [RUNS]))
+
+
+def test_lg28_all_condition_means_no_filter() -> None:
+    """1213-LG28 F3 — 조건 값 all·전체는 필터 없음이라 조회 인자와 대조하지 않는다."""
+    claims = [
+        {"kind": "value", "topic": "runs", "ref": "r1.total", "conditions": {"client": "all"}}
+    ]
+    assert af.check_claims("{r1.total}건", claims, [RUNS]) == []
+
+
+def test_lg28_not_found_on_whole_search_result_uses_results_list() -> None:
+    """1213-LG28 S2 — 검색 결과 전체를 가리킨 '찾지 못함'은 그 안의 results로 판단한다."""
+    empty = af.result_record(
+        "r2", "conversation_search_own", {"query": "쿠버네티스"},
+        '{"results": [], "has_more": false, "retrieval_status": "complete"}',
+    )  # fmt: skip
+    claims = [{"kind": "not_found", "topic": "conversation", "ref": "r2"}]
+    assert af.check_claims("쿠버네티스 얘기는 없었습니다.", claims, [empty]) == []
+
+
+def test_lg28_skill_tool_values_skip_monitor_topic_rules() -> None:
+    """1213-LG28 S3 — 스킬 도구 값은 관제 주제 규칙 대신 결과에 있는지만 본다."""
+    skills = af.result_record(
+        "r1", "skill_list_own", {}, '{"skills": [{"name": "pdf", "enabled": true}]}'
+    )
+    claims = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].name"}]
+    assert af.check_claims("{r1.skills[0].name}", claims, [skills]) == []
+    bad = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].owner"}]
+    assert af.check_claims("{r1.skills[0].owner}", bad, [skills])
 SKILLS = af.result_record(
     "r1", "skill_list_own", {},
     '{"scope": "own_machines", "total": 6, "shown": 6,'

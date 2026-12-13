@@ -1,4 +1,4 @@
-"""1213-LG23 — 목록 응답의 is_review_thread(자동 리뷰 스레드 표시 필드)."""
+"""1213-OB01 — 목록 응답의 is_review_thread(자동 리뷰 스레드 표시 필드)."""
 
 from __future__ import annotations
 

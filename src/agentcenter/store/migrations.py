@@ -1253,6 +1253,53 @@ class MigrationStoreMixin:
     # develop 병합 후 확정된 번호 — 병합 전(17 runtime_creator·18 machine_owner·19 hash)이나
     # 번호가 뒤섞인 장부를 이 표로 맞춘다. 스킵 판단은 name 기준이라 실행에는 영향이 없고
     # version PK 충돌로 새 기록이 실패하지 않게 하는 정리다.
+    _CONVERSATION_SEARCH_CHUNKS_DDL: tuple[str, ...] = (
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+        "CREATE TABLE IF NOT EXISTS conversation_search_chunks ("
+        " turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,"
+        " model TEXT NOT NULL,chunk_version TEXT NOT NULL,content_hash TEXT NOT NULL,"
+        " chunk_index INTEGER NOT NULL CHECK(chunk_index>=0),"
+        " chunk_count INTEGER NOT NULL CHECK(chunk_count>0),"
+        " start_char INTEGER NOT NULL CHECK(start_char>=0),"
+        " end_char INTEGER NOT NULL CHECK(end_char>start_char),"
+        " chunk_text TEXT NOT NULL,input_hash TEXT NOT NULL CHECK(length(input_hash)=64),"
+        " embedding vector(1536) NOT NULL,created_at TEXT NOT NULL,"
+        " PRIMARY KEY(turn_id,model,chunk_version,content_hash,chunk_index),"
+        " CHECK(chunk_index<chunk_count),CHECK(end_char-start_char=char_length(chunk_text)))",
+        "CREATE INDEX IF NOT EXISTS idx_conv_chunks_hnsw ON conversation_search_chunks"
+        " USING hnsw(embedding vector_cosine_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_conv_chunks_trgm ON conversation_search_chunks"
+        " USING gin(chunk_text gin_trgm_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_conv_chunks_source ON conversation_search_chunks"
+        " (turn_id,model,chunk_version,content_hash)",
+    )
+
+    def _migrate_conversation_search_chunks(self) -> bool:
+        if not self._pg:
+            return True
+        try:
+            with self.tx() as c:
+                for stmt in self._CONVERSATION_SEARCH_CHUNKS_DDL:
+                    c.execute(stmt)
+        except Exception as e:
+            logger.warning("conversation search chunks failed: %s", type(e).__name__)
+            return False
+        return True
+
+    def _migrate_search_prewarm(self) -> bool:
+        """pg_prewarm 확장 — 데모 워커가 대화 검색 색인을 DB 메모리에 미리 올린다(1213-LG28
+        D01-A). 표·자료는 바꾸지 않는다. 권한이 없어 실패하면 기동을 막지 않고 다음 기동에
+        다시 시도한다(검색은 예열 없이 그대로 동작)."""
+        if not self._pg:
+            return True
+        try:
+            with self.tx() as c:
+                c.execute("CREATE EXTENSION IF NOT EXISTS pg_prewarm")
+        except Exception as e:
+            logger.warning("pg_prewarm extension failed: %s", type(e).__name__)
+            return False
+        return True
+
     _MIGRATION_NUMBERS = {
         "skill_package_identity": 17,
         "user_role": 18,
@@ -1266,6 +1313,8 @@ class MigrationStoreMixin:
         "corpus_vectors": 22,
         "runtime_run_agent": 23,
         "conversation_vector_versions": 33,
+        "skill_license_lookup": 34,
+        "conversation_search_chunks": 35,
     }
 
     def _renumber_conversation_vector_versions_migration(self) -> None:

@@ -89,7 +89,7 @@ class CommonStoreMixin:
         return [dict(r) for r in rows]
 
 
-# 자동 리뷰 스레드 판별 SQL — 별칭 s(agent_sessions)·a(agents) 기준(2026-12-13 1213-LG23).
+# 자동 리뷰 스레드 판별 SQL — 별칭 s(agent_sessions)·a(agents) 기준(2026-12-13 1213-OB01).
 # codex-desktop 세션 중 제목이 비고, run이 하나 이상이며, 모든 run의 모델이 codex-auto-review인
 # 세션이다. 표시 전용이라 집계 쿼리에는 쓰지 않는다. SQLite·PostgreSQL 모두 되는 문법만 쓴다.
 _REVIEW_THREAD_SQL = (

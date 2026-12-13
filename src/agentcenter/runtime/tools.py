@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -49,7 +50,7 @@ class ToolOutcome(BaseModel):
 
     @property
     def message_content(self) -> str:
-        return self.content if self.ok else f"error: {self.error}"
+        return self.content if self.content else ("" if self.ok else f"error: {self.error}")
 
 
 def _as_list(value: Any) -> list[Any]:
@@ -299,6 +300,10 @@ class ToolRegistry:
         pool = json.dumps(ids, ensure_ascii=False)
         tail = f" 미조회 후보도 검토한 뒤 근거가 없다고 판단하세요. 미조회 후보={pool}."
         if final:
+            if self.quote_options():
+                return (head + " final_answer의 quote 주장은 제시된 quote_ref 선택지만 사용하세요. "
+                        "quote·session_id·turn_no는 다시 작성하지 마세요. 시험 예시/계획을 "
+                        "완료 기록으로 설명하지 말고, 실제 확인 범위만 답하세요." + tail)
             fix = (
                 " 틀린 quote 주장은 읽은 원문에서 문장을 그대로 다시 옮기거나, 원문에 없으면 그 "
                 "주장과 본문 문장을 빼고 final_answer를 다시 내세요."
@@ -317,18 +322,40 @@ class ToolRegistry:
             data = json.loads(content)
         except (TypeError, ValueError):
             return content
+        if isinstance(data, dict) and isinstance(data.get("turns"), list):
+            # Put all bounded source identities/quote handles before potentially long text.
+            # Keep valid JSON under the graph's 8000-character tool-message cap.
+            turns = data["turns"]
+            if any(t.get("quote_refs") for t in turns if isinstance(t, dict)):
+                kept = [t for t in turns if isinstance(t, dict)][:3]
+                for limit in (900, 400, 0):
+                    compact = {**data, "turns": [
+                        {"id": t.get("id"), "turn_no": t.get("turn_no"),
+                         "quote_refs": t.get("quote_refs", []),
+                         "record_kind": t.get("record_kind", "conversation"),
+                         "record_kind_is_hint": True,
+                         "user_text": str(t.get("user_text") or "")[:limit],
+                         "final_answer_text": str(t.get("final_answer_text") or "")[:limit],
+                         "text_truncated": any(len(str(t.get(f) or "")) > limit
+                                               for f in ("user_text", "final_answer_text"))}
+                        for t in kept],
+                        "shown": len(kept), "has_more": bool(data.get("has_more"))
+                        or len(turns) > len(kept)}
+                    text = json.dumps(compact, ensure_ascii=False)
+                    if len(text) <= 7900:
+                        return text
         if not isinstance(data, dict) or "candidate_pool" not in data:
             return content
         out = {k: data[k] for k in (
             "has_more", "rerank", "candidate_count", "candidate_limit",
-            "preprocess_version", "score_scope",
+            "preprocess_version", "score_scope", "retrieval_status", "error",
         )
                if k in data}
         keys = ("turn_id", "session_id", "turn_no", "score", "occurred_at", "owner",
                 "session_title", "session_started_at", "agent", "evidence_quote",
                 "evidence_field", "evidence_start", "evidence_end", "evidence_verified",
                 "rerank_score", "score_scope", "source_verification_required",
-                "snippet_user", "snippet_answer")
+                "snippet_user", "snippet_answer", "lexical_score", "chunk_start", "chunk_end")
         results = [{k: r[k] for k in keys if k in r} for r in data.get("results", [])]
         out["candidate_columns"] = [
             "turn_id", "session_id", "turn_no", "cosine", "user", "answer",
@@ -357,6 +384,131 @@ class ToolRegistry:
         out["results"] = [{"turn_id": r["turn_id"], "score": r["score"]}
                           for r in data.get("results", [])]
         return json.dumps(out, ensure_ascii=False)
+
+    def quote_options(self) -> dict[str, dict[str, Any]]:
+        """Only authorized, already-read server references; never search snippets."""
+        options = {}
+        for source in self._conversation_sources:
+            if (self._conversation_sessions
+                    and source["session_id"] not in self._conversation_sessions):
+                continue
+            for q in source.get("quote_refs", []):
+                raw = str(source.get(q["field"]) or "")
+                if raw[q["start"]:q["end"]] == q["quote"]:
+                    options[q["quote_ref"]] = {
+                        **q, "record_kind": source.get("record_kind", "conversation")}
+        return options
+
+    @staticmethod
+    def _record_kind(turn: dict[str, Any]) -> str:
+        """Conservative context hints, never a replacement for semantic verification."""
+        user_raw = str(turn.get("user_text") or "")
+        user = user_raw[:200] + ("\n" + user_raw[-200:] if len(user_raw) > 200 else "")
+        answer = str(turn.get("final_answer_text") or "")[:250]
+        if re.search(r"(?:질문|문항)\s*예시|(?:예시|시험|테스트|확인할).{0,12}(?:질문|문항)", user):
+            return "question_example"
+        if re.search(r"유사도|정답\s*순위|청킹|검색\s*평가", user):
+            return "evaluation_discussion"
+        if re.search(
+            r"마쳤습니다|완료했습니다|수정했습니다|해결했습니다|끝냈습니다|## 끝난 것", answer,
+        ):
+            return "completion_statement"
+        if re.search(r"아직.{0,20}(?:시작|완료|수정).{0,10}(?:않|못)|예정|계획", answer):
+            return "plan"
+        if re.search(
+            r"준비.{0,6}(?:요건|계정|권한|환경)|구현해야|수정\s*방향|완성되면", user + answer,
+        ):
+            return "plan"
+        return "conversation"
+
+    def resolve_quote_claims(
+        self, claims: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, Any]], list[str]]:
+        """Resolve only server-issued handles against authorized, already-read raw sources."""
+        resolved, problems = [], []
+        for claim in claims:
+            item = dict(claim)
+            ref = item.get("quote_ref")
+            # Backward compatibility: an exact literal from a read source can be
+            # converted by the server. Paraphrased or fabricated quotations never can.
+            if not ref and item.get("kind") == "quote" and item.get("quote"):
+                for source in self._conversation_sources:
+                    if (source["session_id"] != item.get("session_id")
+                            or source["turn_no"] != item.get("turn_no")):
+                        continue
+                    quote = str(item["quote"])
+                    if not 8 <= len(quote.strip()) <= 500:
+                        continue
+                    for field in ("final_answer_text", "user_text"):
+                        raw = str(source.get(field) or "")
+                        if quote not in raw:
+                            continue
+                        start = raw.index(quote)
+                        identity = json.dumps([source["session_id"], source["turn_no"],
+                                               field, start, quote], ensure_ascii=False)
+                        ref = "q:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+                        source.setdefault("quote_refs", []).append({
+                            "quote_ref": ref, "quote": quote, "field": field,
+                            "start": start, "end": start + len(quote)})
+                        item["quote_ref"] = ref
+                        break
+                    if ref:
+                        break
+            if ref:
+                found = None
+                for source in self._conversation_sources:
+                    if (self._conversation_sessions
+                            and source["session_id"] not in self._conversation_sessions):
+                        continue
+                    for q in source.get("quote_refs", []):
+                        if q.get("quote_ref") != ref:
+                            continue
+                        raw = str(source.get(q["field"]) or "")
+                        if raw[q["start"]:q["end"]] == q["quote"]:
+                            found = {"session_id": source["session_id"],
+                                     "turn_no": source["turn_no"], "quote": q["quote"]}
+                if found is None or any(k in item and item[k] != v for k, v in found.items()):
+                    problems.append("unknown_or_conflicting_quote_ref")
+                else:
+                    item.update(found)
+                    kind = self.quote_options().get(ref, {}).get("record_kind")
+                    if item.get("evidence_use") == "completion" and kind in {
+                        "question_example", "evaluation_discussion", "plan",
+                    }:
+                        problems.append("example_or_plan_does_not_prove_completion")
+            resolved.append(item)
+        return resolved, problems
+
+    def _attach_quote_refs(self, result: dict[str, Any]) -> None:
+        """Offer up to three exact raw slices, never normalized search-chunk offsets."""
+        for turn in result.get("turns", []):
+            turn["record_kind"] = self._record_kind(turn)
+            turn["record_kind_is_hint"] = True
+            field = "final_answer_text" if turn.get("final_answer_text") else "user_text"
+            raw = str(turn.get(field) or "")
+            starts = [0]
+            candidate = self._conversation_candidates.get(turn["id"], {})
+            snippet = str(candidate.get("snippet_answer") or "")
+            if snippet and snippet in raw:
+                starts.append(raw.index(snippet))
+            starts.extend(m.start() for m in re.finditer(
+                r"(?m)^.*(?:완료|마쳤|수정|결론|해결).*$", raw
+            ))
+            refs = []
+            for start in dict.fromkeys(starts):
+                quote = raw[start:start + 160]
+                if len(quote.strip()) < 8 and quote.strip() != raw.strip():
+                    continue
+                if not quote.strip():
+                    continue
+                end = start + len(quote)
+                identity = json.dumps([result["session_id"], turn["id"], turn["turn_no"],
+                                       field, start, end, quote], ensure_ascii=False)
+                refs.append({"quote_ref": "q:" + hashlib.sha256(identity.encode()).hexdigest()[:24],
+                             "field": field, "start": start, "end": end, "quote": quote})
+                if len(refs) == 3:
+                    break
+            turn["quote_refs"] = refs
 
     def ground_conversation_answer(self, answer: str) -> str:
         """Validate source identity and literal quotations independently of Markdown layout."""
@@ -454,8 +606,13 @@ class ToolRegistry:
                     if quote in text:
                         literal = quote
                         break
-                    plain = quote.replace("`", "")
-                    found = re.search(r"`*" + r"`*".join(re.escape(c) for c in plain) + r"`*", text)
+                    # 꾸밈 기호와 공백 차이는 출처 의미가 없다: 백틱·굵게(*), 줄바꿈·연속 공백 ↔
+                    # 띄어쓰기(1213-LG28 F1), 줄 앞 목록·제목·인용 표시(- 1. # >)(1213-LG28 G1 —
+                    # 원문의 "**121 통과**"·"⏎- 아직"을 기호 없이 옮겨 3건 실패).
+                    plain = re.sub(r"\s+", " ", re.sub(r"[`*]", "", quote).strip())
+                    gap = r"\s+(?:(?:[-*+>]|#{1,6}|\d{1,3}[.)])\s+)?"
+                    parts = [gap if c == " " else re.escape(c) for c in plain]
+                    found = re.search(r"[`*]*" + r"[`*]*".join(parts) + r"[`*]*", text)
                     if found:
                         literal = found[0]
                         break
@@ -584,9 +741,12 @@ class ToolRegistry:
                 else json.dumps(content, ensure_ascii=False, default=str)
             )
             out = ToolOutcome(
-                ok=True,
+                ok=not (executor in {"builtin:conversation_search_own",
+                                     "builtin:conversation_search_admin"}
+                        and isinstance(content, dict) and bool(content.get("error"))),
                 tool=tool_name,
                 content=text,
+                error=str(content.get("error") or "") if isinstance(content, dict) else "",
                 latency_ms=(time.monotonic() - t0) * 1000,
                 usage=rerank.get("usage", {}),
                 usage_model=str(rerank.get("model") or ""),
@@ -638,6 +798,7 @@ class ToolRegistry:
                     admin=executor.endswith("_admin"),
                     turn_ids=turn_ids,
                 )
+            self._attach_quote_refs(result)
             self._conversation_sources.extend(
                 {**turn, "session_id": result["session_id"]} for turn in result.get("turns", [])
             )

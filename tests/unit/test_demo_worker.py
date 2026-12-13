@@ -63,6 +63,19 @@ def test_background_work_runs_at_most_once_per_interval():
     assert calls.count("dispatch") == 3 and calls.count("embed") == 1
 
 
+def test_search_index_prewarm_runs_at_start_then_per_interval():
+    """1213-LG28 D01-A — 색인 예열은 시작 직후 한 번, 그 뒤 PREWARM_SECONDS마다."""
+    calls: list[str] = []
+    state: dict = {}
+    for _ in range(3):
+        w.run_cycle(
+            None, None, {}, state,
+            purge=lambda s, st: None, embed=lambda s, cfg, st: None,
+            dispatch=lambda s, h: {}, prewarm=lambda s: calls.append("warm") or 10,
+        )  # fmt: skip
+    assert calls == ["warm"] and state["prewarm_next"] > 0
+
+
 @pytest.mark.parametrize("dsn", ["data/local-demo/agentcenter_demo.db", "", "sqlite:///x.db"])
 def test_rejects_non_postgres(dsn):
     with pytest.raises(SystemExit):

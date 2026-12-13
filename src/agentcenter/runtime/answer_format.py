@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
@@ -68,6 +69,10 @@ FINAL_ANSWER_SCHEMA: dict[str, Any] = {
                             "session_id": {"type": "string"},
                             "turn_no": {"type": "integer"},
                             "quote": {"type": "string", "description": "원문 그대로"},
+                            "quote_ref": {"type": "string", "description": (
+                                "읽기 결과 quote_refs의 서버 인용 참조. session_id·turn_no·quote는 "
+                                "서버가 원문에서 채우므로 다시 쓰지 않아도 됩니다."
+                            )},
                         },
                         "required": ["kind"],
                     },
@@ -77,6 +82,46 @@ FINAL_ANSWER_SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+def final_answer_schema(
+    quote_refs: list[str], *, conversation_only: bool = False,
+) -> dict[str, Any]:
+    """Expose a read-source reference selector instead of raw quotation fields."""
+    if not quote_refs:
+        return FINAL_ANSWER_SCHEMA
+    schema = deepcopy(FINAL_ANSWER_SCHEMA)
+    claims = schema["function"]["parameters"]["properties"]["claims"]
+    other = claims["items"]
+    other["properties"]["kind"]["enum"] = (
+        ["value", "summary"] if conversation_only else ["value", "summary", "not_found"]
+    )
+    for name in ("quote_ref", "session_id", "turn_no", "quote"):
+        other["properties"].pop(name, None)
+    quote = {
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "kind": {"type": "string", "enum": ["quote"]},
+            "quote_ref": {"type": "string", "enum": quote_refs},
+            "evidence_use": {
+                "type": "string", "enum": ["mention", "plan", "completion"],
+                "description": "원문이 뒷받침하는 것: 언급/계획/실제 완료",
+            },
+        },
+        "required": ["kind", "quote_ref", "evidence_use"],
+    }
+    claims["items"] = {"oneOf": [quote, other]}
+    schema["function"]["description"] += (
+        " 대화 내용은 quote_ref 선택으로 인용합니다. 원문 문장·세션·턴은 다시 쓰지 않습니다. "
+        "시험 질문 예시는 mention만 뒷받침하며 실제 실행/해결 완료의 증거가 아닙니다."
+    )
+    if conversation_only:
+        schema["function"]["description"] += (
+            " 읽은 자료가 있으므로 not_found는 쓰지 않습니다. 예시/계획만 확인됐다면 "
+            "quote(mention/plan)와 summary로 그 범위만 설명합니다. 실제 완료가 확인된 항목과 "
+            "제안 단계는 분리하고, 완료했다고 쓴 원문이 없는 제안을 진행했다고 바꾸지 않습니다."
+        )
+    return schema
+
 
 # ---- 관제센터 규칙표: 주장 종류 → 허용 필드(경로의 [n]은 []로 본다) ----
 _TITLE = r"(sessions\[\]\.title|session\.title|results\[\]\.session_title|candidate_pool\[\]\.session_title|turns\[\]\.session_title|runs\[\]\.session_title|recent_runs\[\]\.session_title)"  # noqa: E501
@@ -144,7 +189,7 @@ def normalize_claims(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for c in claims:
         if c.get("kind") not in _KINDS:
             c = dict(c)
-            if c.get("quote") and c.get("session_id"):
+            if c.get("quote_ref") or (c.get("quote") and c.get("session_id")):
                 c["kind"] = "quote"
             elif c.get("ref"):
                 c["kind"] = "value"
@@ -290,9 +335,18 @@ def check_claims(
         if not ok:
             problems.append(f"{ref}: 결과에 없는 항목입니다")
             continue
+        # "찾지 못함"이 검색 결과 전체(r2)를 가리키면 그 안의 결과 목록으로 판단한다 — 결과 dict는
+        # 항상 비어 있지 않아 섞인 질문이 2회 모두 거절됐다(1213-LG28 S2, 실행 48951773).
+        if kind == "not_found" and isinstance(value, dict) and "results" in value:
+            value = value["results"]
         topic = str(c.get("topic") or "")
-        rule = RULES.get(topic)
-        if rule and not re.fullmatch(rule, _norm_path(path)):
+        # 스킬 도구 결과는 관제 주제 규칙표 밖이다 — 값이 결과에 있는지만 본다(1213-LG28 S3, 실행
+        # 867f84af 맞는 값 6개 모두 거절). 규칙표 자체는 바꾸지 않는다.
+        tool = str(rec.get("tool") or "")
+        rule = None if tool.startswith(("skill_", "radar_")) else RULES.get(topic)
+        # "찾지 못함" 주장의 주제는 "무엇을 못 찾았나"일 뿐 값의 출처가 아니다 — 주제 규칙 대신
+        # 값이 비었는지만 본다(1213-LG28 P3, 실행 64bafe2a 오판).
+        if kind != "not_found" and rule and not re.fullmatch(rule, _norm_path(path)):
             problems.append(f"{ref}: '{topic}' 주장에 쓸 수 없는 항목입니다")
         if kind == "not_found" or topic == "none":
             empty = value in (0, None, "", [], {}) or value == "0"
@@ -316,7 +370,8 @@ def check_claims(
             for key, want in conditions.items():
                 # 빈 조건은 "필터 없음"이라 볼 것이 없다. 본인/조직 범위는 인자가 아니라 도구
                 # 이름(_own/_admin)으로 정해진다(1213-LG26 — 재시작 확인 오판 2종).
-                if want in (None, "", [], {}):
+                # "all·전체"도 필터 없음이다(1213-LG28 F3 — client=all 오판으로 교정 1회).
+                if want in (None, "", [], {}) or str(want).strip().lower() in _NO_FILTER:
                     continue
                 if key == "scope":
                     admin = str(rec.get("tool") or "").endswith("_admin")
@@ -332,10 +387,16 @@ def check_claims(
     # R1 — 본문에 직접 쓴 큰 수가 어느 도구 결과에도 없으면 옮겨 적기 오류로 본다.
     raw = _PLACEHOLDER.sub("", body)
     known = _numbers_in(results)
+    decimals = [k for k in known if "." in k]
     for n in re.findall(r"(?<![\d.])\d[\d,]*(?:\.\d+)?", raw):
         plain = n.replace(",", "")
         digits = plain.split(".")[0]
         if (len(digits) >= 3 or "," in n or "." in n) and plain not in known:
+            # 결과 값을 같은 자릿수로 반올림한 수는 옮겨 적기 오류가 아니다(1213-LG28 R3 — 비용
+            # 96.6612를 96.66으로 써서 교정 1회, +4초).
+            places = len(plain.split(".")[1]) if "." in plain else 0
+            if any(f"{float(k):.{places}f}" == plain for k in decimals):
+                continue
             if re.fullmatch(r"(19|20)\d\d", digits):  # 연도
                 continue
             problems.append(f"본문의 수 {n}이(가) 도구 결과에 없습니다 — 자리 표시로 쓰세요")
@@ -458,6 +519,32 @@ def quote_payload(body: str, claims: list[dict[str, Any]]) -> str | None:
     if not citations:
         return None
     return json.dumps({"answer": body, "citations": citations}, ensure_ascii=False)
+
+
+_NO_FILTER = frozenset({"all", "any", "*", "전체", "모두"})
+
+INCOMPLETE_SEARCH_NOTE = (
+    "대화 검색 일부가 지금 동작하지 않아 빠진 결과가 있을 수 있습니다. 잠시 뒤 다시 물어 주세요."
+)
+
+
+def _incomplete(data: Any) -> bool:
+    return isinstance(data, dict) and bool(
+        data.get("error") or str(data.get("retrieval_status", "")).startswith("partial")
+    )
+
+
+def incomplete_search_note(claims: list[dict[str, Any]], results: list[dict[str, Any]]) -> str:
+    """'찾지 못함'이 불완전한 검색 결과에 기대면 답 끝에 붙일 안내, 아니면 빈 문자열.
+
+    예전에는 이 경우 주장을 막아 낼 수 있는 답이 없어 실패로 끝났다(1213-LG28 F2, 실행
+    55b755e2). 단정하지 않는다는 원칙은 이 안내 문장으로 지킨다."""
+    # 주장의 ref가 실패한 검색이 아닌 다른 결과를 가리켜도(재검색·목록) 대화 검색이 한 번이라도
+    # 불완전했으면 붙인다(1213-LG28 B).
+    if not any(c.get("kind") == "not_found" for c in claims):
+        return ""
+    searched = [r for r in results if str(r.get("tool") or "").startswith("conversation_search_")]
+    return INCOMPLETE_SEARCH_NOTE if any(_incomplete(r.get("data")) for r in searched) else ""
 
 
 def render(body: str, cites: list[str], sources: list[str]) -> str:

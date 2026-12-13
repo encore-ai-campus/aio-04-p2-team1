@@ -29,7 +29,8 @@ describe("AgentChatbot", () => {
     const html = renderToStaticMarkup(<AgentChatbot />);
     expect(html).toContain("chatbot-trigger");
     expect(html).toContain('aria-expanded="false"');
-    expect(html).not.toContain('id="chatbot-popover"');
+    expect(html).toContain('id="chatbot-popover"');
+    expect(html).toContain('hidden=""');
   });
 
   it("requests /api/v1/me without auto-polling", () => {

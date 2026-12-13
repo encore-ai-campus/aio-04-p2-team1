@@ -41,14 +41,23 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
     );
   }
   const { body, evidence } = splitEvidence(stream.done.answer || t("assistant.empty"));
-  const bundle=stream.done.skillCards;
-  const cardAnswer=!!bundle && bundle.run_id === runId && bundle.status === "attached" && bundle.cards.length > 0;
+  const bundle = stream.done.skillCards;
+  const cardAnswer =
+    !!bundle && bundle.run_id === runId && bundle.status === "attached" && bundle.cards.length > 0;
+  const evidenceMatch = body.match(/\n((?:#{1,3}\s*|\*\*)?근거(?:\*\*)?\s*\n[\s\S]*)$/);
+  const mainBody = evidenceMatch ? body.slice(0, evidenceMatch.index).trimEnd() : body;
+  const evidenceBlock = evidenceMatch ? evidenceMatch[1].trim() : "";
   return (
     <>
       <div className="chatbot-bubble-text">
-        {cardAnswer ? <p>{skillCardsIntro(bundle)}</p> : <MarkdownText text={body} />}
+        {cardAnswer ? <p>{skillCardsIntro(bundle)}</p> : <MarkdownText text={mainBody} />}
       </div>
       <AnswerSkillCards runId={runId} bundle={stream.done.skillCards} />
+      {!cardAnswer && evidenceBlock && (
+        <div className="chatbot-evidence" aria-label={t("assistant.evidence")}>
+          <MarkdownText text={evidenceBlock} />
+        </div>
+      )}
       {!cardAnswer && evidence.length > 0 && (
         <ul className="chatbot-evidence" aria-label={t("assistant.evidence")}>
           {evidence.map((e, i) => (
@@ -187,12 +196,13 @@ export default function AgentChatbot() {
 
   return (
     <div className="chatbot-dock">
-      {open && (
-        <section
-          id="chatbot-popover"
-          className="chatbot-popover"
-          aria-label={t("chatbot.aria")}
-        >
+      <section
+        id="chatbot-popover"
+        className="chatbot-popover"
+        aria-label={t("chatbot.aria")}
+        hidden={!open}
+        style={{ display: open ? undefined : "none" }}
+      >
           <header className="chatbot-header">
             <div className="chatbot-header-info">
               <div className="chatbot-avatar" aria-hidden="true">
@@ -265,14 +275,20 @@ export default function AgentChatbot() {
           </div>
 
           <form className="chatbot-footer" onSubmit={handleSubmit}>
-            <input
-              type="text"
+            <textarea
+              rows={1}
               className="chatbot-input"
               placeholder={t("chatbot.placeholder")}
               aria-label={t("chatbot.inputAria")}
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              disabled={sending}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void sendMessage(input);
+                }
+              }}
+              style={{ resize: "none", overflowY: "auto", maxHeight: 120 }}
             />
             <button
               type="submit"
@@ -286,7 +302,6 @@ export default function AgentChatbot() {
             </button>
           </form>
         </section>
-      )}
 
       <button
         type="button"

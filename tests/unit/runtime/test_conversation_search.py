@@ -30,6 +30,169 @@ def test_yesterday_is_a_bounded_korean_calendar_day(monkeypatch):
 def test_invalid_or_conflicting_search_period_is_rejected(args):
     assert run(FakeStore(), "user:a", {"query": "q", **args})["error"] == "invalid_argument"
 VEC = [0.1] * 1536
+# 범위 사전 확인(scope probe)이 소규모 상한(128)을 넘게 돌려주면 HNSW 경로를 탄다.
+SCOPE_ROWS = [{"turn_id": f"s{i}", "content_hash": "h", "chunk_index": 0} for i in range(129)]
+
+
+def _is_scope(sql: str) -> bool:
+    return sql.startswith("SELECT k.turn_id,k.content_hash,k.chunk_index")
+
+
+def test_hybrid_both_index_branches_and_hydration_recheck_acl(monkeypatch):
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6, "lexical_score": .9}
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        return [{**row(1), "content_hash": "h"}] if "SELECT DISTINCT" in sql else [chunk]
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "수집기"}, settings=settings)
+    selects = [(sql, params) for sql, params in store.cur.log
+               if sql.startswith(("SELECT", "WITH")) and "pg_class" not in sql]
+    assert len(selects) == 4 and _is_scope(selects[0][0])
+    assert all("m.owner_user_id=?" in sql and "a" in params for sql, params in selects)
+    # 1213-LG28 1단계 A: 문자 단계를 먼저 한다(의미 단계 실패 때 문자 결과로 답하기 위해).
+    assert "ILIKE ?" in selects[1][0] and "ORDER BY k.embedding <=>" in selects[2][0]
+    assert "k.content_hash=t.content_hash" in selects[3][0]
+    assert out["results"][0]["score"] == .6
+    assert out["results"][0]["lexical_score"] == .9
+    assert out["search_diagnostics"]["semantic_available"]
+    assert out["rerank"]["status"] == "disabled_for_latency_target"
+
+
+def test_first_vector_can_take_over_900ms_within_shared_budget(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(srch.time, "monotonic", lambda: clock[0])
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+
+    def embed(*args):
+        clock[0] += .2
+        return VEC, False
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            clock[0] += .08
+            return [{**row(1), "content_hash": "h"}]
+        clock[0] += .95 if "ORDER BY k.embedding" in sql else .2
+        return [chunk]
+
+    monkeypatch.setattr(srch, "_chunk_query_vector", embed)
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    d = out["search_diagnostics"]
+    assert d["target_met"] and d["timings_ms"]["vector_db_ms"] == 950
+    b = d["statement_budgets_ms"]
+    assert b["vector"] > 900 and b["lexical"] <= srch.LEXICAL_CAP_MS and b["hydrate"] > 0
+    assert d["budget_excludes_embedding"] and d["timings_ms"]["db_phase_ms"] < 2000
+    assert d["timings_ms"]["total_ms"] == 1430
+
+
+@pytest.mark.parametrize("stage", ["vector", "lexical", "hydrate"])
+def test_chunk_database_failures_keep_stage_and_never_count_as_target_met(monkeypatch, stage):
+    """의미 단계 실패 → 문자 결과로 '일부 결과', 문자 단계 실패 → 의미 결과로 계속,
+    본문 가져오기 실패 → 오류. 어느 경우도 목표 달성으로 세지 않는다(1213-LG28 1단계 A·C)."""
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6, "lexical_score": .9}
+
+    class Cancelled(Exception):
+        sqlstate = "57014"
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        actual = "hydrate" if "SELECT DISTINCT" in sql else (
+            "lexical" if sql.startswith("WITH") else "vector")
+        if actual == stage:
+            raise Cancelled()
+        return [{**row(1), "content_hash": "h"}] if actual == "hydrate" else [chunk]
+
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    d = out["search_diagnostics"]
+    assert not d["target_met"]
+    if stage == "vector":
+        assert "error" not in out and out["retrieval_status"] == "partial_semantic_timeout"
+        assert out["results"] and d["database_error_stage"] == "vector"
+        assert d["retried_after_timeout"] == "vector" and "failed_stage_elapsed_ms" in d
+    elif stage == "lexical":
+        assert "error" not in out and out["retrieval_status"] == "complete"
+        assert d["lexical_error_code"] == "57014" and "failed_stage_elapsed_ms" in d
+    else:
+        assert out["error"] == "vector_search_unavailable" and out["results"] == []
+        assert d["database_error_stage"] == "hydrate" and d["database_error_code"] == "57014"
+
+
+def test_cold_index_timeout_retries_once_and_succeeds(monkeypatch):
+    """1213-LG28 D01-C — 첫 의미 질의만 시간 초과(차가운 색인)면 재시도로 결과를 낸다."""
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+    seen = {"vector": 0}
+
+    class Cancelled(Exception):
+        sqlstate = "57014"
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return [{**row(1), "content_hash": "h"}]
+        if "ORDER BY k.embedding" in sql and not sql.startswith("WITH"):
+            seen["vector"] += 1
+            if seen["vector"] == 1:
+                raise Cancelled()
+        return [chunk]
+
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    assert "error" not in out and out["results"][0]["turn_id"] == "t1"
+    assert out["search_diagnostics"]["retried_after_timeout"] == "vector"
+    assert seen["vector"] == 2
+
+
+def test_prewarm_is_noop_without_postgres():
+    assert srch.prewarm_search_index(SimpleNamespace(_pg=False)) == 0
+
+
+def test_exhausted_budget_does_not_disable_statement_timeout(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(srch.time, "monotonic", lambda: 100.0)
+    with pytest.raises(TimeoutError, match="budget_exhausted"):
+        srch._set_search_timeout(store.cur, 99.0)
+    assert not store.cur.log
+
+
+def test_query_cache_is_tenant_model_specific_and_no_extra_api(monkeypatch):
+    srch._QUERY_CACHE.clear()
+    count = []
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"data": [{"index": 0, "embedding": VEC}]}
+    monkeypatch.setattr(srch._QUERY_HTTP, "post", lambda *a, **kw: count.append(1) or Response())
+    assert srch._chunk_query_vector("https://test", "key", "m", "org1", "q")[1] is False
+    assert srch._chunk_query_vector("https://test", "key", "m", "org1", "q")[1] is True
+    assert srch._chunk_query_vector("https://test", "key", "m", "org2", "q")[1] is False
+    assert len(count) == 2
+    srch._QUERY_CACHE.clear()
 SETTINGS = SimpleNamespace(
     llm_embedding_model="m", embedding_base_url="https://e.test/v1", embedding_api_key="k"
 )
@@ -45,6 +208,9 @@ class Cur:
 
     def fetchall(self):
         return self.rows
+
+    def fetchone(self):  # 청크 표 추정 행 수 — 기본 0이면 HNSW 경로(S1)
+        return {"n": getattr(self, "reltuples", 0)}
 
 
 class FakeStore:
@@ -592,3 +758,53 @@ def test_agent_filter_matches_tool_family_prefix() -> None:
 
     src = inspect.getsource(srch)
     assert "a.client_name LIKE ?" in src and "-%" in src
+
+
+def test_scope_probe_empty_skips_embedding_and_small_scope_uses_exact(monkeypatch):
+    """범위 사전 확인: 비면 임베딩·색인 없이 완료, 128개 이하면 정확 계산 경로."""
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    embeds: list[int] = []
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: embeds.append(1) or (VEC, False))
+    store = FakeStore()
+    store.cur.fetchall = lambda: []
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=settings)
+    assert out["results"] == [] and out["retrieval_status"] == "complete" and not embeds
+    store = FakeStore()
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS[:2]
+        return [{**row(1), "content_hash": "h"}] if "SELECT DISTINCT" in sql else [chunk]
+
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=settings)
+    assert out["search_diagnostics"]["vector_strategy"] == "exact_small_scope"
+    assert any(sql.startswith("WITH scoped_chunks AS MATERIALIZED") for sql, _ in store.cur.log)
+
+
+def test_small_corpus_ranks_whole_scope_exactly_instead_of_hnsw(monkeypatch):
+    """1213-LG28 D01 S1 — 자료가 상한 이하면 범위 밖 129개 이상이어도 HNSW 대신 직접 계산."""
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    store = FakeStore()
+    store.cur.reltuples = 4349
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        return [{**row(1), "content_hash": "h"}] if "SELECT DISTINCT" in sql else [chunk]
+
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    assert out["search_diagnostics"]["vector_strategy"] == "exact_scope"
+    sqls = [sql for sql, _ in store.cur.log]
+    exact = [q for q in sqls if q.endswith("ORDER BY score DESC LIMIT 64")]
+    assert exact and "MATERIALIZED" not in exact[0]  # 임시 파일 없이 top-N 정렬
+
+

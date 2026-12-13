@@ -349,3 +349,102 @@ class ConversationsMixin:
                 " content_hash=EXCLUDED.content_hash,created_at=EXCLUDED.created_at",
                 (turn_id, model, len(vector), literal, content_hash, _iso(_now())),
             )
+
+    def list_turns_pending_chunks(
+        self, model: str, version: str, limit: int = 64
+    ) -> list[dict[str, Any]]:
+        if not self._pg:
+            return []
+        return [
+            dict(r)
+            for r in self._conn.execute(
+                "SELECT t.id,t.content_hash,t.user_text,t.final_answer_text,t.updated_at"
+                " FROM conversation_turns t WHERE t.status='complete' AND t.expires_at>?"
+                " AND (btrim(t.user_text)<>'' OR btrim(t.final_answer_text)<>'')"
+                " AND NOT EXISTS (SELECT 1 FROM conversation_search_chunks k"
+                " WHERE k.turn_id=t.id AND k.model=? AND k.chunk_version=?"
+                " AND k.content_hash=t.content_hash GROUP BY k.turn_id"
+                " HAVING count(*)=max(k.chunk_count)) ORDER BY t.updated_at,t.id LIMIT ?",
+                (_iso(_now()), model, version, int(limit)),
+            ).fetchall()
+        ]
+
+    def cached_conversation_chunk_vectors(
+        self,
+        turn_id: str,
+        model: str,
+        content_hash: str,
+        legacy_input_hash: str,
+    ) -> dict[str, list[float]]:
+        # Exact input reuse stays within the same turn/model; stale legacy has no input hash.
+        import json
+
+        rows = self._conn.execute(
+            "SELECT input_hash,embedding::text AS vector FROM conversation_search_chunks"
+            " WHERE turn_id=? AND model=? UNION ALL"
+            " SELECT input_hash,embedding::text FROM conversation_turn_vector_versions"
+            " WHERE turn_id=? AND model=? AND content_hash=? UNION ALL"
+            " SELECT ?,embedding::text FROM conversation_turn_vectors"
+            " WHERE turn_id=? AND model=? AND content_hash=?",
+            (
+                turn_id,
+                model,
+                turn_id,
+                model,
+                content_hash,
+                legacy_input_hash,
+                turn_id,
+                model,
+                content_hash,
+            ),
+        ).fetchall()
+        return {r["input_hash"]: json.loads(r["vector"]) for r in rows}
+
+    def insert_conversation_chunks(
+        self,
+        turn_id: str,
+        model: str,
+        version: str,
+        content_hash: str,
+        chunks: list[dict[str, Any]],
+        vectors: dict[str, list[float]],
+    ) -> bool:
+        # Lock and recheck the source after the external API; no source/vector replacement.
+        with self.tx() as c:
+            source = c.execute(
+                "SELECT id FROM conversation_turns WHERE id=? AND content_hash=?"
+                " AND status='complete' AND expires_at>? FOR SHARE",
+                (turn_id, content_hash, _iso(_now())),
+            ).fetchone()
+            if not source:
+                return False
+            values: list[Any] = []
+            for item in chunks:
+                v = vectors[item["input_hash"]]
+                literal = "[" + ",".join(repr(float(x)) for x in v) + "]"
+                values.extend(
+                    (
+                        turn_id,
+                        model,
+                        version,
+                        content_hash,
+                        item["chunk_index"],
+                        len(chunks),
+                        item["start_char"],
+                        item["end_char"],
+                        item["chunk_text"],
+                        item["input_hash"],
+                        literal,
+                        _iso(_now()),
+                    )
+                )
+            if chunks:
+                c.execute(
+                    "INSERT INTO conversation_search_chunks"  # noqa: S608 -- fixed placeholders only
+                    " (turn_id,model,chunk_version,content_hash,chunk_index,chunk_count,"
+                    " start_char,end_char,chunk_text,input_hash,embedding,created_at) VALUES "
+                    + ",".join("(?,?,?,?,?,?,?,?,?,?,?::vector,?)" for _ in chunks)
+                    + " ON CONFLICT DO NOTHING",
+                    values,
+                )
+        return True

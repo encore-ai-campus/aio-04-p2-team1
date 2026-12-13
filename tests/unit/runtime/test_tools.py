@@ -75,6 +75,19 @@ def test_execute_echo_builtin() -> None:
     assert out.ok and '"hi"' in out.content
 
 
+def test_structured_search_error_is_failed_but_keeps_diagnostics(monkeypatch):
+    import json
+
+    reg = _registry([_tool("conversation_search_own",
+                          executor="builtin:conversation_search_own")], ["conversation_search_own"])
+    data = {"error": "vector_search_unavailable", "results": [],
+            "search_diagnostics": {"database_error_code": "57014", "target_met": False}}
+    monkeypatch.setattr(reg, "_dispatch", lambda *a: data)
+    out = reg.execute("conversation_search_own", {})
+    assert out.ok is False and out.error == data["error"]
+    assert json.loads(out.message_content) == data
+
+
 def test_unknown_tool_denied() -> None:
     reg = _registry([_tool("echo")], ["echo"])
     out = reg.execute("rm_rf", {})
