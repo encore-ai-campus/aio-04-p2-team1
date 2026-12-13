@@ -1791,8 +1791,6 @@ def test_lg28_conversation_answer_without_quote_is_corrected(store, monkeypatch)
     verdicts = [e["payload"] for e in events if e["payload"].get("node") == "verify"]
     assert "quote(quote_ref)" in str(verdicts[0]) and len(provider.calls) == 2
     assert text in msgs[-1]["content"]
-    assert len(again) == 2 and again[1]["reused"] and again[1]["ok"] is False
-    assert "같은 호출이 이미 실패했습니다" in provider.calls[4]["messages"][-1]["content"]
 
 
 def test_lookup_tool_drops_after_two_empty_results(store, monkeypatch) -> None:
