@@ -279,9 +279,19 @@ def check_claims(
         if not ok:
             problems.append(f"{ref}: 결과에 없는 항목입니다")
             continue
+        data = rec.get("data")
+        if (
+            kind == "not_found"
+            and isinstance(data, dict)
+            and (data.get("error") or str(data.get("retrieval_status", "")).startswith("partial"))
+        ):
+            problems.append(f"{ref}: 검색이 완료되지 않아 자료가 없다고 단정할 수 없습니다")
+            continue
         topic = str(c.get("topic") or "")
         rule = RULES.get(topic)
-        if rule and not re.fullmatch(rule, _norm_path(path)):
+        # "찾지 못함" 주장의 주제는 "무엇을 못 찾았나"일 뿐 값의 출처가 아니다 — 주제 규칙 대신
+        # 값이 비었는지만 본다(1213-LG28 P3, 실행 64bafe2a 오판).
+        if kind != "not_found" and rule and not re.fullmatch(rule, _norm_path(path)):
             problems.append(f"{ref}: '{topic}' 주장에 쓸 수 없는 항목입니다")
         if kind == "not_found" or topic == "none":
             empty = value in (0, None, "", [], {}) or value == "0"
@@ -318,10 +328,16 @@ def check_claims(
     # R1 — 본문에 직접 쓴 큰 수가 어느 도구 결과에도 없으면 옮겨 적기 오류로 본다.
     raw = _PLACEHOLDER.sub("", body)
     known = _numbers_in(results)
+    decimals = [k for k in known if "." in k]
     for n in re.findall(r"(?<![\d.])\d[\d,]*(?:\.\d+)?", raw):
         plain = n.replace(",", "")
         digits = plain.split(".")[0]
         if (len(digits) >= 3 or "," in n or "." in n) and plain not in known:
+            # 결과 값을 같은 자릿수로 반올림한 수는 옮겨 적기 오류가 아니다(1213-LG28 R3 — 비용
+            # 96.6612를 96.66으로 써서 교정 1회, +4초).
+            places = len(plain.split(".")[1]) if "." in plain else 0
+            if any(f"{float(k):.{places}f}" == plain for k in decimals):
+                continue
             if re.fullmatch(r"(19|20)\d\d", digits):  # 연도
                 continue
             problems.append(f"본문의 수 {n}이(가) 도구 결과에 없습니다 — 자리 표시로 쓰세요")

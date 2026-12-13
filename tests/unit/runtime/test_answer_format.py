@@ -72,3 +72,10 @@ def test_lg26_kinds_conditions_inline_values_and_claim_sources() -> None:
     assert "scope=own" in text and "값 76" in text
     assert af.claim_paths(ok) == {"r1": ["total"]}
     assert af.source_lines(["r1"], [RUNS], {"r1": ["total"]}) == ["조회: 조직 전체 · 어제 · 실행"]
+
+
+def test_lg28_rounded_numbers_pass_but_other_numbers_do_not() -> None:
+    """1213-LG28 R3 — 결과 값을 같은 자릿수로 반올림한 수는 통과, 다른 수는 계속 잡는다."""
+    claims = [{"kind": "value", "topic": "usage", "ref": "r1.totals.estimated_cost.USD"}]
+    assert af.check_claims("예상 비용 $155.78", claims, [RUNS]) == []
+    assert "155.79" in " ".join(af.check_claims("예상 비용 $155.79", claims, [RUNS]))

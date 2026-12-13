@@ -78,6 +78,7 @@ def test_descriptions_override_without_touching_input_schema() -> None:
         "한 줄에는 턴 하나만", "본문에는 세션 id와 턴 번호를 쓰지 않습니다",
         "final_answer", "{결과id.항목}", "conditions", "snippet_user·snippet_answer",
         "한 번에 모아 읽습니다",
+        "title_contains=제목 일부",
         "owned_machines가 0이면", "내부 설정은 공개할 수 없습니다", "period.label",
         "모델 필터가 없음", "검색·시간순 목록에 나온 턴만", "오늘(한국 시간)", "90일 전 하루까지",
     ],
@@ -108,7 +109,7 @@ def test_boundary_notices_are_verbatim_in_the_prompt() -> None:
 def test_prompt_lists_wrong_body_reference_examples() -> None:
     for example in ('"(턴 94)"', '"(110번 턴)"', '"689e67f0 세션에서"', "답 맨 끝에 한 번만"):
         assert example in spec.PROMPT
-    assert len(spec.LEGACY_PROMPT_SHA256) == 16
+    assert len(spec.LEGACY_PROMPT_SHA256) == 18
 
 
 def test_today_label_matches_notice() -> None:

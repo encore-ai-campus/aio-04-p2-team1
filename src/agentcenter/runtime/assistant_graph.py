@@ -58,10 +58,20 @@ ADMIN_TOOLS = list(spec.MONITOR_TOOLS_ADMIN)  # operator만 실행 시점에 추
 MAX_CORRECTIONS = 3  # 2026-12-11 사용자 결정으로 2→3
 # 단계 상한에 닿으면 실패 대신 도구 없이 한 번 더 답하게 한다(2026-12-11 Q7 단계 초과 실패).
 _BUDGET_NOTE = (
-    "[안내] 이번 요청의 조회 단계 상한에 도달해 더 이상 도구를 쓸 수 없습니다. 지금까지 읽은 도구 "
-    "결과만으로 최종 답을 쓰세요. 확인하지 못한 부분이 있으면 일부만 확인했다고 밝히세요. "
-    "이 안내나 단계 상한은 사용자에게 언급하지 마세요."
+    "[안내] 이번 요청의 조회 단계 상한에 도달해 더 이상 조회 도구를 쓸 수 없습니다. 지금까지 읽은 "
+    "도구 결과만으로 final_answer를 내세요. 확인하지 못한 부분이 있으면 일부만 확인했다고 "
+    "밝히세요. 이 안내나 단계 상한은 사용자에게 언급하지 마세요."
 )
+# 1213-LG28 P1 — 같은 호출을 다시 부르면(조회가 헛돈다는 신호) 다음 단계는 final_answer만 준다.
+# 안내 문구(_REUSED_NOTE)만으로는 "오늘 세션 몇 개"에서 같은 조회를 5번 불렀다(실행 02d8bd9f).
+_FORCE_FINAL_NOTE = (
+    "[안내] 같은 조회를 다시 불렀습니다. 필요한 결과는 이미 받았으니 지금까지의 결과로 "
+    "final_answer를 내세요."
+)
+# 1213-LG28 — 대화 검색 상위 결과의 원문을 서버가 바로 읽어 검색 결과 뒤에 붙인다(AI가 원문을
+# 읽으러 한 단계 더 도는 시간을 없앤다). 한 건당 길이 상한.
+_AUTO_READ_LIMIT = 4000
+_AUTO_READ_TOP = 3
 NOT_FOUND_ANSWER = "질문에 답할 근거를 찾지 못했습니다."
 # 검증 모델을 끝내 부르지 못했을 때(클라이언트 재시도 1회 포함) — 검증 안 된 초안은 내보내지 않는다
 # (2026-12-11 사용자 결정). "근거 없음"과 구분되는 문구.
@@ -254,6 +264,7 @@ class AssistantState(TypedDict, total=False):
     # 1213-LG24 반복 차단 — 실패한 같은 호출, 비어 버린 대화 검색 횟수.
     failed_calls: list[str]  # 실패한 (도구, 인자) 키 — 같은 호출은 다시 실행하지 않는다
     empty_searches: int  # 결과가 빈 대화 검색 횟수 — 2회부터 검색 도구를 뺀다
+    force_final: bool  # 1213-LG28 P1 — 다음 agent 단계는 final_answer만(같은 호출 반복 뒤)
 
 
 @dataclass
@@ -587,9 +598,19 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             return {"status": "failed", "error": "budget_exceeded"}
         steps += 1
         messages = list(state.get("messages") or [])
-        if wrap_up:  # 상한 도달 — 도구 없이 지금까지 읽은 결과로 한 번만 답하게 한다
+        # 상한 도달·같은 호출 반복 — 조회 도구를 빼고 final_answer만 주어 반드시 답하게 한다.
+        # 예전에는 상한 때 도구를 모두 빼 글로 답하게 했고, 글 답은 인용 형식이 없어 원문 검사에
+        # 떨어져 맞게 조회한 수치까지 버렸다(1213-LG28 P2, 실행 b2d230a9·64bafe2a).
+        force_final = wrap_up or bool(state.get("force_final"))
+        if wrap_up:
             _node_event(ctx, "budget_wrapup", steps=steps - 1)
             messages.append({"role": "user", "content": _BUDGET_NOTE})
+        elif force_final:
+            searched_out = int(state.get("empty_searches") or 0) >= _EMPTY_SEARCH_LIMIT
+            _node_event(ctx, "force_final", steps=steps - 1, empty_search=searched_out)
+            note = _SEARCH_STOP_NOTE if searched_out else _FORCE_FINAL_NOTE
+            if not any(m.get("content") == note for m in messages):
+                messages.append({"role": "user", "content": note})
         registry = _registry(ctx, state)
         cfg = model_config(ctx.settings, ctx.agent_def)
         bound_schemas = [*spec.apply_descriptions(registry.schemas()), af.FINAL_ANSWER_SCHEMA]
@@ -607,12 +628,11 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             result, step_usage = ctx.provider.complete_with_tools(
                 model=cfg,
                 messages=messages,
-                tools=None if wrap_up else bound_schemas,
+                tools=[af.FINAL_ANSWER_SCHEMA] if force_final else bound_schemas,
                 # 매 단계 도구를 반드시 부르게 한다 — 마지막 답도 final_answer로만 받는다.
                 # "auto"였을 때 대화 질문 4건 중 3건을 글로 답해 옛 인용 규칙에 걸렸다
-                # (2026-12-13 재시작 확인).
-                # 글 답은 조회 상한 도달(wrap_up, 도구 없음) 때만 남는다.
-                tool_choice="auto" if wrap_up else "required",
+                # (2026-12-13 재시작 확인). 글 답은 모델이 도구를 끝내 안 부를 때만 남는다.
+                tool_choice="required",
             )
         except Exception as e:
             logger.warning("assistant llm call failed run=%s: %s", ctx.run_id, e)
@@ -638,15 +658,24 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             fb = _json_fallback_tool_call(content)
             if fb is not None:
                 calls, content = [fb], ""
-        if wrap_up:
+        finals = [c for c in calls if c["name"] == af.FINAL_ANSWER_TOOL]
+        calls = [c for c in calls if c["name"] != af.FINAL_ANSWER_TOOL]
+        if wrap_up:  # 마무리는 한 번만 — 검증에 실패하면 교정 없이 끝난다(final_pass)
+            final = af.parse_final(finals[0]["arguments"]) if finals else None
+            if final is not None:
+                return {
+                    "messages": messages, "steps": steps, "pending": [],
+                    "answer": final["answer"], "final": final, "final_call": finals[0],
+                    "final_pass": True, "retry_search": False, "force_final": False,
+                }  # fmt: skip
             if not content.strip():
                 return {"steps": steps, "status": "failed", "error": "budget_exceeded"}
             return {
                 "messages": messages, "steps": steps, "pending": [], "answer": content,
-                "final_pass": True,
+                "final_pass": True, "final": None, "force_final": False,
             }  # fmt: skip
-        finals = [c for c in calls if c["name"] == af.FINAL_ANSWER_TOOL]
-        calls = [c for c in calls if c["name"] != af.FINAL_ANSWER_TOOL]
+        if force_final:
+            calls = []  # final_answer만 줬다 — 다른 호출이 섞여 와도 실행하지 않는다
         if calls:  # 조회와 최종 답을 함께 냈으면 조회부터 — 최종 답은 결과를 본 뒤 다시 낸다
             msg = _assistant_tool_message(content, calls)
             messages.append(msg)
@@ -670,7 +699,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 }  # fmt: skip
             return {
                 "messages": messages, "steps": steps, "pending": [], "answer": final["answer"],
-                "final": final, "final_call": call, "retry_search": False,
+                "final": final, "final_call": call, "retry_search": False, "force_final": False,
             }  # fmt: skip
         if not state.get("search_retried") and _search_below_floor(registry):
             # 프롬프트의 "비면 한 번 다시 검색" 규칙을 모델이 따르지 않았다(12-12 실행 3a9a0ee0·
@@ -683,7 +712,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             }  # fmt: skip
         return {
             "messages": messages, "steps": steps, "pending": [], "answer": content,
-            "retry_search": False, "final": None,
+            "retry_search": False, "final": None, "force_final": False,
         }  # fmt: skip
 
     def after_agent(state: AssistantState) -> str:
@@ -704,6 +733,53 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         results = list(state.get("results") or [])
         failed = list(state.get("failed_calls") or [])
         empty_searches = int(state.get("empty_searches") or 0)
+        searched_before = empty_searches
+        force_final = False
+
+        def auto_read(found: dict[str, Any], search_tool: str) -> list[str]:
+            """검색 상위 결과의 원문을 바로 읽어 검색 결과 뒤에 붙인다(1213-LG28).
+
+            AI가 "검색 → 생각 → 원문 읽기 → 생각"으로 한 단계 더 돌던 시간(2~3초)을 없앤다. 권한
+            검사는 일반 읽기와 같은 registry.execute를 거치고, 이번 검색 후보 안에서만 읽는다.
+            같은 읽기를 모델이 다시 부르면 call_cache로 재실행 없이 돌려준다."""
+            read_tool = "conversation_read_" + search_tool.rsplit("_", 1)[-1]
+            if registry.get(read_tool) is None:
+                return []
+            by_session: dict[str, list[str]] = {}
+            for r in (found.get("results") or [])[:_AUTO_READ_TOP]:
+                if isinstance(r, dict) and r.get("session_id") and r.get("turn_id"):
+                    by_session.setdefault(str(r["session_id"]), []).append(str(r["turn_id"]))
+            blocks: list[str] = []
+            for sid, turn_ids in by_session.items():
+                read_args: dict[str, Any] = {"session_id": sid, "turn_ids": turn_ids}
+                read_key = json.dumps([read_tool, read_args], sort_keys=True, default=str)
+                if read_key in call_cache:
+                    continue
+                ctx.emit("runtime.tool_call", {
+                    "step": step, "tool": read_tool, "args_hash": _args_hash(read_args),
+                    "requires_approval": False, "reused": False, "auto": True,
+                })  # fmt: skip
+                outcome = registry.execute(read_tool, read_args, run_ctx=_run_ctx(ctx))
+                text, read_ok = outcome.message_content, outcome.ok
+                ctx.emit("runtime.tool_result", {
+                    "step": step, "tool": read_tool, "ok": read_ok, "result_excerpt": text[:500],
+                    "injection_patterns": injection.scan(text), "reused": False, "auto": True,
+                    "last_in_step": False,
+                })  # fmt: skip
+                if not read_ok:
+                    continue
+                call_cache[read_key] = text
+                read_rid = f"r{len(results) + 1}"
+                results.append(af.result_record(read_rid, read_tool, read_args, text))
+                evidence.append(f"[{read_tool}] " + text[:_EVIDENCE_ITEM_LIMIT])
+                blocks.append(wrap_untrusted(
+                    f"tool:{read_tool}",
+                    f"result_id={read_rid}\n[서버가 검색 상위 결과의 원문을 자동으로 읽었습니다 — "
+                    "이 턴은 다시 읽지 마세요]\n"
+                    + sanitize_untrusted(text)[:_AUTO_READ_LIMIT],
+                ))  # fmt: skip
+            return blocks
+
         run_now = pending[:MAX_CALLS_PER_STEP]
         for index, call in enumerate(run_now):
             args = call["arguments"] if isinstance(call["arguments"], dict) else {}
@@ -720,7 +796,9 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     "reused": reused,
                 },
             )
+            auto_blocks: list[str] = []
             if reused:  # 같은 호출 반복 — 다시 실행하지 않고 직전 결과를 돌려준다
+                force_final = True  # 조회가 헛돈다 — 다음 단계는 final_answer만(1213-LG28 P1)
                 content, ok = call_cache[key], key not in failed
                 if not ok:  # 실패한 같은 호출을 4번 반복했다(1213-LG24, 실행 28c6ee6d)
                     content = _FAILED_AGAIN_NOTE + content
@@ -741,10 +819,17 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                         found = json.loads(content)
                     except ValueError:
                         found = {}
+                    if isinstance(found, dict) and isinstance(
+                        found.get("search_diagnostics"), dict
+                    ):
+                        # Counts/timing/filter flags only; never query text or source excerpts.
+                        ctx.emit("runtime.search_diagnostics", found["search_diagnostics"])
                     if isinstance(found, dict) and not (
                         found.get("results") or found.get("candidate_pool")
                     ):
                         empty_searches += 1
+                    if isinstance(found, dict):
+                        auto_blocks = auto_read(found, call["name"])
             patterns = injection.scan(content)
             if patterns:
                 storeio.record_audit(
@@ -777,6 +862,8 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 + (_REUSED_NOTE if reused else "")
                 + sanitize_untrusted(registry.model_message_content(content))[:8000],
             )
+            for block in auto_blocks:
+                wrapped += "\n" + block
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": wrapped})
             ctx.persist({"role": "tool", "content": content, "tool_call_id": call["id"]})
             ctx.emit(
@@ -808,6 +895,9 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             "results": results,
             "failed_calls": failed,
             "empty_searches": empty_searches,
+            # 빈 검색이 상한에 막 닿았으면 다음 단계는 final_answer만 — 검색 도구만 빼면 시간순
+            # 목록·원문 읽기로 계속 찾아 AI를 8번 불렀다(1213-LG28 R1, 실행 b6eaf4cd).
+            "force_final": force_final or (searched_before < _EMPTY_SEARCH_LIMIT <= empty_searches),
             "conversation": registry.export_conversation_state(),
         }
 
