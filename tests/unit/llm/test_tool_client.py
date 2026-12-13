@@ -417,7 +417,8 @@ def test_triple_rejection_sequence_still_succeeds(monkeypatch):
     from agentcenter.llm import client as client_mod
 
     model = ModelConfig(model="m-triple", base_url="https://llm.triple/v1", api_key="k")
-    for cache in (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE):
+    caches = (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE)
+    for cache in caches:
         cache.discard((model.base_url, model.model))
     r1 = _chat_response({}, status_code=400)
     r1.text = (
@@ -442,7 +443,8 @@ def test_triple_rejection_sequence_still_succeeds(monkeypatch):
     assert "max_tokens" not in final and "max_completion_tokens" in final
     assert "temperature" not in final
     assert final["reasoning_effort"] == "none"
-    for cache in (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE):
+    caches = (client_mod._NO_MAX_TOKENS, client_mod._NO_TEMPERATURE, client_mod._NO_REASONING_NONE)
+    for cache in caches:
         cache.discard((model.base_url, model.model))
 
 
