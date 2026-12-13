@@ -814,6 +814,7 @@ class ToolRegistry:
                 str(run_ctx.get("actor") or ""),
                 args,
                 admin=executor.endswith("_admin"),
+                echo_text=str(run_ctx.get("question") or ""),
             )
             self._conversation_search = result
             for candidate in result.get("candidate_pool", result.get("results", [])):

@@ -1,10 +1,14 @@
 """SV06: 대화 검색 도구 — 권한·질의 조립·오류 구분·감사·에이전트 갱신."""
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from scripts import eval_conversation_search as evaluation
 
+from agentcenter.runtime.conversation import evidence_filter as ef
 from agentcenter.runtime.conversation import search as srch
 from agentcenter.runtime.conversation.setup import PERSONAL_TOOLS, ensure_conversation_agents
 from agentcenter.store.db import Store as DatabaseStore
@@ -808,3 +812,441 @@ def test_small_corpus_ranks_whole_scope_exactly_instead_of_hnsw(monkeypatch):
     assert exact and "MATERIALIZED" not in exact[0]  # 임시 파일 없이 top-N 정렬
 
 
+
+
+def test_lg28_turn_quoting_the_question_in_full_answer_is_excluded(monkeypatch):
+    """답 본문 깊숙이 지금 질문을 그대로 담은 턴(시험 질문 목록)은 검색 단계에서 뺀다."""
+    store = FakeStore()
+    question = "내 대화에서 수집기 문제를 어떻게 결론 냈지?"
+    chunks = [{"turn_id": t, "content_hash": "h", "start_char": 0, "end_char": 4,
+               "chunk_text": "근거원문", "score": .6, "lexical_score": .9} for t in ("t1", "t2")]
+    meta = {**row(1), "id": "t2", "content_hash": "h",
+            "final_answer_text": "시험 질문입니다.\n1. `" + question + "`\n2. 다음"}
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        return [{**row(1), "content_hash": "h"}, meta] if "SELECT DISTINCT" in sql else chunks
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = srch.search_conversations(store, settings, ORG, "user:a", {"query": "수집기 결론"},
+                                    admin=False, echo_text=question)
+    assert [r["turn_id"] for r in out["results"]] == ["t1"]
+    assert out["search_diagnostics"]["question_echo_excluded"] == 1
+
+
+def test_lg28_question_list_turn_is_dropped_only_when_other_candidates_remain(monkeypatch):
+    listing = {"user_text": "테스트할 질문 다시 줘",
+               "final_answer_text": "질문 목록\n1. 쿠버네티스 얘기했어?\n2. 그 얘기는 언제야?"}
+    real = {"user_text": "배포", "final_answer_text": "쿠버네티스 배포를 마쳤습니다."}
+    assert ef.is_question_list(listing) and not ef.is_question_list(real)
+    assert not ef.is_question_list({"user_text": "설명해줘",
+        "final_answer_text": "질문\n1. 왜 사용할까?\n2. 어떻게 동작할까?"})  # fmt: skip
+
+
+@pytest.mark.parametrize("change", [
+    {"owner_user_id": "another-owner"},
+    {"occurred_at": "2026-12-02T00:00:00Z"},
+    {"user_text": "another question"},
+    {"final_answer_text": "another answer"},
+    {"final_answer_text": "if ready:\n    run()"},
+])
+def test_content_dedup_preserves_distinct_owner_time_question_answer_and_indentation(change):
+    original = dict(row(1), final_answer_text="if ready:\n  run()")
+    distinct = {**original, "id": "other", **change}
+    kept, removed = srch._deduplicate_sources([original, distinct])
+    assert kept == [original, distinct] and removed == 0
+
+
+def test_content_dedup_keeps_first_identity_and_only_normalizes_line_endings():
+    original = dict(row(1), user_text="question\r\nline", final_answer_text="answer\r\nline")
+    duplicate = dict(row(2), user_text="question\nline", final_answer_text="answer\nline")
+    before = [dict(original), dict(duplicate)]
+    kept, removed = srch._deduplicate_sources([original, duplicate])
+    assert kept == [original] and removed == 1
+    assert [original, duplicate] == before
+
+
+@pytest.mark.parametrize("change", [
+    {"occurred_at": None}, {"user_text": "", "final_answer_text": ""},
+])
+def test_content_dedup_keeps_missing_event_time_or_empty_source(change):
+    items = [{**row(i), **change} for i in (1, 2)]
+    assert srch._deduplicate_sources(items) == (items, 0)
+
+
+def test_chunk_content_dedup_backfills_beyond_old_twenty_candidate_cutoff(monkeypatch):
+    store = FakeStore()
+    chunks = [{"turn_id": f"t{i}", "content_hash": "h", "start_char": 0,
+               "end_char": 4, "chunk_text": "evidence", "score": .95 - i * .01}
+              for i in range(1, 25)]
+    sources = [dict(row(i), content_hash="h", final_answer_text="same" if i <= 21 else f"a{i}")
+               for i in range(1, 25)]
+    before = [dict(item) for item in sources]
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return sources
+        return [] if "WITH lexical_hits" in sql else chunks
+
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, True))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "q", "top_k": 3}, settings=settings)
+    assert [r["turn_id"] for r in out["results"]] == ["t1", "t22", "t23"]
+    assert [r["turn_id"] for r in out["candidate_pool"]] == ["t1", "t22", "t23", "t24"]
+    assert out["has_more"] and out["candidate_count"] == 4
+    diag = out["search_diagnostics"]
+    assert diag["content_duplicates_excluded"] == 20 and diag["content_dedup_candidates"] == 24
+    assert sources == before and "owner_user_id" not in out["results"][0]
+    hydration = [(q, p) for q, p in store.cur.log if "SELECT DISTINCT" in q]
+    assert len(hydration) == 1 and len(hydration[0][1][-1]) == 24
+    assert "m.owner_user_id" in hydration[0][0]
+    assert "k.content_hash=t.content_hash" in hydration[0][0]
+
+
+def test_chunk_content_dedup_ignores_stale_high_score_source_before_selecting_copy(monkeypatch):
+    store = FakeStore()
+    chunks = [{"turn_id": f"t{i}", "content_hash": "h", "start_char": 0,
+               "end_char": 4, "chunk_text": "evidence", "score": .9 - i * .1}
+              for i in (1, 2)]
+    sources = [dict(row(1), content_hash="changed"), dict(row(2), content_hash="h")]
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return sources
+        return [] if "WITH lexical_hits" in sql else chunks
+
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, True))
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = run(store, "user:a", {"query": "q"}, settings=settings)
+    assert [r["turn_id"] for r in out["results"]] == ["t2"]
+    assert out["search_diagnostics"]["content_duplicates_excluded"] == 0
+
+
+def test_extracted_filter_runs_once_after_hash_check_and_before_content_dedup(monkeypatch):
+    store = FakeStore()
+    original_question = "original question with enough letters"
+    sources = [dict(row(i), content_hash="h") for i in range(1, 6)]
+    sources[2].update(user_text="테스트할 질문",
+                      final_answer_text="질문\n1. 무슨 얘기야?\n2. 언제야?")
+    sources[3]["content_hash"] = "stale"
+    sources[4]["final_answer_text"] = original_question
+    chunks = [{"turn_id": f"t{i}", "content_hash": "h", "start_char": 0,
+               "end_char": 4, "chunk_text": "evidence", "score": .95 - i * .05}
+              for i in range(1, 6)]
+    stages = []
+    real_dedup = srch._deduplicate_sources
+
+    def filter_spy(rows, question, diag):
+        stages.append(("filter", [r["id"] for r in rows]))
+        assert question == original_question
+        return ef.filter_sources(rows, question, diag)
+
+    def dedup_spy(rows):
+        stages.append(("dedup", [r["id"] for r in rows]))
+        return real_dedup(rows)
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if _is_scope(sql):
+            return SCOPE_ROWS
+        if "SELECT DISTINCT" in sql:
+            return sources
+        return [] if "WITH lexical_hits" in sql else chunks
+
+    monkeypatch.setattr(store.cur, "fetchall", fetch)
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, True))
+    monkeypatch.setattr(srch, "filter_sources", filter_spy)
+    monkeypatch.setattr(srch, "_deduplicate_sources", dedup_spy)
+    settings = SimpleNamespace(**vars(SETTINGS), conversation_chunk_search_enabled=True)
+    out = srch.search_conversations(store, settings, ORG, "user:a", {"query": "q"},
+                                    admin=False, echo_text=original_question)
+    assert stages == [("filter", ["t1", "t2", "t3", "t5"]), ("dedup", ["t1", "t2"])]
+    assert [r["turn_id"] for r in out["candidate_pool"]] == ["t1"]
+    diag = out["search_diagnostics"]
+    assert diag["question_echo_excluded"] == diag["question_list_excluded"] == 1
+    assert diag["content_duplicates_excluded"] == 1
+
+
+def _offline_rubric_fixture():
+    sources = [dict(row(i), content_hash="h") for i in (1, 2)]
+    search = {"candidate_pool": [{"turn_id": r["id"], "score": .7 - i * .1,
+                                  "lexical_score": 0} for i, r in enumerate(sources)],
+              "search_diagnostics": {"scope": "own"}, "retrieval_status": "complete"}
+    call = {"tool": "conversation_search_own", "arguments": {"query": "q"}}
+    run = {"id": "run", "created_by": "user:a", "messages": [
+        {"role": "assistant", "tool_calls": [{"function": {
+            "name": call["tool"], "arguments": json.dumps(call["arguments"])}}]},
+        {"role": "tool", "content": json.dumps(search)},
+    ]}
+    case = {"id": "case", "n": 1, "run_id": "run", "question": "q", "search_calls": [call],
+            "expected_behavior": "answer", "gold": {"status": "provisional",
+            "confirmed_by_user": False, "turn_ids": ["t2"], "forbidden_turn_ids": []},
+            "historical_input_review": {"status": "pass"}}
+    suite = {"suite_id": "unit", "policy": {"candidate_limit": 20, "strict_vector_floor": .4},
+             "cases": [case]}
+    return {"runs": [run], "sources": sources}, suite
+
+
+def test_offline_rubric_keeps_gold_confirmation_and_alias_equivalence_separate():
+    snapshot, suite = _offline_rubric_fixture()
+    report = evaluation.evaluate_offline_rubric(snapshot, suite)
+    assert report["summary"]["before"]["top5_duplicate_slots"] == 1
+    assert report["summary"]["after"]["top5_duplicate_slots"] == 0
+    assert report["searches"][0]["after"]["reference_rank"] == 1  # Equivalent source, kept ID=t1.
+    assert report["searches"][0]["after_ids"] == ["t1"]
+    assert report["summary"]["after"]["formal_hit5"] is None
+    suite["cases"][0]["gold"].update(status="confirmed", confirmed_by_user=True)
+    confirmed = evaluation.evaluate_offline_rubric(snapshot, suite)
+    assert confirmed["summary"]["after"]["formal_hit5"] == 1
+
+
+def test_offline_rubric_refuses_changed_search_arguments():
+    snapshot, suite = _offline_rubric_fixture()
+    suite["cases"][0]["search_calls"][0]["arguments"]["day_offset"] = 7
+    with pytest.raises(ValueError, match="Search arguments changed"):
+        evaluation.evaluate_offline_rubric(snapshot, suite)
+
+
+def test_offline_rubric_dedup_cannot_hide_a_forbidden_source_by_changing_its_id():
+    snapshot, suite = _offline_rubric_fixture()
+    suite["cases"][0]["gold"]["forbidden_turn_ids"] = ["t2"]
+    report = evaluation.evaluate_offline_rubric(snapshot, suite)
+    assert report["searches"][0]["after"]["forbidden_ids"] == ["t1"]
+
+
+def test_offline_rubric_reports_provisional_reference_loss_without_claiming_formal_accuracy(
+    monkeypatch,
+):
+    snapshot, suite = _offline_rubric_fixture()
+    monkeypatch.setattr(srch, "filter_sources", lambda rows, question, diag: [])
+    report = evaluation.evaluate_offline_rubric(snapshot, suite)
+    assert report["provisional_reference_losses"] == [
+        {"case_id": "case", "search": 1, "before_rank": 1}]
+    assert report["summary"]["after"]["formal_hit5"] is None
+
+
+def test_offline_rubric_command_never_initializes_live_settings_or_store(tmp_path, monkeypatch):
+    snapshot, suite = _offline_rubric_fixture()
+    raw = json.dumps(snapshot).encode()
+    suite["snapshot"] = {"path": "unused", "sha256": hashlib.sha256(raw).hexdigest()}
+    snapshot_path, cases_path = tmp_path / "snapshot.json", tmp_path / "cases.json"
+    snapshot_path.write_bytes(raw)
+    cases_path.write_text(json.dumps(suite), encoding="utf-8")
+    monkeypatch.setattr(evaluation, "Settings", lambda: pytest.fail("Live settings called"))
+    monkeypatch.setattr(evaluation, "read_only_store", lambda *a: pytest.fail("Live DB called"))
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: pytest.fail("Embedding called"))
+    args = ["--offline-rubric", "--cases", str(cases_path), "--snapshot", str(snapshot_path),
+            "--out", str(tmp_path / "reports")]
+    assert evaluation.main(args) == 0
+    baseline = next((tmp_path / "reports").glob("retrieval_rubric_*.json"))
+    assert evaluation.main([*args, "--baseline", str(baseline), "--fail-on-regression"]) == 0
+    with monkeypatch.context() as patch:
+        patch.setattr(srch, "_deduplicate_sources", lambda rows: (rows, 0))
+        assert evaluation.main([*args, "--baseline", str(baseline), "--fail-on-regression"]) == 1
+    altered = json.loads(baseline.read_text(encoding="utf-8"))
+    altered["cases_sha256"] = "different-cases"
+    baseline.write_text(json.dumps(altered), encoding="utf-8")
+    with pytest.raises(ValueError, match="different cases/snapshot"):
+        evaluation.main([*args, "--baseline", str(baseline)])
+
+
+def test_query_terms_keep_short_topic_words_without_code_or_source_rewrite():
+    assert srch._query_terms("alpha를 beta 결론 어떻게") == ["alpha", "beta", "결론"]
+
+
+def test_topic_rank_promotes_multi_term_evidence_only_near_best_cosine():
+    rows = [{"id": "generic", "score": .48, "chunk_text": "alpha restart"},
+            {"id": "topic", "score": .44, "chunk_text": "alpha beta resolved"},
+            {"id": "low", "score": .3, "lexical_score": 1, "chunk_text": "alpha beta"}]
+    before = [dict(r) for r in rows]
+    ranked = srch._rank_chunk_sources(rows, "alpha beta", .4)
+    assert [r["id"] for r in ranked] == ["topic", "generic", "low"]
+    assert ranked[0]["score"] == .44 and ranked[0]["cosine_rank"] == 2
+    assert rows == before
+    rows[0]["score"] = .9
+    assert srch._rank_chunk_sources(rows, "alpha beta", .4)[0]["id"] == "generic"
+    assert srch._rank_chunk_sources(rows, "alpha", .4) is rows
+
+
+@pytest.mark.parametrize("offset", [7, 30])
+def test_unrequested_long_day_offset_is_argument_error_not_empty_search(monkeypatch, offset):
+    store = FakeStore()
+    monkeypatch.setattr(srch, "embed_texts", lambda **kw: pytest.fail("Unexpected embedding"))
+    out = srch.search_conversations(store, SETTINGS, ORG, "user:a",
+                                    {"query": "alpha", "day_offset": offset},
+                                    admin=False, echo_text="please explain alpha")
+    assert out["error"] == "invalid_argument" and out["reason"] == "period_not_in_question"
+    assert store.cur.log == [] and store.audits == []
+
+
+@pytest.mark.parametrize("echo", ["30일 전 alpha", "지난달 alpha", "2026-11-13 alpha", ""])
+def test_explicit_or_trusted_legacy_long_period_is_not_silently_widened(echo):
+    store = FakeStore()
+    out = srch.search_conversations(store, SETTINGS, ORG, "user:a",
+                                    {"query": "alpha", "day_offset": 30},
+                                    admin=False, echo_text=echo)
+    assert "error" not in out
+    assert any("occurred_at>=?" in sql for sql, _ in store.cur.log)
+
+
+def test_shared_v2_cases_are_compatible_with_claude_reader():
+    from scripts import eval_assistant_cases as assistant_eval
+
+    suite, _ = evaluation.load_shared_cases(evaluation.RUBRIC_CASES)
+    assert len(suite["cases"]) == 15
+    assert len({c["id"] for c in suite["cases"]}) == 15
+    assert [c["n"] for c in assistant_eval.load_cases(
+        evaluation.RUBRIC_CASES, smoke=True)] == [1, 8, 9, 11, 13]
+    assert suite["cases"][7]["session"] == suite["cases"][8]["session"]
+    assert suite["cases"][0]["session"] != suite["cases"][12]["session"]
+    assert all(c["gold"]["status"] in {"provisional", "confirmed"} for c in suite["cases"])
+
+
+def test_flat_case_gold_is_normalized_without_rewriting_human_file(tmp_path):
+    _, suite = _offline_rubric_fixture()
+    case = suite["cases"][0]
+    case.update(gold="human outline", gold_status="confirmed", confirmed_by_user=True,
+                reference_turn_ids=["t1"], forbidden_turn_ids=["t2"], expected="followup")
+    p = tmp_path / "cases.json"
+    raw = json.dumps(suite).encode()
+    p.write_bytes(raw)
+    normalized, _ = evaluation.load_shared_cases(p)
+    assert normalized["cases"][0]["gold"]["turn_ids"] == ["t1"]
+    assert normalized["cases"][0]["gold"]["summary"] == "human outline"
+    assert normalized["cases"][0]["expected_behavior"] == "answer"
+    assert p.read_bytes() == raw
+
+
+def test_query_vector_cache_reuses_across_process_instances_and_separates_owner(tmp_path):
+    calls = []
+
+    def embed(*args):
+        calls.append(args[-1])
+        return VEC, False
+
+    p = tmp_path / "vectors.json"
+    cache = evaluation.QueryVectorCache(p, "a", embed)
+    assert cache("base", "credential", "model", ORG, "alpha")[1] is False
+    cache.save()
+    second = evaluation.QueryVectorCache(p, "a", embed)
+    assert second("base", "credential", "model", ORG, "alpha")[1] is True
+    other = evaluation.QueryVectorCache(p, "b", embed)
+    assert other("base", "credential", "model", ORG, "alpha")[1] is False
+    assert calls == ["alpha", "alpha"]
+    assert "credential" not in p.read_text(encoding="utf-8")
+
+
+def test_read_only_store_preserves_dsn_search_path_and_reconnect_policy(monkeypatch):
+    captured = []
+
+    class Connection:
+        def __init__(self, dsn):
+            captured.append(evaluation.conninfo_to_dict(dsn))
+
+        def execute(self, sql):
+            assert sql == "SET default_transaction_read_only = on"
+
+    monkeypatch.setattr(evaluation, "_PGConn", Connection)
+    dsn = "host=example.invalid dbname=test options='-c search_path=chosen,extensions'"
+    evaluation.read_only_store(dsn)
+    assert "search_path=chosen,extensions" in captured[0]["options"]
+    assert "default_transaction_read_only=on" in captured[0]["options"]
+
+
+def test_case9_observed_period_errors_are_caught_before_search_or_embedding(monkeypatch):
+    suite, _ = evaluation.load_shared_cases(evaluation.RUBRIC_CASES)
+    case = next(c for c in suite["cases"] if c["n"] == 9)
+    monkeypatch.setattr(srch, "embed_texts", lambda **kw: pytest.fail("Unexpected embedding"))
+    assert len(case["observed_search_calls"]) == 2
+    for call in case["observed_search_calls"]:
+        store = FakeStore()
+        out = srch.search_conversations(store, SETTINGS, ORG, "user:a", call["arguments"],
+                                        admin=False, echo_text=case["question"])
+        assert out["reason"] == "period_not_in_question" and out["error"] == "invalid_argument"
+        assert store.cur.log == []
+
+
+def test_live_search_mode_calls_search_only_and_restores_runtime_hooks(
+    tmp_path, monkeypatch, capsys,
+):
+    snapshot, suite = _offline_rubric_fixture()
+    suite["schema_version"] = 2
+    case = suite["cases"][0]
+    case["question"] = "a confidential unique question"
+    case["search_replay"] = {"enabled": True, "query": "alpha", "args": {"top_k": 3}}
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(json.dumps(suite), encoding="utf-8")
+    settings = SimpleNamespace(llm_embedding_model="model", conversation_search_target_seconds=4)
+
+    class Config:
+        def model_copy(self, update):
+            assert update["conversation_chunk_rerank_enabled"] is False
+            return settings
+
+    class Cursor:
+        def execute(self, sql):
+            assert "transaction_read_only" in sql
+            return self
+
+        def fetchone(self):
+            return {"ro": "on"}
+
+    class Store:
+        _conn = Cursor()
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    store = Store()
+    monkeypatch.setattr(evaluation, "Settings", Config)
+    monkeypatch.setattr(evaluation, "database_dsn", lambda s: "postgresql://unused")
+    monkeypatch.setattr(evaluation, "read_only_store", lambda *a: store)
+    monkeypatch.setattr(evaluation, "_corpus_marker", lambda *a: {"chunks": 2, "fingerprint": "x"})
+    metadata = {r["id"]: dict(r, eligible_chunks=1) for r in snapshot["sources"]}
+    monkeypatch.setattr(evaluation, "_replay_source_metadata", lambda *a: metadata)
+    seen = []
+
+    def search(*args, **kwargs):
+        seen.append((args[4], kwargs))
+        return {"candidate_pool": [{"turn_id": "t1", "score": .7, "lexical_score": 0}],
+                "retrieval_status": "complete", "search_diagnostics": {
+                    "timings_ms": {"db_phase_ms": 10, "total_ms": 10}}}
+
+    monkeypatch.setattr(srch, "search_conversations", search)
+    original = srch._chunk_query_vector
+    assert evaluation.main(["--replay-search", "--cases", str(cases_path), "--org", ORG,
+                            "--user", "a", "--repeat", "2", "--out", str(tmp_path / "out"),
+                            "--embedding-cache", str(tmp_path / "cache.json")]) == 0
+    assert len(seen) == 2 and seen[0][0] == {"query": "alpha", "top_k": 3}
+    assert all(k["echo_text"] == case["question"] for _, k in seen)
+    assert store.closed and srch._chunk_query_vector is original
+    report = json.loads(next((tmp_path / "out").glob("search_replay_*.json")).read_text())
+    assert report["agent_model_calls"] == report["embedding_attempts"] == 0
+    assert case["question"] not in capsys.readouterr().out
+
+
+def test_live_search_missing_positive_gold_remains_in_accuracy_denominator():
+    _, suite = _offline_rubric_fixture()
+    case = suite["cases"][0]
+    case["gold"].update(status="confirmed", confirmed_by_user=True)
+    scored = evaluation._score_live_search(case, {"candidate_pool": []}, {})
+    assert scored["metrics"]["reference_hit5"] is False
+    assert scored["rubric"]["R3"] == "fail"
+
+
+def test_lg28_eval_report_turn_needs_five_rubric_codes_and_eval_context():
+    report = {"user_text": "근거 기준을 평가해줘",
+              "final_answer_text": "G2·G5·G6 실패, R3·R4 확인, X5 오염"}
+    decision = {"user_text": "search.py 누가 맡지?", "final_answer_text": "G6·X5·R1~R8 평가"}
+    assert ef.is_eval_report(report) and not ef.is_eval_report(decision)

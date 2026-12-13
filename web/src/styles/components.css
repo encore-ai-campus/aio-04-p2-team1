@@ -614,11 +614,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 }
 
 /* 챗봇 응답 경량 마크다운 */
-.md-body { display: flex; flex-direction: column; gap: 6px; }
-.md-para { margin: 0; line-height: 1.5; }
-.md-heading { margin: 4px 0 2px; font-size: 13px; font-weight: 600; color: var(--primary); }
-.md-list { margin: 2px 0; padding-left: 18px; line-height: 1.5; }
-.md-list li + li { margin-top: 2px; }
+.md-body { display: flex; flex-direction: column; gap: 8px; }
+.md-para { margin: 0; line-height: 1.65; }
+.md-heading { margin: 6px 0 2px; font-size: 13px; font-weight: 600; color: var(--primary); }
+.md-list { margin: 4px 0; padding-left: 18px; line-height: 1.65; }
+.md-list li + li { margin-top: 4px; }
 .md-inline-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
