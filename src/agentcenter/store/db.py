@@ -231,6 +231,7 @@ class Store(
         self._run_migration(
             33, "conversation_vector_versions", self._migrate_conversation_vector_versions
         )
+        self._run_migration(34, "skill_license_lookup", self._migrate_skill_license_lookup)
 
     @property
     def _conn(self) -> Any:

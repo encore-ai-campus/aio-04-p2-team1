@@ -11,10 +11,13 @@ radar_items.license를 붙인다. 저장소를 추측하지 않고, 저장소명
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
 from .personal_install import UNKNOWN_LICENSES
+
+logger = logging.getLogger("agentcenter.services.skill_github_license")
 
 # SPDX 표기: 알파벳/숫자/점/하이플러스만. 세미콜론·공백 등은 거부(주입 방지).
 _SPDX_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]{0,63}\Z")
@@ -38,15 +41,48 @@ def _clean_radar_text(value: Any, limit: int) -> str:
     return text[:limit]
 
 
+def _attach_cached_lookups(store: Any, items: list[dict[str, Any]]) -> None:
+    """실시간 조회 캐시(skill_license_lookup)를 radar 미매칭 item에 부착한다.
+
+    radar 스냅샷에 없는 스킬의 GitHub license는 worker sweep이 미리 조회해
+    둔 캐시에서만 읽는다 — 읽기 경로에서 네트워크 호출은 절대 하지 않는다.
+    radar와 같은 ``github_license``/``github_repo`` 필드에 싣는다."""
+    try:
+        cached = store.skill_license_lookup_all()
+    except Exception:
+        logger.warning("skill license lookup cache read failed", exc_info=True)
+        return
+    if not cached:
+        return
+    for item in items:
+        # radar가 이미 license를 붙였거나, radar repo만 매칭된 경우는 건드리지
+        # 않는다 — repo A(radar) 라벨에 repo B(조회 캐시)의 license를 섞어
+        # 표시하지 않기 위함이다.
+        if item.get("github_license") or item.get("github_repo"):
+            continue
+        name = str(item.get("name") or "").strip().lower()
+        hit = cached.get(name)
+        if not hit:
+            continue
+        license_value = clean_github_license(hit.get("license"))
+        if not license_value:
+            continue
+        item["github_license"] = license_value
+        repo = _clean_radar_text(hit.get("repo"), 200)
+        if repo:
+            item["github_repo"] = repo
+
+
 def attach_github_licenses(store: Any, items: list[dict[str, Any]]) -> None:
     """표시 전용 radar 기여 필드를 item에 부착한다.
 
     ``github_license``/``github_repo``(license)와 ``radar_description``/
     ``radar_summary``/``radar_topics``/``radar_stars``(기타 정보). 기존
     ``license``/``description`` 등 수집기 소유 필드는 건드리지 않는다.
-    radar 스냅샷만 읽으므로 네트워크·토큰·레이트리밋이 관여하지 않는다."""
+    radar 스냅샷과 조회 캐시만 읽으므로 네트워크·토큰·레이트리밋이 관여하지 않는다."""
     by_basename = store.radar_licenses_by_repo_basename()
     if not by_basename:
+        _attach_cached_lookups(store, items)
         return
     for item in items:
         name = str(item.get("name") or "").strip().lower()
@@ -79,3 +115,4 @@ def attach_github_licenses(store: Any, items: list[dict[str, Any]]) -> None:
         stars = hit.get("stars")
         if isinstance(stars, int) and stars >= 0:
             item["radar_stars"] = stars
+    _attach_cached_lookups(store, items)

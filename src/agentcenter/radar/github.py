@@ -206,5 +206,9 @@ class GitHubAPI:
             return None
         return [e for e in data["tree"] if isinstance(e, dict)], bool(data.get("truncated"))
 
+    def get_repo(self, full_name: str) -> dict | None:
+        """repos/{full_name} 원문 — license.spdx_id 등 레포 메타. 실패 시 None."""
+        return self._get_json(REPO_URL.format(full_name=full_name))
+
     def close(self) -> None:
         self._client.close()

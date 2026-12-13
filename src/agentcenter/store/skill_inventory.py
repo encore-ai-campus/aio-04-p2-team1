@@ -329,6 +329,54 @@ class SkillInventoryStoreMixin:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    # ---- skill_license_lookup — 스킬명→GitHub 라이선스 실시간 조회 캐시 ----
+
+    def skill_license_lookup_all(self) -> dict[str, dict[str, Any]]:
+        """캐시 전체 — name(소문자) → row. 조회 부착 경로에서 사용."""
+        rows = self._conn.execute(
+            "SELECT name, repo, license, status, fetched_at FROM skill_license_lookup"
+        ).fetchall()
+        return {str(r["name"]): dict(r) for r in rows}
+
+    def skill_license_lookup_put(
+        self, name: str, repo: str, license_value: str, status: str
+    ) -> None:
+        """조회 결과 upsert — fetched_at은 now로 갱신."""
+        key = (name or "").strip().lower()
+        if not key:
+            return
+        with self.tx() as c:
+            c.execute(
+                "INSERT INTO skill_license_lookup(name, repo, license, status, fetched_at)"
+                " VALUES(?,?,?,?,?)"
+                " ON CONFLICT(name) DO UPDATE SET"
+                " repo=excluded.repo, license=excluded.license,"
+                " status=excluded.status, fetched_at=excluded.fetched_at",
+                (key, repo or "", license_value or "", status, _now().isoformat()),
+            )
+
+    def skill_license_lookup_fresh_names(self, max_age_seconds: float) -> set[str]:
+        """max_age 이내 조회된 이름 집합 — 이들은 재조회하지 않는다.
+
+        error 행은 로테이션 마커일 뿐 확정 결과가 아니라 fresh로 치지 않는다
+        — 다음 sweep에 재시도된다(fetched_at 순 로테이션으로 순서는 공정)."""
+        cutoff = (_now() - timedelta(seconds=max_age_seconds)).isoformat()
+        rows = self._conn.execute(
+            "SELECT name FROM skill_license_lookup"
+            " WHERE fetched_at >= ? AND status != 'error'",
+            (cutoff,),
+        ).fetchall()
+        return {str(r["name"]) for r in rows}
+
+    def skill_names_missing_license(self, limit: int = 500) -> list[str]:
+        """frontmatter license가 비어 있는 스킬 이름(distinct, 소문자) — 실시간 조회 대상."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT LOWER(name) AS lname FROM skills"
+            " WHERE (license IS NULL OR license = '') ORDER BY lname ASC LIMIT ?",
+            (_clamp_limit(limit, 500),),
+        ).fetchall()
+        return [str(r["lname"]) for r in rows if r["lname"]]
+
     def find_inventory_skills(
         self, organization_id: str, machine_id: str, source_id: str, name: str
     ) -> list[dict[str, Any]]:
