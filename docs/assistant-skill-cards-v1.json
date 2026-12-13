@@ -23,7 +23,7 @@
     },
     "skill_list_own": {"input": {"query": "string<=100?", "machine_id": "string<=128? (must be own)", "limit": "int 1..20?"}},
     "skill_detail_own": {"input": {"machine_id": "string<=128", "source_id": "string<=256", "name": "string<=128"}},
-    "radar_search": {"input": {"query": "string<=100", "limit": "int 1..20?"}, "gate": "radar-access-v1 (own collector connected); otherwise status=collector_required with no data", "channels": {"radar": "radar_items last 30 days, latest row per repo, keyword_contains", "catalog": "stored org Skill assets, keyword BM25F (skill-candidates-v1)"}, "semantic_search": "not_connected"},
+    "radar_search": {"input": {"query": "string<=100", "limit": "int 1..20?"}, "gate": "radar-access-v2 (org collector connected); otherwise status=collector_required with no data", "channels": {"radar": "radar_items last 30 days, latest row per repo, keyword_contains", "catalog": "stored org Skill assets, keyword BM25F (skill-candidates-v1)"}, "semantic_search": "not_connected"},
     "skill_compare_own": {"input": {"machine_id": "string (own)", "repo": "owner/name"}, "classification": ["same_package", "possible_similar", "undetermined", "not_installed"], "basis": "same_package = exact package_sha256 on that machine (radar_skill_cards link + canonical digest); possible_similar = same folder name, different digest; undetermined = no package identity; names/keywords never yield same_package"},
     "skill_install_target_own": {"input": {"repo": "owner/name", "skill_path": "string<=300", "machine_id": "string (own)", "source_id": "string<=64"}, "executes": "nothing (no import/scan/consent/operation)"},
     "skill_install_status_own": {"input": {"consent_id": "string<=64?", "limit": "int 1..20?"}, "enforces": "consent.organization_id == org AND consent.user_id == actor", "executes": "nothing"}
@@ -58,7 +58,7 @@
     "candidate_comparison": "local_target.machine_id owned by reader",
     "install_target": "machine_id owned by reader",
     "install_status": "consent org == org AND consent.user_id == reader",
-    "radar_repo": "radar-access-v1 allowed for reader at read time",
+    "radar_repo": "radar-access-v2 allowed for reader at read time",
     "catalog_candidate": "org member",
     "unknown_kind": "dropped"
   },
@@ -124,7 +124,7 @@
   "known_limits": [
     "GET /runtime/runs/{id}/events (creator/operator) returns the raw runtime.skill_cards payload without read-time revalidation, same as other runtime events.",
     "Existing organizations need POST /api/v1/runtime/conversation-agents/ensure (operator) to create the six tool rows and upgrade the stored Assistant; not executed against any server.",
-    "Radar search needs the reader's own collector connected (radar-access-v1).",
+    "Radar search needs a connected collector in the reader's organization (radar-access-v2).",
     "Cards are not re-verified against the answer text sentence by sentence; the verifier checks the answer against the same tool results."
   ]
 }

@@ -5,8 +5,8 @@ import { skillFlowEn } from "./skillFlow";
 export const en: Record<string, string> = {
   ...skillFlowEn,
   "radarAccess.checking": "Checking collector connection.",
-  "radarAccess.machine_not_registered": "Install and register a collector on your own device in this organization to view Radar.",
-  "radarAccess.collector_offline": "Your registered collector is offline. Start it on your device.",
+  "radarAccess.machine_not_registered": "No collector is connected in this organization. Install and register one on any device to unlock Radar for all members.",
+  "radarAccess.collector_offline": "The organization's registered collector is offline. Start it on the device.",
   "radarAccess.connection_expired": "The collector connection has expired. Register the collector again.",
   "radarAccess.permission_denied": "Radar access is denied. Sign in with a user account in the current organization.",
   "radarAccess.lookup_failed": "Could not check the collector connection. Please retry.",

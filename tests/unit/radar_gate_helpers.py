@@ -1,4 +1,4 @@
-"""Shared setup for tests that read Radar lists (radar-access-v1 needs a live collector)."""
+"""Shared setup for tests that read Radar lists (radar-access-v2 needs a live collector)."""
 
 import secrets
 
