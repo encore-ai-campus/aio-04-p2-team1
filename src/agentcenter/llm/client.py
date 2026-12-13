@@ -15,7 +15,7 @@ import time
 from typing import Any, Protocol, TypeVar
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger("agentcenter.llm")
 
@@ -43,9 +43,6 @@ class ToolCall(BaseModel):
     id: str
     name: str
     arguments: dict[str, Any]
-    # 제공자 고유 필드(예: Gemini 3 `extra_content.google.thought_signature`) — 다음 요청의
-    # assistant tool_calls에 그대로 돌려보내야 한다. 빠지면 Gemini가 400으로 거절한다.
-    extra: dict[str, Any] = Field(default_factory=dict)
 
 
 class ToolCallResult(BaseModel):
@@ -70,8 +67,6 @@ _NO_TEMPERATURE: set[tuple[str, str]] = set()
 # `max_tokens`를 더는 받지 않는 모델(예: gpt-6-luna — max_completion_tokens 요구)은
 # 한 번 거절당하면 기억해 이후 호출부터 올바른 키로 보낸다.
 _NO_MAX_TOKENS: set[tuple[str, str]] = set()
-# tool_call의 표준 키 — 나머지는 ToolCall.extra로 보존한다.
-_TOOL_CALL_KEYS = frozenset({"id", "type", "function", "index"})
 
 
 def _temperature_rejected(status: int, body: str) -> bool:
@@ -384,9 +379,6 @@ class OpenAICompatClient:
                             id=str(tc.get("id") or ""),
                             name=str(fn.get("name") or ""),
                             arguments=args,
-                            extra={
-                                k: v for k, v in tc.items() if k not in _TOOL_CALL_KEYS
-                            },
                         )
                     )
                 return (
