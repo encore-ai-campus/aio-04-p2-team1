@@ -144,6 +144,11 @@ RULES: dict[str, str] = {
         r"|candidate_classification|inspection\.\w+"
         r"|(items|candidates|blockers)(\[\](\.[\w.\[\]]+)?)?"
         r"|(radar|catalog)\.items(\[\](\.[\w.]+)?)?"
+        # 레이더 출처·범위·방식은 assistant_spec이 답변에 밝히도록 요구하는 값이다 —
+        # 규칙 재적용 때 빠뜨리면 정상 답이 교정 예산을 태운다(리뷰 M-1).
+        # total·shown은 모델이 skill_count 대신 skill로 오분류하는 관측 패턴(리뷰 L-1).
+        r"|(radar|catalog)\.(source|search_scope|method|status)"
+        r"|semantic_search|scope|basis|note|total|shown"
         r"|(handoff|checks|install)\.[\w.]+)"
     ),
     "partial": r"(total|shown|has_more|candidate_count)",
@@ -340,10 +345,10 @@ def check_claims(
         if kind == "not_found" and isinstance(value, dict) and "results" in value:
             value = value["results"]
         topic = str(c.get("topic") or "")
-        # 스킬 도구 결과는 관제 주제 규칙표 밖이다 — 값이 결과에 있는지만 본다(1213-LG28 S3, 실행
-        # 867f84af 맞는 값 6개 모두 거절). 규칙표 자체는 바꾸지 않는다.
-        tool = str(rec.get("tool") or "")
-        rule = None if tool.startswith(("skill_", "radar_")) else RULES.get(topic)
+        # 1213-LG28 S3 당시 규칙표에 스킬 주제가 없어 맞는 값도 거절돼 면제했으나,
+        # 69f80cb에서 skill_count·skill 규칙이 들어오며 면제 사유가 사라졌다 —
+        # 이제 스킬·레이더 결과도 같은 규칙표로 검증한다(test_skill_topics_keep_rule_table_strict).
+        rule = RULES.get(topic)
         # "찾지 못함" 주장의 주제는 "무엇을 못 찾았나"일 뿐 값의 출처가 아니다 — 주제 규칙 대신
         # 값이 비었는지만 본다(1213-LG28 P3, 실행 64bafe2a 오판).
         if kind != "not_found" and rule and not re.fullmatch(rule, _norm_path(path)):

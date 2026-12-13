@@ -116,15 +116,20 @@ def test_lg28_not_found_on_whole_search_result_uses_results_list() -> None:
     assert af.check_claims("쿠버네티스 얘기는 없었습니다.", claims, [empty]) == []
 
 
-def test_lg28_skill_tool_values_skip_monitor_topic_rules() -> None:
-    """1213-LG28 S3 — 스킬 도구 값은 관제 주제 규칙 대신 결과에 있는지만 본다."""
+def test_lg28_skill_tool_values_follow_rule_table_now() -> None:
+    """1213-LG28 S3 면제는 규칙표에 스킬 주제가 없던 때의 임시 조치였다.
+    skill_count·skill 규칙이 들어온 뒤(69f80cb)에는 다른 도구와 같은 표로 검증한다 —
+    partial(목록 미완료 주제)을 스킬 이름에 쓰는 건 이제 거절이 정답이다."""
+    # 실제 skill_list_own은 items 키를 돌려준다(skills 키는 존재하지 않는다)
     skills = af.result_record(
-        "r1", "skill_list_own", {}, '{"skills": [{"name": "pdf", "enabled": true}]}'
+        "r1", "skill_list_own", {}, '{"items": [{"name": "pdf", "enabled": true}]}'
     )
-    claims = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].name"}]
-    assert af.check_claims("{r1.skills[0].name}", claims, [skills]) == []
-    bad = [{"kind": "value", "topic": "partial", "ref": "r1.skills[0].owner"}]
-    assert af.check_claims("{r1.skills[0].owner}", bad, [skills])
+    wrong_topic = [{"kind": "value", "topic": "partial", "ref": "r1.items[0].name"}]
+    assert af.check_claims("{r1.items[0].name}", wrong_topic, [skills])
+    right_topic = [{"kind": "value", "topic": "skill", "ref": "r1.items[0].name"}]
+    assert af.check_claims("{r1.items[0].name}", right_topic, [skills]) == []
+    missing = [{"kind": "value", "topic": "skill", "ref": "r1.items[0].owner"}]
+    assert af.check_claims("{r1.items[0].owner}", missing, [skills])
 SKILLS = af.result_record(
     "r1", "skill_list_own", {},
     '{"scope": "own_machines", "total": 6, "shown": 6,'
