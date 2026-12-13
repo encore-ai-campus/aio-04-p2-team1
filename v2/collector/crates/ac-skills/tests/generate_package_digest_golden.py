@@ -104,6 +104,28 @@ CASES = [
         "name": "missing_skill_md_is_unavailable",
         "ops": [file("README.md", b"no skill root")],
     },
+    # skill-integrity-v2 — `.git` 경로는 패키지 내용이 아니다. 아래 3개 케이스의
+    # 기대 digest는 `.git` 없는 동일 트리의 digest와 같아야 한다(객체 저장소
+    # 바이트가 결과에 섞이면 안 된다).
+    {
+        "name": "dotgit_tree_is_excluded",
+        "ops": [
+            SKILL,
+            file("run.sh", b"echo hi\n"),
+            file(".git/config", b"[core]\n\tbare = false\n"),
+            file(".git/HEAD", b"ref: refs/heads/main\n"),
+            file(".git/objects/ab/cafe", b"object bytes must not be hashed"),
+        ],
+    },
+    {
+        "name": "dotgit_gitfile_is_excluded",
+        "ops": [SKILL, file(".git", b"gitdir: /elsewhere\n")],
+    },
+    {
+        "name": "dotgit_symlink_is_excluded",
+        # `.git` 이름의 심볼릭 링크 — 제외가 링크 거부보다 먼저라 digest는 계산된다.
+        "ops": [SKILL, {"op": "symlink", "path": ".git", "target": "elsewhere"}],
+    },
     {
         "name": "casefold_collision_is_unavailable",
         "requires_case_sensitive": True,

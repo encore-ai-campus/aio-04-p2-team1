@@ -40,6 +40,11 @@ pub struct SkillItem {
     /// 정적 inspection 메타데이터(skill-inspection-v1) — kill switch가 켜져 있으면 생략.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inspection: Option<serde_json::Value>,
+    /// skill-integrity-v2 — git clone 안의 스킬이면 상류 증거를 싣는다.
+    /// 증거 부재(git 밖, unborn branch, origin 없음 등)는 필드 생략 —
+    /// 서버는 missing을 "unknown"으로 취급하며 에러가 아니다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<crate::git_evidence::UpstreamEvidence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -291,6 +296,16 @@ pub fn package_digest(skill_dir: &Path) -> Option<String> {
         };
         for entry in entries {
             let path = entry.path();
+            let file_name = entry.file_name();
+            let name = file_name.to_str()?;
+            // skill-integrity-v2 — `.git` 경로(디렉터리·gitfile 모두)는 패키지
+            // 내용이 아니다. git은 `.git`을 tree에 넣지 못해 상류 아카이브에 절대
+            // 없고, 객체 저장소(종종 하드링크)를 해시하면 digest가 무의미해진다.
+            // 심볼릭 링크·하드링크 거부보다 먼저 제외해야 한다 —
+            // connector/skill_inventory.py·server skill_package와 byte parity.
+            if name == ".git" {
+                continue;
+            }
             // Python lstat과 같은 non-following metadata.
             let Ok(meta) = fs::symlink_metadata(&path) else {
                 return None;
@@ -298,8 +313,6 @@ pub fn package_digest(skill_dir: &Path) -> Option<String> {
             if meta.file_type().is_symlink() {
                 return None;
             }
-            let file_name = entry.file_name();
-            let name = file_name.to_str()?;
             let rel = if prefix.is_empty() {
                 name.to_string()
             } else {
@@ -393,6 +406,9 @@ pub fn scan_skill_dir(dir: &Path, enabled: bool, relpath: &str) -> SkillItem {
         .and_then(|m| m.modified())
         .ok()
         .and_then(rfc3339);
+    // skill-integrity-v2 — 증거 수집은 순수 파일 읽기이며 어떤 실패도
+    // 스캔을 죽이지 않는다(내부적으로 Option으로만 실패를 표현한다).
+    let upstream = crate::git_evidence::upstream_evidence(dir);
     SkillItem {
         name,
         relpath: relpath.to_string(),
@@ -408,6 +424,7 @@ pub fn scan_skill_dir(dir: &Path, enabled: bool, relpath: &str) -> SkillItem {
         parse_error,
         package_sha256: digest,
         inspection,
+        upstream,
     }
 }
 
@@ -418,10 +435,15 @@ fn scan_children(root: &Path, enabled: bool, prefix: &str) -> Vec<SkillItem> {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(meta) = fs::symlink_metadata(&path) else {
+        // skill-integrity-v2 parity fix — Python은 `child.is_dir()`로 심볼릭
+        // 링크를 따라가 스캔한다(실제 `~/.claude/skills`는 거의 전부 링크다).
+        // 링크 자체를 거부하는 digest 규칙은 스킬 *내부* 항목에만 적용되고
+        // 최상위 진입점에는 적용되지 않으므로, 여기서도 메타데이터를 따라가야
+        // 두 컬렉터의 인벤토리가 같아진다. 끊어진 링크·파일 링크는 건너뛴다.
+        let Ok(meta) = fs::metadata(&path) else {
             continue;
         };
-        if meta.file_type().is_symlink() || !meta.is_dir() {
+        if !meta.is_dir() {
             continue;
         }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -576,6 +598,62 @@ mod tests {
         fs::write(dir.path().join("top.txt"), "x").unwrap();
         // hidden.txt는 깊이 상한 밖 — top.txt 1개만 집계된다.
         assert_eq!(dir_stats(dir.path()), (1, 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_child_is_scanned_and_reports_upstream_evidence() {
+        // skill-integrity-v2 parity fix — 실제 `~/.claude/skills` 레이아웃:
+        // 소스 디렉터리의 자식은 git clone 안 디렉터리로의 심볼릭 링크다.
+        // Python scan_source와 같이 링크를 따라가 스캔하고 증거를 실어야 한다.
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("clone");
+        let gitdir = repo.join(".git");
+        fs::create_dir_all(gitdir.join("refs/heads")).unwrap();
+        fs::write(
+            gitdir.join("config"),
+            "[remote \"origin\"]\n\turl = https://github.com/owner/demo.git\n",
+        )
+        .unwrap();
+        fs::write(gitdir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            gitdir.join("refs/heads/main"),
+            "6e83444ffacecd38b93d1be8381967de84a427f6\n",
+        )
+        .unwrap();
+        let real = repo.join("skills/demo");
+        fs::create_dir_all(&real).unwrap();
+        fs::write(real.join("SKILL.md"), "---\nname: demo\n---\n").unwrap();
+
+        let source = dir.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        std::os::unix::fs::symlink(&real, source.join("demo")).unwrap();
+
+        let scanned = scan_source("claude", &source);
+        assert_eq!(scanned.skills.len(), 1);
+        let item = &scanned.skills[0];
+        assert_eq!(item.name, "demo");
+        let ev = item.upstream.as_ref().expect("upstream evidence");
+        assert_eq!(ev.subpath, "skills/demo");
+        assert_eq!(ev.remote_url, "https://github.com/owner/demo.git");
+        // wire shape — upstream은 remote_url/commit/subpath 키로 직렬화된다.
+        let json = serde_json::to_value(item).unwrap();
+        assert!(json["upstream"]["commit"].is_string());
+    }
+
+    #[test]
+    fn skill_outside_git_has_no_upstream_key() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("plain")).unwrap();
+        fs::write(dir.path().join("plain/SKILL.md"), "---\nname: plain\n---\n").unwrap();
+        let scanned = scan_source("agents", dir.path());
+        let item = scanned.skills.iter().find(|s| s.name == "plain").unwrap();
+        assert!(item.upstream.is_none());
+        // None이면 wire에서 필드 자체가 생략된다 — 서버는 missing을 unknown으로 읽는다.
+        assert!(serde_json::to_value(item)
+            .unwrap()
+            .get("upstream")
+            .is_none());
     }
 
     fn hex_bytes(hex: &str) -> Vec<u8> {

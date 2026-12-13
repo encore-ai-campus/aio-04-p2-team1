@@ -108,13 +108,21 @@ class SkillInventoryStoreMixin:
                     if isinstance(inspection, dict)
                     else ""
                 )
+                # upstream — 서비스가 정규화한 git 증거 dict(없으면 '' = 미보고).
+                upstream = row.get("upstream")
+                upstream_json = (
+                    json.dumps(upstream, ensure_ascii=False, sort_keys=True)
+                    if isinstance(upstream, dict)
+                    else ""
+                )
                 c.execute(
                     "INSERT INTO skills("
                     "id,organization_id,machine_id,source_id,name,relpath,"
                     "enabled,description,version,allowed_tools_json,"
                     "frontmatter_json,file_count,size_bytes,mtime,has_skill_md,"
-                    "parse_error,package_sha256,license,inspection_json,inspected_at,synced_at)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                    "parse_error,package_sha256,license,inspection_json,upstream_json,"
+                    "inspected_at,synced_at)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                     " ON CONFLICT(organization_id,machine_id,source_id,name)"
                     " DO UPDATE SET"
                     " relpath=excluded.relpath,"
@@ -133,6 +141,7 @@ class SkillInventoryStoreMixin:
                     " inspected_at=CASE WHEN skills.inspection_json=excluded.inspection_json"
                     " THEN skills.inspected_at ELSE excluded.inspected_at END,"
                     " inspection_json=excluded.inspection_json,"
+                    " upstream_json=excluded.upstream_json,"
                     " synced_at=excluded.synced_at",
                     (
                         uuid.uuid4().hex,
@@ -154,6 +163,7 @@ class SkillInventoryStoreMixin:
                         str(row.get("package_sha256") or ""),
                         str(row.get("license") or ""),
                         inspection_json,
+                        upstream_json,
                         now if inspection_json else None,
                         now,
                     ),
@@ -191,7 +201,8 @@ class SkillInventoryStoreMixin:
         cascade/backfill이 제거). 소유자 없는 머신은 사용자 필터에서 제외."""
         n = _clamp_limit(limit, default=500, maximum=2000)
         sql = (
-            "SELECT s.*, m.name AS machine_name, src.path AS source_path"
+            "SELECT s.*, m.name AS machine_name, m.owner_user_id AS owner_user_id,"
+            " src.path AS source_path"
             " FROM skills s"
             " INNER JOIN machines m ON m.id = s.machine_id"
             " AND m.organization_id = s.organization_id"
@@ -762,16 +773,29 @@ class SkillInventoryStoreMixin:
 
     def list_skill_op_history(self, organization_id: str, *, machine_id: str = "",
                               limit: int = 20,
-                              cursor: tuple[str, str] | None = None) -> list[dict[str, Any]]:
-        sql = "SELECT * FROM skill_ops WHERE organization_id=?"
-        params: list[Any] = [organization_id]
+                              cursor: tuple[str, str] | None = None,
+                              owner_user_id: str = "") -> list[dict[str, Any]]:
+        """skill_ops 이력 — owner_user_id가 있으면 현재도 그 사용자가 소유한
+        머신의 행만 반환한다. machines JOIN은 소유권 회수·머신 삭제 후에도
+        viewer 이력이 남지 않게 하는 의도된 필터다."""
+        if owner_user_id:
+            sql = (
+                "SELECT o.* FROM skill_ops o"
+                " INNER JOIN machines m ON m.id=o.machine_id"
+                " AND m.organization_id=o.organization_id"
+                " WHERE o.organization_id=? AND m.owner_user_id=?"
+            )
+            params: list[Any] = [organization_id, owner_user_id]
+        else:
+            sql = "SELECT o.* FROM skill_ops o WHERE o.organization_id=?"
+            params = [organization_id]
         if machine_id:
-            sql += " AND machine_id=?"
+            sql += " AND o.machine_id=?"
             params.append(machine_id)
         if cursor:
-            sql += " AND (created_at<? OR (created_at=? AND id<?))"
+            sql += " AND (o.created_at<? OR (o.created_at=? AND o.id<?))"
             params.extend((cursor[0], cursor[0], cursor[1]))
-        sql += " ORDER BY created_at DESC,id DESC LIMIT ?"
+        sql += " ORDER BY o.created_at DESC,o.id DESC LIMIT ?"
         params.append(min(max(limit, 1), 50) + 1)
         return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
 

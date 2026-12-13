@@ -55,10 +55,10 @@ def _user(store: Store, org: str, sub: str, role: str = "operator") -> tuple[str
     return str(user["id"]), {"Cookie": f"{SESSION_COOKIE}={token}"}
 
 
-def _world(store: Store):
+def _world(store: Store, *, owner_role: str = "operator"):
     w = _approved_skill_world(store, approve=False)  # catalog approval missing on purpose
     org, mid = w["org_id"], w["machine_ids"][0]
-    owner_id, owner = _user(store, org, "owner")
+    owner_id, owner = _user(store, org, "owner", role=owner_role)
     _other_id, other = _user(store, org, "other")
     assert store.update_machine(mid, expected_version=1, owner_user_id=owner_id)
     with store.tx() as c:
@@ -162,6 +162,53 @@ def test_personal_install_end_to_end_into_consented_source(env, tmp_path) -> Non
 
         status = evaluate_version(store, w["org_id"], w["version"])
         assert status["service_catalog_eligible"] is False
+
+
+def test_personal_install_viewer_owner_can_consent_start_and_apply(env) -> None:
+    """skill-ops-authz-v1 — a viewer who owns the machine can complete the
+    personal-install API chain, including the explicit operation apply call."""
+    store, app, settings = env
+    w, owner, _other = _world(store, owner_role="viewer")
+    _materialize(store, settings, w)
+    with TestClient(app) as c:
+        consent = _consent(c, w, owner)
+        assert consent.status_code == 201, consent.text
+        started = _start(c, consent.json()["id"], owner)
+        assert started.status_code == 201, started.text
+        body = started.json()
+        applied = c.post(
+            body["apply_url"],
+            json={"expected_version": body["expected_version"], "approval_id": body["approval_id"]},
+            headers={**owner, "Idempotency-Key": "viewer-pi-apply"},
+        )
+        assert applied.status_code == 202, applied.text
+        assert applied.json()["status"] == "applying"
+
+
+def test_personal_install_viewer_cannot_consent_for_other_or_ownerless_machine(env) -> None:
+    store, app, settings = env
+    w, owner, _other = _world(store, owner_role="viewer")
+    _materialize(store, settings, w)
+    other_user = store.upsert_oidc_user("https://idp.test", "pi-negative-other")
+    other_machine = store.create_machine(
+        w["org_id"], "pi-other", owner_user_id=str(other_user["id"])
+    )
+    ownerless = store.create_machine(w["org_id"], "pi-ownerless")
+    report = store.list_scan_reports(w["org_id"], asset_version_id=w["version_id"], limit=1)[0]
+    base = {
+        "asset_version_id": w["version_id"],
+        "skill_source_id": "claude",
+        "consent": {"scan_report_id": report["id"], "risk": report["risk"],
+                    "license_state": "unknown", "acknowledged": True,
+                    "license_acknowledged": True},
+    }
+    with TestClient(app) as c:
+        for machine in (other_machine, ownerless):
+            response = c.post(
+                CONSENTS, json={**base, "machine_id": machine["id"]}, headers=owner
+            )
+            assert response.status_code == 403, response.text
+            assert response.json()["error"]["code"] == "not_machine_owner"
 
 
 def test_target_exists_and_rescan_block_before_and_after_plan(env) -> None:

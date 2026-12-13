@@ -17,6 +17,8 @@ export const ko: Record<string, string> = {
   "skills.check.inspected": "보안: 정적 검사 · 위험도 {risk} · 발견 {n}건",
   "skills.check.dismissed": "보안: 검토 완료 · 발견 {n}건",
   "skills.check.integrity.matchesCatalog": "무결성: 원본 일치",
+  "skills.check.integrity.matchesUpstream": "무결성: 상류 원본 일치",
+  "skills.check.integrity.divergedUpstream": "무결성: 상류와 다름",
   "skills.check.integrity.modified": "무결성: 변형됨",
   "skills.check.integrity.noReference": "무결성: 원본 불명",
   "radarDetail.tab.overview": "개요",

@@ -168,6 +168,75 @@ def require_org(
     return scope, None
 
 
+def machine_owner_denied_ids(
+    store: Store, scope: OrgScope, machine_ids: list[str] | tuple[str, ...] | set[str]
+) -> list[str]:
+    """owner-scoped mutation 계약에서 거부되는 machine_id 목록.
+
+    operator+는 조직 내 모든 머신을 변경할 수 있다(기존 동작). viewer 세션만
+    machines.owner_user_id가 본인 user_id와 같은 머신을 변경할 수 있고,
+    approver는 skill-ops-authz-v1에서 명시적으로 확장하지 않는다. 머신이
+    없거나 다른 조직이면 viewer에게는 소유 머신이 아닌 것으로 판정한다."""
+    unique = list(dict.fromkeys(str(mid or "") for mid in machine_ids if str(mid or "")))
+    if not unique or ROLE_RANK.get(scope.role, -1) >= ROLE_RANK["operator"]:
+        return []
+    if scope.kind != "session" or scope.role != "viewer" or not scope.user_id:
+        return unique
+    denied: list[str] = []
+    for machine_id in unique:
+        machine = store.get_machine(machine_id)
+        if (
+            machine is None
+            or str(machine.get("organization_id") or "") != scope.org_id
+            or str(machine.get("owner_user_id") or "") != scope.user_id
+        ):
+            denied.append(machine_id)
+    return denied
+
+
+def require_machine_owner_or_operator(
+    request: Request,
+    ctx: Any,
+    store: Store,
+    scope: OrgScope,
+    machine_ids: list[str] | tuple[str, ...] | set[str],
+    *,
+    operation_id: str = "",
+    audit: bool = True,
+) -> JSONResponse | None:
+    """operator 또는 exact-viewer machine owner 외 mutation을 403으로 거부.
+
+    거부된 mutation 시도는 단일 machine_owner_denied 감사 행으로 남긴다 —
+    정책 우회 시도가 조용히 실패만 하지 않게 한다. 읽기 경로는 audit=False로
+    호출해 조회 자체를 쓰기 시도처럼 기록하지 않는다."""
+    denied = machine_owner_denied_ids(store, scope, machine_ids)
+    if not denied:
+        return None
+    details: dict[str, Any] = {
+        "route": f"{request.method} {request.url.path}",
+        "machine_ids": denied,
+    }
+    if audit:
+        ctx._audit(
+            request,
+            "machine_owner_denied",
+            organization_id=scope.org_id,
+            actor_type=scope.kind,
+            actor_id=principal_id(scope),
+            decision="denied",
+            reason="not_machine_owner",
+            details=details,
+            operation_id=operation_id or None,
+        )
+    return ctx.err(
+        403,
+        "not_machine_owner",
+        "machine ownership is required for this operation",
+        request,
+        details={"machine_ids": denied},
+    )
+
+
 def org_resource(
     store: Store, org_id: str, resource: str, resource_id: str
 ) -> dict[str, Any] | None:

@@ -862,7 +862,11 @@ mod tests {
         .unwrap();
         assert_eq!(claude_custom_title(&path), "new name");
         let no_custom = dir.join("s2.jsonl");
-        std::fs::write(&no_custom, "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n").unwrap();
+        std::fs::write(
+            &no_custom,
+            "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
         assert_eq!(claude_custom_title(&no_custom), "");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -250,7 +250,9 @@ def test_local_history_receipt_backup_and_disabled_restore_connect(env):
         assert (
             root / ".disabled" / "demo" / "SKILL.md"
         ).read_bytes() == b"own fixture; never execute"
-        assert client.get("/api/v1/skills/history", headers=headers["viewer"]).status_code == 403
+        viewer_history = client.get("/api/v1/skills/history", headers=headers["viewer"])
+        assert viewer_history.status_code == 200
+        assert viewer_history.json()["items"] == []
         assert (
             client.get(
                 "/api/v1/skills/history",

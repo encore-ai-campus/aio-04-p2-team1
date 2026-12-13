@@ -114,6 +114,32 @@ def _maybe_lookup_skill_licenses(store: Store, settings: Settings, state: dict) 
         logger.exception("skill license lookup sweep failed")
 
 
+UPSTREAM_VERIFY_SWEEP_SECONDS = 900.0
+
+
+def _maybe_sweep_upstream_verifications(store: Store, state: dict) -> None:
+    """crash된 워커의 잔여 pending 상류 검증을 15분에 한 번 회수한다.
+
+    정상 경로에서 pending은 ingestion 시점 enqueue 또는 job handler의
+    완료로만 움직인다 — worker가 fetch 도중 죽으면 남은 pending을 아무도
+    다시 큐잉하지 않으므로(batch lane은 스로틀된 하우스키핑의 기존 패턴)
+    여기서 회수한다. 실제 fetch는 이 sweep이 아니라 큐잉된 job이 한다."""
+    now = time.monotonic()
+    if now - state.get("upstream_sweep_at", -UPSTREAM_VERIFY_SWEEP_SECONDS) < (
+        UPSTREAM_VERIFY_SWEEP_SECONDS
+    ):
+        return
+    state["upstream_sweep_at"] = now
+    try:
+        from ..services.skill_upstream import sweep_stale_pending
+
+        enqueued = sweep_stale_pending(store)
+        if enqueued:
+            logger.info("stale upstream verifications re-enqueued count=%d", len(enqueued))
+    except Exception:
+        logger.exception("upstream verification sweep failed")
+
+
 CONVERSATION_PURGE_SECONDS = 3600.0
 
 
@@ -231,6 +257,7 @@ def run_forever(
                     _maybe_purge_conversations(store, state)
                     _maybe_embed_conversations(store, settings, state)
                     _maybe_lookup_skill_licenses(store, settings, state)
+                    _maybe_sweep_upstream_verifications(store, state)
                 # 고립 korean 요청 정리 — backing job이 종료/소실됐는데
                 # running+text로 남은 행을 회수한다(사생활: text 비보관).
                 # 첫 사이클은 즉시(배포 시 기존 고립 회복), 이후 60초 간격 —

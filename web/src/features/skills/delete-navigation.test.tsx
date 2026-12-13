@@ -23,6 +23,7 @@ const driver = vi.hoisted(() => ({
   effects: [] as (() => unknown)[],
   dirty: false,
   inventory: { data: null, loading: true, error: false } as ApiState<SkillsResponse>,
+  machineOwner: "u1",
 }));
 
 vi.mock("react", async (original) => ({
@@ -50,7 +51,22 @@ vi.mock("react", async (original) => ({
     }
   },
 }));
-vi.mock("../../api/hooks", () => ({ useApi: vi.fn(() => driver.inventory) }));
+vi.mock("../../api/hooks", () => ({
+  useApi: vi.fn((path: string | null) => {
+    if (path === "/api/v1/me") {
+      return { data: {
+        user: { id: "u1", role: "member" },
+        current_org_id: "org",
+        organizations: [{ id: "org", role: "viewer" }],
+      }, loading: false, error: false };
+    }
+    if (path?.startsWith("/api/v1/machines")) {
+      return { data: { items: [{ id: "pc-1", name: "PC", owner_user_id: driver.machineOwner }] }, loading: false, error: false };
+    }
+    if (path === "/api/v1/org/members") return { data: { items: [] }, loading: false, error: false };
+    return driver.inventory;
+  }),
+}));
 vi.mock("../../api/client", async (original) => ({
   ...await original<typeof import("../../api/client")>(), apiPost: vi.fn(),
 }));
@@ -81,6 +97,7 @@ function findDetail(node: ReactNode): ReactElement<ComponentProps<typeof SkillDe
 beforeEach(() => {
   driver.cursor = 0; driver.slots = []; driver.effects = []; driver.dirty = false;
   driver.inventory = { data: null, loading: true, error: false };
+  driver.machineOwner = "u1";
   vi.clearAllMocks();
   polling.wait.mockReset();
   const location = { hash: deleteConfirmationHref({ machineId: "pc-1", sourceId: "claude", name: "demo" }) };
@@ -195,4 +212,16 @@ it("closes the detail confirmation after uninstall acceptance while Manager reta
  expect(status(cards(tree)[0])).toMatchObject({id:"detail-delete",status:"queued"});
  completed.resolve({id:"detail-delete",op:"uninstall",status:"done",completed:true});
  await result;await flushAsync();tree=settleManager();expect(text(tree)).toContain(t("skills.delete.completed", {name:"first"}));
+});
+
+it("does not post a deep-linked delete when the viewer does not own the machine",async()=>{
+ driver.machineOwner="u2";
+ vi.mocked(apiPost).mockResolvedValueOnce({op:{id:"must-not-post",op:"uninstall",status:"queued"}});
+ window.location.hash=deleteConfirmationHref({machineId:"pc-1",sourceId:"claude",name:"first"});
+ driver.inventory={data:{items:[{machine_id:"pc-1",source_id:"claude",name:"first",enabled:true}],sources:[{id:"claude",machine_id:"pc-1",reachable:true}]},loading:false,error:false};
+ const detail=findDetail(settleManager());expect(detail).not.toBeNull();
+ expect(detail?.props.disabledReason).toBe(t("personalInstall.notOwner"));
+ const result=await detail!.props.onOp("uninstall",{machine_id:"pc-1",source_id:"claude",name:"first"});
+ expect(result).toBeNull();
+ expect(apiPost).not.toHaveBeenCalled();
 });

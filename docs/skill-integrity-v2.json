@@ -1,0 +1,121 @@
+{
+  "contract_version": "skill-integrity-v2",
+  "status": "r1 2026-12-13 implemented — upstream git evidence + server-side pinned verification",
+  "scope": "Integrity comparison for locally installed Skills. v1 compared local package digests only against organization catalog Assets; most manual installs ended in no_reference. v2 adds a second, independent dimension: when a Skill directory is inside a git clone, the collector reports upstream evidence (remote url, HEAD commit, repo subpath) and the server verifies the local digest against the upstream archive at that exact pinned commit. Verification is read-only: no catalog Assets, no artifact storage, no scan reports are created.",
+  "supersedes": {
+    "skill-integrity-v1": "v1 states matches_catalog / modified / no_reference are preserved with identical meanings. v2 only ADDS states and fields; evidence-absent skills produce exactly the v1 response shape plus integrity.contract and an upstream block with state=no_evidence."
+  },
+  "evidence": {
+    "format": "git-metadata-v1",
+    "principle": "Upstream detection is evidence-based, never name-guessing. The only accepted evidence is git metadata of the clone the Skill directory physically lives in. A Skill that is not inside a git clone, or whose clone lacks an origin remote or a resolvable HEAD, has no evidence and keeps v1 behavior — upstreams are never fabricated from names, frontmatter or similarity.",
+    "collection": [
+      "The collector canonicalizes the Skill directory path (resolving every symlink level — symlinks ARE the installation mechanism for manual installs, e.g. ~/.claude/skills/x -> ~/repo-clone/skills/x). Failure to resolve means no evidence.",
+      "It ascends from the canonical directory to the filesystem root. The first directory containing a `.git` entry (directory OR gitfile, covering worktrees and submodules) is the repository root; the innermost repository wins.",
+      "It reads ONLY these metadata files, each with a hard size cap, never executing anything and never reading objects/: HEAD (1KB), `.git` gitfile (4KB), commondir (1KB), config (1MB), loose ref files under refs/ (1KB each), packed-refs (streamed line by line, 16MB scan cap). Metadata files that are symlinks are skipped (fail-closed). .git giant objects are never opened.",
+      "HEAD resolution: detached hex HEAD is used directly; `ref: refs/...` is resolved through loose refs (worktree gitdir first, then commondir) and packed-refs. Unresolvable or unborn HEAD means no evidence. Commits must be lowercase hex, 40 (sha1) or 64 (sha256) characters.",
+      "The remote is `origin` only — repos without an origin remote yield no evidence in v1 of this contract (documented limitation). insteadOf rewriting is NOT applied: the literal configured URL is the evidence.",
+      "subpath is the canonical Skill directory relative to the repository root, posix separators, or `.` when the Skill is the repository root itself.",
+      "userinfo credentials are stripped by the collector before reporting; the server independently DROPS the whole evidence object if userinfo is present. Credentials never reach the database.",
+      "Residual TOCTOU/symlink races are accepted: the collector runs as the installing user over the user's own files, crossing no privilege boundary; strict format validation of every byte read is the actual boundary."
+    ],
+    "sync_payload": {
+      "upstream": {
+        "evidence": "git-metadata-v1",
+        "remote_url": "credential-free clone URL as configured (https/ssh/scp-like/git)",
+        "commit": "lowercase hex 40|64",
+        "subpath": "posix relative path or ."
+      },
+      "absence": "Collectors that find no evidence OMIT the upstream key. Old collectors (v0.2.3 and earlier) never send it; the server treats a missing key as no evidence — never as an error — and the response is the v1 shape. This is the backward-compatibility guarantee."
+    }
+  },
+  "digest_scheme_amendment": {
+    "rule": "skill-package-content-v1 package identity NEVER includes any path having a component exactly equal to `.git` (file or directory, any depth). Git never tracks `.git` and GitHub blocks it in trees, so archives never contain it — catalog/import digests are unchanged in practice; the amendment only affects collector-side digests of skills that ARE git clones, which previously hashed the whole object store and could never match anything.",
+    "applies_to": [
+      "connector/skill_inventory.py package_digest (Python collector)",
+      "v2/collector ac-skills inventory.rs package_digest (Rust collector)",
+      "agentcenter.services.skill_package package_snapshot/canonical_skill_files (server, defense-in-depth no-op for GitHub archives)"
+    ],
+    "parity": "Both collectors implement byte-identical semantics pinned by shared golden vectors in v2/collector/crates/ac-skills/tests/package_digest_golden.json. Scheme name is unchanged (skill-package-content-v1) because canonical archive content is unaffected.",
+    "not_changed": "file_count/size_bytes display statistics still count everything including .git — they are display metadata, not identity."
+  },
+  "server_verification": {
+    "flow": [
+      "Ingestion (POST /connectors/self/skills/sync): each row's upstream object is validated and normalized. remote_url is canonicalized to (host, owner/repo lowercase). Evidence whose URL has no host (local paths, file://) or cannot be parsed is dropped. github.com evidence is recorded; other hosts are stored but never verified (unsupported_host).",
+      "A digest-cache row (organization_id, repo, commit, subpath) is created in state=pending when absent. verified rows are immutable; failed rows become re-eligible after 24h (negative-cache TTL).",
+      "A verification job (kind skill_upstream_verify, resource_id org:repo:commit) is enqueued at ingestion when no active job exists for the same key, subject to a per-org budget of at most 100 verification jobs per rolling 24h (AGENTCENTER_UPSTREAM_VERIFY_JOBS_DAILY). Over-budget evidence stays pending for a later sync/sweep. The worker daemon additionally sweeps pending groups whose entries are stale (>1h) with no active job, recovering from crashed workers.",
+      "The job handler fetches https://github.com/{repo}/archive/{commit}.zip ONCE per (repo, commit) through the same machinery as catalog imports: fetcher.fetch_url with the organization host allowlist, asset_fetch_max_bytes cap (50MB — a deliberate permanent product decision; larger repositories are simply unsupported), extractor.extract_archive with identical limits. It then computes skill-package-content-v1 digests per pending subpath via skill_selection.select_files + skill_package.package_snapshot. One archive fetch covers every pending subpath of that commit.",
+      "NO catalog Assets, AssetVersions, artifact refs or scan reports are created; archive bytes are discarded after digest computation. Verification never executes or interprets file content."
+    ],
+    "cache_states": {
+      "pending": "evidence recorded, verification not yet completed",
+      "verified": "archive fetched; package_sha256 holds the upstream digest of the subpath (empty only for state=no_skill rows)",
+      "no_skill": "archive fetched but no Skill package (root SKILL.md) exists at the subpath at that commit — e.g. export-ignore stripping or a local-only addition",
+      "failed": "fetch/extract failed; failure holds a sanitized reason code (host_not_allowed, too_large, fetch_failed, extraction_*, no_handler_retries_exhausted). Bodies, URLs with secrets and artifact bytes are never stored."
+    },
+    "archive_semantics_known_limitations": [
+      "export-ignore (.gitattributes) removes files from archives: a clean clone can then diverge. Accepted — archives are the chosen transport.",
+      "core.autocrlf line-ending conversion (mostly Windows) changes bytes: byte-exact identity then diverges even without user edits. Accepted — the scheme is byte-exact by design.",
+      "A symlink anywhere in the repository aborts extraction (link_entry) and the upstream is unverifiable; collectors independently return no digest for symlinked packages. Consistent, documented.",
+      "Unpushed local commits 404 at the archive endpoint and are recorded as failed/unreachable — the truthful outcome: upstream cannot confirm them.",
+      "PRIVATE repositories are structurally unverifiable: archive fetches are unauthenticated by design (no credentials ever enter this pipeline), so GitHub answers 404 — identical to unpushed commits, indistinguishable by the server. Private-origin skills therefore remain failed/no_reference. This is a deliberate v2 scope limit, not a bug: the alternative (token distribution to the verification path) violates the credential-free pipeline rule.",
+      "Verification fetches honor the per-organization catalog host allowlist (the exact SSRF machinery is reused). Redirects to codeload.github.com pass under a github.com allowlist entry by the dot-boundary suffix rule. Organizations without any approved github.com source see host_not_allowed failures — fail-closed and visible, never silent.",
+      "A commit pinned once is immutable content; verified rows never expire. Force-push removal upstream does not invalidate an already verified digest."
+    ]
+  },
+  "api": {
+    "GET /api/v1/skills item additions": {
+      "upstream": {
+        "state": "matches | diverged | no_upstream_skill | pending | failed | unsupported_host | no_local_digest | no_evidence",
+        "state_notes": "no_local_digest: evidence exists but the local package digest is unavailable (symlinked/oversize/non-canonical package), so no comparison is possible — distinct from pending because upstream verification cannot change the outcome for this Skill.",
+        "evidence": "git-metadata-v1 when present",
+        "repo": "owner/repo lowercase, when parsed",
+        "commit": "pinned commit",
+        "subpath": "repo-relative Skill path",
+        "failure": "sanitized reason when state=failed",
+        "verified_at": "server time of the successful verification, null otherwise"
+      },
+      "integrity": {
+        "contract": "skill-integrity-v2",
+        "state": "matches_catalog | matches_upstream | diverged_upstream | modified | no_reference",
+        "basis": "skill-package-content-v1-exact | upstream-git-pin-v1 | catalog-install-name-v1 | none",
+        "state_semantics": {
+          "matches_catalog": "local digest equals the canonical catalog Asset content digest for the same install name in the same organization (unchanged v1 meaning; org-governed reference wins over upstream when both match)",
+          "matches_upstream": "local digest equals the upstream archive digest at the pinned commit — the byte-exact upstream original",
+          "diverged_upstream": "upstream was fetched and the content differs (local edits, untracked files, dirty checkout, line-ending conversion, export-ignore), or upstream has no Skill at the subpath at all. Direct origin evidence outranks the install-name inference of `modified`.",
+          "modified": "unchanged v1 meaning — install name exists in catalog references but the digest differs, and no upstream verdict contradicts",
+          "no_reference": "nothing to compare against (also the state while verification is pending/failed/unsupported and no catalog reference exists)"
+        },
+        "precedence": [
+          "1. matches_catalog — org-canonical verification is strongest",
+          "2. matches_upstream — verified upstream original (beats modified: the catalog simply lacks this version)",
+          "3. diverged_upstream — direct origin evidence (includes no_upstream_skill)",
+          "4. modified — catalog install-name inference",
+          "5. no_reference — fallback"
+        ]
+      }
+    },
+    "upstream_evidence_field": "items also carry upstream_evidence — the server-normalized evidence object (remote_url, host, repo, commit, subpath) or null. Deliberately exposed: credentials can never be present (collectors strip userinfo; the server drops userinfo-bearing evidence whole before storage), and detail UIs need the exact origin. The raw upstream_json column is never exposed.",
+    "unchanged": "asset_matches, package_identity, inspection, korean fields are untouched. No new endpoints; verification is fully automatic."
+  },
+  "collector_protocol": {
+    "version": "additive optional field on the existing sync row schema — no versioned endpoint change",
+    "backward_compatibility": [
+      "Old collectors (v0.2.3) keep working unchanged: missing upstream key => no evidence => v1 states.",
+      "New servers accept old payloads and new payloads identically otherwise; unknown fields were always dropped by the whitelist.",
+      "Both collectors (Rust ac-skills, Python connector/skill_inventory.py) implement the same detection and the same payload shape; parity is a hard repo rule. The Python collector's scan path is connector/skill_inventory.py (not connector/phosphor — phosphor is the usage/quota collector)."
+    ],
+    "hash_invalidation": "the upstream object joins the collector-side change hash so a git pull that moves HEAD triggers a re-sync even when file content is unchanged"
+  },
+  "security": {
+    "never": [
+      "executing git or any repository content for evidence — metadata files are parsed as data",
+      "reading .git objects, packs or hooks",
+      "following symlinks of git metadata files",
+      "storing or logging credentials; userinfo-bearing evidence is dropped whole",
+      "fetching non-allowlisted hosts — verification reuses the exact catalog allowlist/SSRF machinery (per-hop DNS re-resolution, pinned connect IPs, public-IP enforcement)",
+      "creating catalog Assets from verification fetches"
+    ],
+    "abuse_controls": "per-org rolling 24h cap on verification jobs (default 100), pending dedup by (org,repo,commit,subpath), one archive fetch per (repo,commit) regardless of Skill count, 24h negative-cache TTL on failures, sanitized failure reasons only"
+  },
+  "rollout": "Server deploys first and is a no-op until collectors report evidence. The Rust collector release is decoupled: collectors light the feature up when next released (no collector release is cut with this contract). Python collector parity ships in the same commit."
+}

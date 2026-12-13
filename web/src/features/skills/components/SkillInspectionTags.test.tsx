@@ -29,12 +29,49 @@ it("keeps partial inspection from appearing complete", () => {
 
 it.each([
   ["matches_catalog", "무결성: 원본 일치", "pill online"],
+  ["matches_upstream", "무결성: 상류 원본 일치", "pill online"],
+  ["diverged_upstream", "무결성: 상류와 다름", "pill danger"],
   ["modified", "무결성: 변형됨", "pill danger"],
   ["no_reference", "무결성: 원본 불명", "pill"],
 ] as const)("renders %s integrity from server data", (state, label, className) => {
   const html = renderToStaticMarkup(<SkillInspectionTags neutral integrity={{ state, basis: "test" }} />);
   expect(html).toContain(label);
   expect(html).toContain(`class="${className}"`);
+});
+
+it("surfaces upstream origin in the chip tooltip when evidence exists", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    integrity={{ state: "matches_upstream", basis: "upstream-git-pin-v1" }}
+    upstream={{
+      state: "matches",
+      evidence: "git-metadata-v1",
+      repo: "anthropics/skills",
+      commit: "6e83444ffacecd38b93d1be8381967de84a427f6",
+      subpath: "skills/claude-api",
+    }}
+  />);
+  expect(html).toContain("anthropics/skills@6e83444ffac");
+  expect(html).toContain("무결성: 상류 원본 일치");
+});
+
+it("shows pending verification context even when integrity falls back to no_reference", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    integrity={{ state: "no_reference", basis: "none" }}
+    upstream={{ state: "pending", evidence: "git-metadata-v1", repo: "owner/demo", commit: "ab".repeat(20), subpath: "." }}
+  />);
+  expect(html).toContain("owner/demo@abababababab · pending");
+  expect(html).toContain("무결성: 원본 불명");
+});
+
+it("renders no upstream tooltip without evidence", () => {
+  const html = renderToStaticMarkup(<SkillInspectionTags
+    neutral
+    integrity={{ state: "no_reference", basis: "none" }}
+    upstream={{ state: "no_evidence" }}
+  />);
+  expect(html).not.toContain("title=");
 });
 
 it("renders only security and integrity chips", () => {
