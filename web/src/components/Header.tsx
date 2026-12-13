@@ -7,11 +7,11 @@ import { Icon, LogoMark } from "./icons";
 
 /** 로컬 수집기 다운로드 — GitHub Releases 에셋. 플랫폼 미감지 시 릴리스 페이지. */
 const COLLECTOR_DOWNLOADS = {
-  macos: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-macos-universal",
-  windows: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-windows-x86_64.exe",
-  linuxX64: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-linux-x86_64",
-  linuxArm: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.1.10/agentcenter-collector-linux-aarch64",
-  page: "https://github.com/dokaeby/agentcenter/releases/tag/collector-v0.1.10",
+  macos: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-macos-universal",
+  windows: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-windows-x86_64.exe",
+  linuxX64: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-linux-x86_64",
+  linuxArm: "https://github.com/dokaeby/agentcenter/releases/download/collector-v0.2.3/agentcenter-collector-linux-aarch64",
+  page: "https://github.com/dokaeby/agentcenter/releases/tag/collector-v0.2.3",
 };
 
 interface CollectorTarget {
