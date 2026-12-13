@@ -50,6 +50,13 @@ USER_BOUND_TOOLS = frozenset(
         "monitor_usage_own",
         "monitor_session_detail_own",
         "conversation_list_turns_own",
+        # 스킬 도구는 모두 로그인 사용자 본인 기기·본인 요청 기준이라 API 키 run에서 쓸 수 없다.
+        "skill_list_own",
+        "skill_detail_own",
+        "radar_search",
+        "skill_compare_own",
+        "skill_install_target_own",
+        "skill_install_status_own",
     }
 )
 

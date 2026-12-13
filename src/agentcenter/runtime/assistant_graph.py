@@ -37,7 +37,15 @@ from ..llm.client import ModelConfig, OpenAICompatClient
 from ..radar.guards import sanitize_untrusted, wrap_untrusted
 from . import answer_format as af
 from . import assistant_spec as spec
-from . import injection, member_guard, memory, storeio
+from . import (
+    injection,
+    install_grounding,
+    member_guard,
+    memory,
+    radar_routing,
+    skill_cards,
+    storeio,
+)
 from .assistant_spec import ASSISTANT_NAME
 from .context import model_config
 from .engine import (
@@ -53,7 +61,7 @@ from .tools import ToolRegistry, tool_needs_approval
 logger = logging.getLogger("agentcenter.runtime.assistant_graph")
 
 # 프롬프트·도구 묶음·도구 설명은 사양 파일이 정한다(2026-12-11 확정 설계, 20번 문서).
-OWN_TOOLS = list(spec.MONITOR_TOOLS_OWN)  # 저장 도구 목록(viewer도 시작 가능)
+OWN_TOOLS = [*spec.MONITOR_TOOLS_OWN, *spec.SKILL_TOOLS_OWN]  # 저장 도구 목록(viewer도 시작 가능)
 ADMIN_TOOLS = list(spec.MONITOR_TOOLS_ADMIN)  # operator만 실행 시점에 추가
 MAX_CORRECTIONS = 3  # 2026-12-11 사용자 결정으로 2→3
 # 단계 상한에 닿으면 실패 대신 도구 없이 한 번 더 답하게 한다(2026-12-11 Q7 단계 초과 실패).
@@ -133,7 +141,7 @@ _VERIFY_SYSTEM = (
     "써야 답할 수 있는데 근거 없이 끝냈으면 missing_evidence, 질문과 다른 것을 답하면 off_topic.\n"
     "- problem: 실패면 어느 문장이 왜 틀렸는지 구체적으로, 통과면 빈 문자열.\n"
     "- 이 챗봇은 일반 질문·바꾸는 작업·내부 설정 공개·권한 밖 기록(묶인 도구 범위 밖)·"
-    "연결되지 않은 영역(스킬레이더)에는 도구 없이 안내만 하고, 모호한 질문에는 "
+    "묶인 도구가 없는 영역에는 도구 없이 안내만 하고, 모호한 질문에는 "
     "되묻습니다. 이런 안내·되묻기는 도구 결과가 없어도 grounded=true, "
     "answers_question=true, category=ok입니다. 단, 안내가 아래 '묶인 도구' 범위와 "
     "맞지 않으면(예: 묶인 도구로 답할 수 있는 질문을 권한 밖이라고 함) "
@@ -278,6 +286,7 @@ class AssistantContext:
     registry: ToolRegistry | None = None
     verify_fn: Any = None
 
+
     def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         storeio.emit_run_event(
             self.store,
@@ -415,11 +424,22 @@ def _has_non_conversation_evidence(evidence: list[str]) -> bool:
 
 
 def _is_plain_notice(answer: str) -> bool:
-    """도구 없이 한 정해진 안내인가 — 사양의 안내 문장을 담고 숫자가 없을 때만."""
+    """도구 없이 한 정해진 안내뿐인가 — 안내와 그 고정 후속 문장 외의 말이 있으면 검증한다."""
     text = answer.strip()
     if not text or len(text) > 400 or any(ch.isdigit() for ch in text):
         return False
-    return any(notice in text for notice in spec.BOUNDARY_NOTICES)
+    if not any(notice in text for notice in spec.BOUNDARY_NOTICES):
+        return False
+    for sentence in (*spec.BOUNDARY_NOTICES, *spec.NOTICE_FOLLOW_UPS):
+        text = text.replace(sentence, "")
+    return not text.strip(' \n"')
+
+
+def _contradicts_binding(ctx: _Ctx, answer: str) -> bool:
+    """묶인 도구와 어긋나는 '레이더 미연결' 주장."""
+    return radar_routing.SEARCH_TOOL in ctx.bound_tools and radar_routing.claims_radar_unconnected(
+        answer
+    )
 
 
 _Ctx = AssistantContext  # 예전 이름(시험·외부 호출 호환)
@@ -569,10 +589,24 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             _node_event(ctx, f"bind_{role_label}", tools=bound)
             # 이번 요청에 묶인 도구 영역·오늘 날짜 안내 — 대화 이력에는 저장하지 않는다.
             messages = list(state.get("messages") or [])
+            if radar_routing.SEARCH_TOOL in bound:
+                # 과거의 잘못된 미연결 답은 지금 도구 상태보다 우선하지 않는다.
+                messages = [
+                    {**m, "content": "(이전 안내는 현재 도구 상태와 달라 제외했습니다.)"}
+                    if m.get("role") == "assistant"
+                    and radar_routing.claims_radar_unconnected(str(m.get("content") or ""))
+                    else m
+                    for m in messages
+                ]
             notice = {"role": "system", "content": spec.bound_tools_notice(bound)}
             insert_at = 1 if messages and messages[0].get("role") == "system" else 0
             messages.insert(insert_at, notice)
-            return {"tools": bound, "messages": messages}
+            clarify = (
+                radar_routing.SEARCH_TOOL in bound
+                and not ctx.radar_searched_before
+                and radar_routing.is_topicless_discovery(str(state.get("task") or ""))
+            )
+            return {"tools": bound, "messages": messages, "clarify": clarify}
 
         return _bind
 
@@ -1045,6 +1079,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
     graph.add_node("verify", verify)
     graph.add_node("finish", finish)
     graph.add_node("refuse", refuse)
+    graph.add_node("clarify", clarify)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges(
         "guard",
@@ -1052,8 +1087,11 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         {"bind_viewer": "bind_viewer", "bind_operator": "bind_operator", "refuse": "refuse"},
     )
     graph.add_edge("refuse", END)
-    graph.add_edge("bind_viewer", "agent")
-    graph.add_edge("bind_operator", "agent")
+    for bound_node in ("bind_viewer", "bind_operator"):
+        graph.add_conditional_edges(
+            bound_node, after_bind, {"clarify": "clarify", "agent": "agent"}
+        )
+    graph.add_edge("clarify", END)
     graph.add_conditional_edges(
         "agent", after_agent, {"tools": "tools", "verify": "verify", "agent": "agent", "stop": END}
     )
@@ -1178,7 +1216,10 @@ def _prior_answers(ctx: AssistantContext, rows: list[dict[str, Any]]) -> list[st
             finals[rid] = content
     picked: list[str] = []
     skipped = 0
+    stale_status = _status_runs(rows, ctx.run_id)
     for rid in reversed(list(finals)):
+        if rid in stale_status:  # 설치 상태는 시점 의존 — 앞 답을 근거로 쓰지 않는다
+            continue
         if len(picked) >= _PRIOR_ANSWER_LIMIT:
             break
         answer = finals[rid]

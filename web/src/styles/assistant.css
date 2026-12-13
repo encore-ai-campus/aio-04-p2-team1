@@ -195,3 +195,28 @@
   display: block;
   color: var(--on-surface-variant, #A0AEB1);
 }
+
+
+.chatbot-bubble-assistant:has(.as-inline-skill-cards) { align-self: stretch; box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+.as-inline-skill-cards { margin-top: 12px; max-width: 100%; min-width: 0; }
+.as-inline-skill-cards h3 { font-size: 14px; margin-block: 8px; }
+.as-inline-skill-grid { display: grid; gap: 12px; min-width: 0; }
+.as-inline-skill-card { padding: 12px; border: 1px solid var(--outline-variant); border-radius: 8px; overflow-wrap: anywhere; background: var(--surface-container); }
+.as-inline-skill-card h4 { margin: 0 0 8px; }
+.as-inline-skill-card p { margin-block: 6px; }
+.as-inline-skill-description { font-size: 13px; line-height: 1.5; color: var(--on-surface-variant); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.as-inline-skill-details > summary, .as-inline-skill-basis > summary { cursor: pointer; min-height: 44px; align-content: center; font-size: 12px; color: var(--primary); border-radius: 4px; }
+.as-inline-skill-details > summary:focus-visible, .as-inline-skill-basis > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.as-inline-skill-details .as-detail-hide, .as-inline-skill-details[open] .as-detail-show { display: none; }
+.as-inline-skill-details .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.as-inline-skill-details[open] > summary .as-detail-hide { display: inline; }
+.as-inline-skill-detail-body { padding-top: 6px; border-top: 1px solid var(--outline-variant); }
+.as-inline-skill-basis { margin-top: 4px; }
+.as-inline-skill-cards button, .as-inline-skill-cards a { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; }
+.as-inline-skill-cards .notice, .as-inline-skill-cards .pill { white-space: normal; overflow-wrap: anywhere; }
+
+.as-inline-skill-footer { margin-top: 1rem; border-top: 1px solid var(--outline-variant); padding-top: .75rem; }
+.as-inline-skill-footer .btn { min-height: 44px; padding: 8px 12px; font: inherit; color: var(--on-surface); background: var(--surface-container-high, #243237); border: 1px solid var(--outline-variant); border-radius: 8px; cursor: pointer; }
+.as-inline-skill-footer .btn:hover:not(:disabled) { border-color: var(--primary, #8cecff); }
+.as-inline-skill-footer .btn:disabled { opacity: .55; cursor: wait; }
+.as-inline-skill-footer .btn:focus-visible { outline: 2px solid var(--accent, #8cecff); outline-offset: 3px; }

@@ -1,3 +1,5 @@
+import { parseRadarBrowse, parseRadarSelection, type RadarSelection } from "../assistant/skill-navigation";
+import { RadarPersonalInstall } from "./RadarPersonalInstall";
 import { RadarAccessGate } from "./RadarAccessGate";
 import { RadarSkillList } from "./RadarSkillList";
 import type { SkillList } from "./skill-list-flow";
@@ -72,7 +74,18 @@ export function ConnectedSkillRadar() {
   const [search, setSearch] = useState("");
   const [topic, setTopic] = useState<string | null>(null);
   const [topicPlatform, setTopicPlatform] = useState("all");
+  const [handoff, setHandoff] = useState<RadarSelection | null>(null);
   const [repoName, setRepoName] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const value = parseRadarSelection(window.location.hash);
+      setHandoff(value);
+      if (value) setRepoName(value.repo);
+      else {const repo=parseRadarBrowse(window.location.hash);if(repo)setRepoName(repo);}
+    };
+    read(); window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
   const [refreshMsg, setRefreshMsg] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
@@ -332,7 +345,7 @@ export function ConnectedSkillRadar() {
                       <button onClick={() => setRepoName(null)}>{t("radar.backToTrending")}</button>
                     </div>
                   ) : (
-                    <RepoDetail key={`${repoName}:${lang}`} item={repoQ.data.item} lang={lang}
+                    <RepoDetail key={`${repoName}:${lang}`} item={repoQ.data.item} lang={lang} selection={handoff?.repo === repoName ? handoff : undefined}
                       machineId={actionMachineId} noMachine={noMachine}
                       onBack={() => setRepoName(null)} onTopic={selectTopic} />
                   )
@@ -453,8 +466,8 @@ function JobStatus({ jobId, onSettled }: { jobId: string; onSettled?: () => void
   );
 }
 
-export function RepoDetail({ item, lang, machineId, onTopic }: {
-  item: RadarRepoDetail; lang: Lang; machineId: string; noMachine: boolean;
+export function RepoDetail({ item, lang, machineId, onTopic, selection }: {
+  item: RadarRepoDetail; lang: Lang; machineId: string; noMachine: boolean; selection?: RadarSelection;
   onBack: () => void; onTopic: (tp: string) => void;
 }) {
   const summaries = item.summaries ?? {};
@@ -470,6 +483,7 @@ export function RepoDetail({ item, lang, machineId, onTopic }: {
     repo: repoName_, machineId }) : null, 10_000);
   return (
     <section className="radar-repo-detail" aria-label={repoName_}>
+      {selection && <RadarPersonalInstall key={JSON.stringify(selection)} repo={repoName_} selection={selection} />}
       <div className="radar-detail-toolbar">
       <div className="skill-tabs" role="tablist" aria-label={t("skills.detail.title")}>
         {["overview", "inspection", "history", "usage"].map((key) => <button key={key} type="button" role="tab"
@@ -548,5 +562,3 @@ export function RepoDetail({ item, lang, machineId, onTopic }: {
     </section>
   );
 }
-
-

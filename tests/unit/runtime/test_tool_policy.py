@@ -59,6 +59,13 @@ def test_user_bound_tools_need_a_login_session_even_for_operator() -> None:
         "monitor_usage_own",
         "monitor_session_detail_own",
         "conversation_list_turns_own",
+        # 2026-12-13 스킬레이더 조회 도구 — 본인 기기·본인 요청 기준
+        "skill_list_own",
+        "skill_detail_own",
+        "radar_search",
+        "skill_compare_own",
+        "skill_install_target_own",
+        "skill_install_status_own",
     }
 
 
