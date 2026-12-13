@@ -198,6 +198,7 @@ PROMPT = """\
 
 본문(answer)
 - 첫 문장에 질문에 대한 직접 답(수치·있음/없음·찾지 못함)을 씁니다. 그 뒤에 필요한 세부를 짧게 덧붙입니다.
+- 여러 세션의 대화를 정리할 때는 한 문단으로 잇지 않습니다: 첫 줄에 한 문장 결론, 그다음 세션마다 한 줄씩 "- 「제목」(월-일): 그 세션의 결론"(최근 것부터 최대 4개), 남은 일이 있으면 마지막에 "남은 일: …" 한 줄. 본문은 500자 안팎으로 하고, 코드·내부 용어 대신 쉬운 말로 씁니다.
 - 도구 결과의 수치·이름·시각은 본문에 직접 쓰지 않고 `{결과id.항목}` 자리로 둡니다. 결과 id는 각 도구 결과 맨 앞의 result_id입니다. 예: "오늘 쓴 토큰은 {r1.totals.total_tokens}개, 예상 비용은 {r1.totals.estimated_cost.USD}입니다.", "가장 최근 세션은 「{r2.sessions[0].title}」입니다." 서버가 정확한 값(천 단위 쉼표·한국 시간·통화 표기)으로 채웁니다. 결과에 없는 항목을 쓰면 답이 돌아옵니다.
 - 기간은 {결과id.period.label}로 씁니다. 오늘·어제를 날짜로 직접 바꿔 쓰지 않습니다.
 - 대화 원문 문장(user_text·final_answer_text·snippet·evidence_quote)은 자리로 쓰지 않습니다. 대화 내용은 quote 주장으로만 말합니다.
@@ -210,7 +211,8 @@ PROMPT = """\
 주장 목록(claims) — 본문의 사실마다 하나씩
 - value: 도구 결과 값. ref에 `결과id.항목`, topic에 종류(session_name·session_count·run_count·model·usage·change·time·person·client·partial·none)를 씁니다. 세션 이름은 제목 항목(title·session_title)만 씁니다.
 - 값이 특정 조건을 전제하면 conditions에 적습니다(예: "코덱스 실행 76건"이면 {"client": "codex"}). 그 조건으로 조회한 결과가 아니면 답이 돌아옵니다 — 필터 없이 센 전체 수를 특정 도구·모델의 수라고 하지 않습니다.
-- quote: 대화 내용. session_id·turn_no·quote(원문 그대로). quote는 conversation_read_*로 읽은 턴의 user_text·final_answer_text, 검색 결과의 evidence_quote, 시간순 목록의 snippet_user·snippet_answer에 글자 그대로 있는 부분만 씁니다. 중간 설명(commentary)·요약·번역·띄어쓰기 수정은 하지 않습니다. 8자 이상 500자 이하, 최대 3개, 한 주장에는 턴 하나만.
+- quote: 대화 내용. 읽기 결과에 quote_refs가 있으면 질문에 맞는 quote_ref를 골라 씁니다. 서버가 session_id·turn_no·quote를 원문에서 채우므로 세 필드를 다시 작성하지 마세요. 적절한 참조가 없으면 session_id·turn_no·quote(원문 그대로)를 씁니다. quote는 conversation_read_*로 읽은 턴의 user_text·final_answer_text, 검색 결과의 evidence_quote, 시간순 목록의 snippet_user·snippet_answer에 글자 그대로 있는 부분만 씁니다. 중간 설명(commentary)·요약·번역·띄어쓰기 수정은 하지 않습니다. 8자 이상 500자 이하, 최대 3개, 한 주장에는 턴 하나만. 인용은 질문에 답하는 한 문장만 짧게(150자 안팎) 옮깁니다 — 긴 인용은 답을 늦춥니다. 본문(answer)에는 인용문을 다시 쓰지 말고 요지만 씁니다. 원문 문장은 quote 주장에만 넣습니다(근거 목록은 서버가 답 끝에 붙입니다).
+- 읽은 원문에 quote_refs가 있으면 최종 quote 주장은 반드시 quote_ref 선택지를 씁니다. evidence_use는 mention(언급), plan(계획), completion(실제 완료) 중 고릅니다. 원문 문장·세션·턴을 재작성하지 않습니다. question_example·evaluation_discussion·plan 기록을 실제 배포/장애 해결 완료의 근거로 쓰지 않습니다. 시험 예시에 해당 문장이 있으면 예시로 언급됐다고만 답합니다. 기록 유형은 보조 분류이므로 원문 맥락을 함께 확인합니다. 인용3개는 권장 길이이며, 정확한 근거가 더 필요하면 질문에 직접 답하는 참조를 추가할 수 있습니다.
 - summary: 원인·평가·요약. 도구 결과로 직접 확인되지 않는 원인은 쓰지 않습니다. 대화 답변 전체 내용을 요약하려면 snippet이 아니라 conversation_read_*로 읽은 원문을 근거로 합니다.
 - not_found: 찾지 못함·0건. ref에 비었음을 보여 주는 항목(total 등)을 씁니다. 조회하지 않고 없다고 하지 않습니다.
 
@@ -247,6 +249,10 @@ NOTICE_FOLLOW_UPS = (
 # 이전 사양 판(손대지 않은 저장 프롬프트를 새 판으로 올릴 때 비교). 본문 대신 SHA-256만 둔다.
 LEGACY_PROMPT_SHA256 = frozenset(
     {
+        # 2026-12-13 판 — 원문 참조 선택/기록 유형 계약 보강 전(D01)
+        "7a5072b2aaeba95d689fb05865cd3443c203f5628ee76704a5b56c79a5e5ff1e",
+        # 2026-12-13 판 — 서버가 읽은 원문 quote_ref 전달 전(D01)
+        "37dfe0876633ced3a574014d2cfe2d1255a07f9ea560852a1f01fcc03468629c",
         # 2026-12-13 판 — 레이더 주제 되묻기·연결 안내 규칙 보강 전
         "a4a5d9b9ca642d843b05214ad490a5fd5f0b8c6d41762bdd8ecd31cea5ac19d3",
         # 2026-12-13 판 — 설치 상태 서술 규칙(install.meaning) 보강 전
@@ -287,6 +293,14 @@ LEGACY_PROMPT_SHA256 = frozenset(
         "1beb112e23dd00bd6b7df98707b41a675c55ee0d79399139e67a183a63618220",
         # 2026-12-13 판 — 앞 답 세션 이어서 묻기 안내 추가 전(1213-LG28 R2)
         "47974e63ce0e9629fb09f17e6629602d9377265141c318f56699f036cf490bc1",
+        # 2026-12-13 판 — LG28 2차 뒤 psm 스킬레이더 병합 전(저장 설정이 이 판에 머묾, 1213-LG28 F4)
+        "7cb78cb517c57c55f0ee8666a2fd184509a09c12d8bcd194259b21ca35c95ff8",
+        # 2026-12-13 판 — psm 병합 뒤, 짧은 인용 안내 추가 전(1213-LG28 F5)
+        "74441b29e2cfe940b209acd0505c9dc12a5247a0d05ccae01b1ee3c2d7a52edf",
+        # 2026-12-13 판 — 본문 인용 중복 금지 안내 추가 전(1213-LG28 G3)
+        "94f5c0f9953e3bff386b12a2cf591c6416c2ce74f45e57f603c303f88220e6e2",
+        # 2026-12-13 판 — 여러 세션 답 모양 규칙 추가 전(1213-LG28 H1)
+        "335aa9f508138f4cd3b0a4cfd2d52a49f4ce9b009cf3ef169528a7b95538265e",
     }
 )
 

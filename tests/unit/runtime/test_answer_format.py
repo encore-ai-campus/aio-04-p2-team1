@@ -13,6 +13,23 @@ RUNS = af.result_record(
 )  # fmt: skip
 
 
+def test_read_sources_switch_quote_schema_to_exact_reference_selection():
+    import copy
+
+    before = copy.deepcopy(af.FINAL_ANSWER_SCHEMA)
+    schema = af.final_answer_schema(["q:one", "q:two"])
+    quote, other = schema["function"]["parameters"]["properties"]["claims"]["items"]["oneOf"]
+    assert quote["properties"]["quote_ref"]["enum"] == ["q:one", "q:two"]
+    assert quote["required"] == ["kind", "quote_ref", "evidence_use"]
+    assert "quote" not in quote["properties"] and "session_id" not in quote["properties"]
+    assert "quote" not in other["properties"]["kind"]["enum"]
+    assert af.FINAL_ANSWER_SCHEMA == before
+    assert af.final_answer_schema([]) is af.FINAL_ANSWER_SCHEMA
+    pure = af.final_answer_schema(["q:one"], conversation_only=True)
+    items = pure["function"]["parameters"]["properties"]["claims"]
+    assert "not_found" not in items["items"]["oneOf"][1]["properties"]["kind"]["enum"]
+
+
 def test_fill_formats_values_and_rejects_text_fields() -> None:
     body, problems, used = af.fill_placeholders(
         "{r1.total}건, {r1.totals.estimated_cost.USD}, {r1.turns[0].occurred_at}", [RUNS]
@@ -79,3 +96,11 @@ def test_lg28_rounded_numbers_pass_but_other_numbers_do_not() -> None:
     claims = [{"kind": "value", "topic": "usage", "ref": "r1.totals.estimated_cost.USD"}]
     assert af.check_claims("예상 비용 $155.78", claims, [RUNS]) == []
     assert "155.79" in " ".join(af.check_claims("예상 비용 $155.79", claims, [RUNS]))
+
+
+def test_lg28_all_condition_means_no_filter() -> None:
+    """1213-LG28 F3 — 조건 값 all·전체는 필터 없음이라 조회 인자와 대조하지 않는다."""
+    claims = [
+        {"kind": "value", "topic": "runs", "ref": "r1.total", "conditions": {"client": "all"}}
+    ]
+    assert af.check_claims("{r1.total}건", claims, [RUNS]) == []

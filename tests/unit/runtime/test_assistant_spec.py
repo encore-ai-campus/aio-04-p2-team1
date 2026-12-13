@@ -128,7 +128,9 @@ def test_boundary_notices_are_verbatim_in_the_prompt() -> None:
 def test_prompt_lists_wrong_body_reference_examples() -> None:
     for example in ('"(턴 94)"', '"(110번 턴)"', '"689e67f0 세션에서"', "답 맨 끝에 한 번만"):
         assert example in spec.PROMPT
-    assert len(spec.LEGACY_PROMPT_SHA256) == 20  # 프롬프트를 바꿀 때마다 앞 판 해시가 늘어난다
+    assert "94f5c0f9953e3bff386b12a2cf591c6416c2ce74f45e57f603c303f88220e6e2" in (
+        spec.LEGACY_PROMPT_SHA256
+    )  # 실제 저장됐던 기본 프롬프트를 새 인용 계약으로 갱신할 수 있어야 한다.
 
 
 def test_today_label_matches_notice() -> None:

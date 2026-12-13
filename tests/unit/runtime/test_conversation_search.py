@@ -54,6 +54,71 @@ def test_hybrid_both_index_branches_and_hydration_recheck_acl(monkeypatch):
     assert out["rerank"]["status"] == "disabled_for_latency_target"
 
 
+def test_first_vector_can_take_over_900ms_within_shared_budget(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(srch.time, "monotonic", lambda: clock[0])
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+
+    def embed(*args):
+        clock[0] += .2
+        return VEC, False
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        if "SELECT DISTINCT" in sql:
+            clock[0] += .08
+            return [{**row(1), "content_hash": "h"}]
+        clock[0] += .95 if "ORDER BY k.embedding" in sql else .2
+        return [chunk]
+
+    monkeypatch.setattr(srch, "_chunk_query_vector", embed)
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    d = out["search_diagnostics"]
+    assert d["target_met"] and d["timings_ms"]["vector_db_ms"] == 950
+    b = d["statement_budgets_ms"]
+    assert b["vector"] > 900 and b["vector"] > b["lexical"] > b["hydrate"] > 0
+    assert d["timings_ms"]["total_ms"] == 1430
+
+
+@pytest.mark.parametrize("stage", ["vector", "lexical", "hydrate"])
+def test_chunk_database_failures_keep_stage_and_never_count_as_target_met(monkeypatch, stage):
+    store = FakeStore()
+    chunk = {"turn_id": "t1", "content_hash": "h", "start_char": 0,
+             "end_char": 4, "chunk_text": "근거원문", "score": .6}
+
+    class Cancelled(Exception):
+        sqlstate = "57014"
+
+    def fetch():
+        sql = store.cur.log[-1][0]
+        actual = "hydrate" if "SELECT DISTINCT" in sql else (
+            "lexical" if sql.startswith("WITH") else "vector")
+        if actual == stage:
+            raise Cancelled()
+        return [chunk]
+
+    monkeypatch.setattr(srch, "_chunk_query_vector", lambda *a: (VEC, False))
+    store.cur.fetchall = fetch
+    out = run(store, "user:a", {"query": "수집기 결론"}, settings=SimpleNamespace(
+        **vars(SETTINGS), conversation_chunk_search_enabled=True))
+    assert out["error"] == "vector_search_unavailable" and out["results"] == []
+    d = out["search_diagnostics"]
+    assert d["database_error_stage"] == stage and d["database_error_code"] == "57014"
+    assert not d["target_met"]
+
+
+def test_exhausted_budget_does_not_disable_statement_timeout(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(srch.time, "monotonic", lambda: 100.0)
+    with pytest.raises(TimeoutError, match="budget_exhausted"):
+        srch._set_search_timeout(store.cur, 99.0)
+    assert not store.cur.log
+
+
 def test_query_cache_is_tenant_model_specific_and_no_extra_api(monkeypatch):
     srch._QUERY_CACHE.clear()
     count = []

@@ -46,6 +46,16 @@ _QUERY_LOCK = threading.Lock()
 _QUERY_HTTP = httpx.Client(timeout=httpx.Timeout(1.2), limits=httpx.Limits(max_connections=8))
 
 
+def _set_search_timeout(cursor: Any, deadline: float, reserve_ms: int = 0) -> int:
+    """Give each statement the remaining request budget, reserving downstream work."""
+    remaining = math.floor((deadline - time.monotonic()) * 1000) - reserve_ms
+    if remaining <= 0:
+        raise TimeoutError("conversation_search_budget_exhausted")
+    # Computed integer only; never set zero (PostgreSQL interprets it as unlimited).
+    cursor.execute(f"SET LOCAL statement_timeout='{remaining}ms'")
+    return remaining
+
+
 def _chunk_query_vector(base: str, key: str, model: str, org: str, query: str) -> tuple[Any, bool]:
     """Bounded, tenant/model/endpoint-specific query cache; ACLs are never cached."""
     cache_key = (base, hashlib.sha256(key.encode()).hexdigest(), model, org, query)
@@ -100,6 +110,10 @@ def _search_chunks(
     from ...services.conversation_embedding import CHUNK_VERSION
 
     start = started
+    target = float(getattr(settings, "conversation_search_target_seconds", 2))
+    if not math.isfinite(target) or target <= 0:
+        target = 2.0
+    deadline = start + target
     timing: dict[str, float] = {}
     diag: dict[str, Any] = {
         "scope": "admin" if admin else "own",
@@ -112,9 +126,7 @@ def _search_chunks(
     def finish(out: dict[str, Any]) -> dict[str, Any]:
         timing["total_ms"] = round((time.monotonic() - start) * 1000, 2)
         diag["timings_ms"] = timing
-        diag["target_ms"] = round(
-            float(getattr(settings, "conversation_search_target_seconds", 2)) * 1000
-        )
+        diag["target_ms"] = round(target * 1000)
         diag["within_time_budget"] = timing["total_ms"] <= diag["target_ms"]
         diag["target_met"] = (
             diag["within_time_budget"]
@@ -193,19 +205,24 @@ def _search_chunks(
         + ")/?::float"
     )
     raw, lex = [], []
+    stage = "vector"
+    budgets: dict[str, int] = {}
+    diag["statement_budgets_ms"] = budgets
     at = time.monotonic()
     try:
         with store.tx() as c:
-            c.execute("SET LOCAL statement_timeout='900ms'")
             c.execute("SET LOCAL hnsw.iterative_scan=relaxed_order")
             if literal:
+                budgets["vector"] = _set_search_timeout(c, deadline, 350 if terms else 150)
                 raw = c.execute(
                     sqlv + " ORDER BY k.embedding <=> ?::vector LIMIT 64",
                     [literal, *params, literal],
                 ).fetchall()
             timing["vector_db_ms"] = round((time.monotonic() - at) * 1000, 2)
             at = time.monotonic()
+            stage = "lexical"
             if terms:
+                budgets["lexical"] = _set_search_timeout(c, deadline, 150)
                 clause = " AND (" + " OR ".join("k.chunk_text ILIKE ?" for _ in terms) + ")"
                 # Rank text matches before fetching/toasting their 1536-d vectors.
                 # Computing every match's vector distance before LIMIT cost >1s.
@@ -228,7 +245,7 @@ def _search_chunks(
     except Exception as exc:
         diag["empty_reason"] = "database_error_or_timeout"
         diag["database_error_code"] = str(getattr(exc, "sqlstate", "") or type(exc).__name__)
-        diag["database_error_stage"] = "lexical" if "vector_db_ms" in timing else "vector"
+        diag["database_error_stage"] = stage
         return finish(_error("vector_search_unavailable"))
     floor = max(0.4, float(getattr(settings, "conversation_search_min_score", 0.4)))
     diag.update(vector_chunks=len(raw), lexical_chunks=len(lex), semantic_available=bool(vec))
@@ -259,20 +276,27 @@ def _search_chunks(
     # Recheck source hash + ACLs when hydrating, before exposing any source text.
     hydrated = []
     if ranked:
-        with store.tx() as c:
-            c.execute("SET LOCAL statement_timeout='700ms'")
-            rows = c.execute(
-                "SELECT DISTINCT t.id,t.content_hash,t.agent_session_id,t.turn_no,t.occurred_at,"
-                " t.user_text,t.final_answer_text,a.client_name AS agent,s.title AS session_title,"
-                " s.started_at AS session_started_at"
-                + join.replace(
-                    " WHERE ",
-                    " LEFT JOIN agent_sessions s ON s.id=t.agent_session_id"
-                    " AND s.organization_id=t.organization_id WHERE ",
-                )
-                + " AND t.id=ANY(?::text[])",
-                [*params, [r["turn_id"] for r in ranked]],
-            ).fetchall()
+        try:
+            with store.tx() as c:
+                budgets["hydrate"] = _set_search_timeout(c, deadline, 50)
+                rows = c.execute(
+                    "SELECT DISTINCT t.id,t.content_hash,t.agent_session_id,"
+                    "t.turn_no,t.occurred_at,t.user_text,t.final_answer_text,"
+                    "a.client_name AS agent,s.title AS session_title,"
+                    " s.started_at AS session_started_at"
+                    + join.replace(
+                        " WHERE ",
+                        " LEFT JOIN agent_sessions s ON s.id=t.agent_session_id"
+                        " AND s.organization_id=t.organization_id WHERE ",
+                    )
+                    + " AND t.id=ANY(?::text[])",
+                    [*params, [r["turn_id"] for r in ranked]],
+                ).fetchall()
+        except Exception as exc:
+            diag["empty_reason"] = "database_error_or_timeout"
+            diag["database_error_code"] = str(getattr(exc, "sqlstate", "") or type(exc).__name__)
+            diag["database_error_stage"] = "hydrate"
+            return finish(_error("vector_search_unavailable"))
         lookup = {r["id"]: dict(r) for r in rows}
         for r in ranked:
             row = lookup.get(r["turn_id"])

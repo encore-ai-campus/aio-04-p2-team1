@@ -175,6 +175,14 @@ _VERIFY_SYSTEM = (
     "awaiting_inventory, 작업 상태 completed·executing, 동의 상태 used를 설치 완료·성공·파일 설치 "
     "중으로 옮기면 unsupported_claim입니다.\n"
     "- 레이더 검색 후보를 '설치할 수 있다'거나 안전하다고 말하면 unsupported_claim입니다.\n"
+    "- 대화의 질문 예시·시험 문항·검색 평가·계획은 실제 실행/배포/장애 해결 완료의 증거가 "
+    "아닙니다. 단어가 인용문에 있거나 quote_ref가 유효해도 본문이 그 사건의 완료를 주장하면 "
+    "unsupported_claim입니다. 예시 언급만 확인되면 예시로 언급됐고 실제 완료는 확인하지 "
+    "못했다고 답해야 합니다. record_kind는 보조 분류이므로 반드시 원문 맥락과 대조하세요.\n"
+    "- 특히 '옮깁니다/분리해야 합니다/완성되면'이라는 수정 방향을 '옮겼습니다/분리했습니다/"
+    "진행했습니다'로 바꾸면 unsupported_claim입니다. evidence_use를 mention/plan으로 "
+    "골랐더라도 본문에 완료형으로 썼으면 실패입니다. 실제 완료를 명시한 문장과 제안을 "
+    "구분해 문장별로 검사하세요.\n"
     "JSON으로만 답하세요."
 )
 
@@ -464,6 +472,16 @@ def _contradicts_binding(bound: list[str], answer: str) -> bool:
     return radar_routing.SEARCH_TOOL in bound and radar_routing.claims_radar_unconnected(answer)
 
 
+def _drop_question_echo(cites: list[str], question: str) -> list[str]:
+    """지금 질문 문장을 그대로 담은 인용은 근거 목록에서 뺀다 — 평가용 질문 목록 턴을 질문의
+    근거로 들었다(1213-LG28 H3, 실행 66a9f367). 짧은 질문(10자 미만)은 오판을 피해 보지 않는다.
+    원문 검사는 이미 통과했고 표시 목록만 줄인다."""
+    q = " ".join(question.split()).rstrip("?？.! ")
+    if len(q) < 10:
+        return cites
+    return [c for c in cites if q not in " ".join(c.split())]
+
+
 _Ctx = AssistantContext  # 예전 이름(시험·외부 호출 호환)
 
 
@@ -716,7 +734,29 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 messages.append({"role": "user", "content": note})
         registry = _registry(ctx, state)
         cfg = model_config(ctx.settings, ctx.agent_def)
-        bound_schemas = [*spec.apply_descriptions(registry.schemas()), af.FINAL_ANSWER_SCHEMA]
+        quote_options = registry.quote_options()
+        conversation_only = bool(state.get("results")) and all(
+            str(r.get("tool", "")).startswith("conversation_")
+            for r in state.get("results") or []
+        )
+        final_schema = af.final_answer_schema(
+            list(quote_options)[:60], conversation_only=conversation_only,
+        )
+        if quote_options:
+            reference_note = (
+                "[서버 원문 인용 선택 규칙] 대화 내용은 final_answer의 quote_ref 선택지를 "
+                "사용하세요. quote·session_id·turn_no를 다시 쓰지 말고 본문에는 요지만 씁니다. "
+                "evidence_use는 언급=mention, 계획=plan, 실제 완료=completion입니다. "
+                "question_example/evaluation_discussion/plan은 실제 완료의 근거가 아닙니다. "
+                "예시만 있으면 '질문 예시로 언급됐지만 실제 완료 기록은 확인하지 못했다'처럼 "
+                "확인 범위를 답하세요. 읽은 자료가 있으므로 단어 언급 자체가 없다고 하지 말고 "
+                "quote와 summary를 씁니다. not_found를 내용 있는 턴에 붙이지 마세요. "
+                "'분리합니다/해야 합니다'라는 제안을 '분리했습니다/진행했습니다'로 바꾸지 "
+                "마세요. record_kind는 원문과 대조할 보조 정보입니다."
+            )
+            if not any(m.get("content") == reference_note for m in messages):
+                messages.append({"role": "system", "content": reference_note})
+        bound_schemas = [*spec.apply_descriptions(registry.schemas()), final_schema]
         if int(state.get("empty_searches") or 0) >= _EMPTY_SEARCH_LIMIT and not wrap_up:
             # 도구를 반드시 부르게 하자 빈 검색을 8번 반복했다(1213-LG24, 실행 e8649f96).
             # 두 번 비면 검색 도구를 빼 찾지 못했다고 답하게 한다.
@@ -731,7 +771,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             result, step_usage = ctx.provider.complete_with_tools(
                 model=cfg,
                 messages=messages,
-                tools=[af.FINAL_ANSWER_SCHEMA] if force_final else bound_schemas,
+                tools=[final_schema] if force_final else bound_schemas,
                 # 매 단계 도구를 반드시 부르게 한다 — 마지막 답도 final_answer로만 받는다.
                 # "auto"였을 때 대화 질문 4건 중 3건을 글로 답해 옛 인용 규칙에 걸렸다
                 # (2026-12-13 재시작 확인). 글 답은 모델이 도구를 끝내 안 부를 때만 남는다.
@@ -879,7 +919,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     f"tool:{read_tool}",
                     f"result_id={read_rid}\n[서버가 검색 상위 결과의 원문을 자동으로 읽었습니다 — "
                     "이 턴은 다시 읽지 마세요]\n"
-                    + sanitize_untrusted(text)[:_AUTO_READ_LIMIT],
+                    + sanitize_untrusted(registry.model_message_content(text))[:_AUTO_READ_LIMIT],
                 ))  # fmt: skip
             return blocks
 
@@ -888,7 +928,16 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             args = call["arguments"] if isinstance(call["arguments"], dict) else {}
             row = registry.get(call["name"]) or {}
             key = json.dumps([call["name"], args], sort_keys=True, default=str)
+            # Older checkpoints may contain a structured search error cached as success.
+            if key in call_cache and call["name"].startswith("conversation_search_"):
+                cached = storeio.loads_json(call_cache[key], {})
+                if isinstance(cached, dict) and cached.get("error"):
+                    if key not in failed:
+                        failed.append(key)
+            if key in failed:
+                call_cache.pop(key, None)
             reused = key in call_cache
+            suppressed = key in failed
             ctx.emit(
                 "runtime.tool_call",
                 {
@@ -897,10 +946,14 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     "args_hash": _args_hash(args),
                     "requires_approval": tool_needs_approval(row) if row else False,
                     "reused": reused,
+                    "suppressed": suppressed,
                 },
             )
             auto_blocks: list[str] = []
-            if reused:  # 같은 호출 반복 — 다시 실행하지 않고 직전 결과를 돌려준다
+            if suppressed:
+                force_final = True
+                content, ok = _FAILED_AGAIN_NOTE, False
+            elif reused:  # 같은 호출 반복 — 성공한 결과만 재사용한다
                 force_final = True  # 조회가 헛돈다 — 다음 단계는 final_answer만(1213-LG28 P1)
                 content, ok = call_cache[key], key not in failed
                 if not ok:  # 실패한 같은 호출을 4번 반복했다(1213-LG24, 실행 28c6ee6d)
@@ -914,10 +967,11 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     )
                 else:
                     content, ok = outcome.message_content, outcome.ok
-                call_cache[key] = content
+                if ok:
+                    call_cache[key] = content
                 if not ok and key not in failed:
                     failed.append(key)
-                if ok and call["name"].startswith("conversation_search_"):
+                if call["name"].startswith("conversation_search_"):
                     try:
                         found = json.loads(content)
                     except ValueError:
@@ -927,11 +981,11 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     ):
                         # Counts/timing/filter flags only; never query text or source excerpts.
                         ctx.emit("runtime.search_diagnostics", found["search_diagnostics"])
-                    if isinstance(found, dict) and not (
+                    if ok and isinstance(found, dict) and not (
                         found.get("results") or found.get("candidate_pool")
                     ):
                         empty_searches += 1
-                    if isinstance(found, dict):
+                    if ok and isinstance(found, dict):
                         auto_blocks = auto_read(found, call["name"])
             patterns = injection.scan(content)
             if patterns:
@@ -951,9 +1005,22 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             # 결과 id — 모델이 최종 답 본문의 자리 표시({r1.totals.total_tokens})에 쓴다.
             rid = next((r["id"] for r in results if r["tool"] == call["name"]
                         and r["args"] == args), "")  # fmt: skip
-            if not rid and ok:
+            # A partial search remains a failed tool (never cached), but its status
+            # must stay addressable so the final answer includes the incomplete-search note.
+            partial = storeio.loads_json(content, {}) if (
+                not ok and call["name"].startswith("conversation_search_")
+            ) else {}
+            # 의미 단계 시간 초과는 retrieval_status 없이 error만 온다 — 같은 불완전 검색으로
+            # 기록해야 답 끝 안내가 붙는다(1213-LG28 B, 실행 694a8082 안내 누락).
+            partial = isinstance(partial, dict) and (
+                str(partial.get("retrieval_status", "")).startswith("partial")
+                or bool(partial.get("error"))
+            )
+            if not rid and (ok or partial):
                 rid = f"r{len(results) + 1}"
-                results.append(af.result_record(rid, call["name"], args, content))
+                record = af.result_record(rid, call["name"], args, content)
+                record["ok"] = ok
+                results.append(record)
             if call["name"] == radar_routing.SEARCH_TOOL and '"topic_required"' in content:
                 ctx.topic_required = True  # 검색하지 않았으므로 카드도 만들지 않는다
             elif not reused and spec.is_skill_tool(call["name"]):
@@ -963,7 +1030,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 ctx.cards.add_result(call["name"], content, ok)
                 if call["name"] == install_grounding.STATUS_TOOL:
                     ctx.status_tool_used = True
-            if not reused:  # 같은 근거를 검증 문맥에 두 번 넣지 않는다
+            if not reused and not suppressed:  # 같은 실패 안내도 근거에 다시 넣지 않는다
                 evidence.append(
                     f"[{call['name']}] "
                     + registry.model_message_content(content)[:_EVIDENCE_ITEM_LIMIT]
@@ -987,6 +1054,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                     "result_excerpt": content[:500],
                     "injection_patterns": patterns,
                     "reused": reused,
+                    "suppressed": suppressed,
                     # 같은 단계의 여러 도구 중 마지막 결과에서만 "답변을 작성하는 중"을 띄운다.
                     "last_in_step": index == len(run_now) - 1,
                 },
@@ -1020,9 +1088,20 @@ def compiled_graph(checkpointer: Any = None) -> Any:
 
         확정 판정이 있으면(규칙 위반) 검증 LLM을 부르지 않는다."""
         final = state.get("final") or {}
-        claims = af.normalize_claims(list(final.get("claims") or []))
+        resolved, quote_problems = registry.resolve_quote_claims(list(final.get("claims") or []))
+        claims = af.normalize_claims(resolved)
+        if (registry.quote_options() and any(c.get("kind") == "summary" for c in claims)
+                and not any(c.get("kind") == "quote" and c.get("quote_ref") for c in claims)):
+            quote_problems.append("대화 요약에는 읽은 원문의 quote_ref 인용을 함께 선택하세요.")
+        ctx.emit("runtime.quote_reference_check", {
+            "quote_claims": sum(c.get("kind") == "quote" for c in claims),
+            "reference_claims": sum(bool(c.get("quote_ref")) for c in claims),
+            "available_references": len(registry.quote_options()),
+            "problems": len(quote_problems),
+        })
         results = list(state.get("results") or [])
         body, problems, used = af.fill_placeholders(str(final.get("answer") or ""), results)
+        problems += quote_problems
         if not results and not claims and _is_plain_notice(body):  # 도구 없는 정책 안내
             ok = Verdict(grounded=True, answers_question=True, category="ok", problem="")
             return body.strip(), ok, False
@@ -1035,6 +1114,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             ctx.emit("runtime.grounding_check", diagnostic)
             if diagnostic.get("valid"):
                 cites = af.citation_lines(grounded, registry.export_conversation_state())
+                cites = _drop_question_echo(cites, str(state.get("task") or ""))
             else:
                 problems.append(registry.conversation_feedback(final=True))
         # 근거 목록은 자리 표시뿐 아니라 주장의 출처(ref)로도 만든다 — 모델이 숫자를 본문에 직접
@@ -1044,10 +1124,16 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             paths.setdefault(rid, []).extend(more)
             if rid not in used:
                 used.append(rid)
+        note = af.incomplete_search_note(claims, results)
+        if note and note not in body:
+            body = f"{body.rstrip()}\n\n{note}"
         shown = af.render(body, cites, af.source_lines(used, results, paths))
         reasons = af.needs_llm(
             str(state.get("task") or ""), claims, list(state.get("prior_answers") or [])
         )
+        if any(q.get("record_kind") in {"question_example", "evaluation_discussion", "plan"}
+               for q in registry.quote_options().values()):
+            reasons.append("conversation_record_context")
         slots = af.used_paths(str(final.get("answer") or ""))
         kinds: dict[str, int] = {}
         for c in claims:
@@ -1370,16 +1456,80 @@ def _initial_messages(
         # 재시도(resume)일 때 이 run의 미완료 진행분은 버리고 처음부터 다시 한다.
         messages.extend(_session_memory(rows, ctx.run_id))
         prior = _prior_answers(ctx, rows)
+        sessions_note = _prior_sessions_note(rows, ctx.run_id)
         ctx.status_queried_before = bool(_status_runs(rows, ctx.run_id))
         ctx.radar_searched_before = any(
             str(r.get("run_id") or "") != ctx.run_id
             and radar_routing.SEARCH_TOOL in str(r.get("tool_calls") or "")
             for r in rows
         )
+        if sessions_note:  # 이번 요청에만 넣는다(이력에 저장하지 않음)
+            messages.append({"role": "user", "content": sessions_note})
     # 질문은 실행을 만들 때(storeio.create_runtime_run) 이미 저장했다 — 여기서 또 저장하면
     # 다음 질문부터 이력에 두 번씩 들어갔다(2026-12-11 실측 146실행 중 145건).
     messages.append({"role": "user", "content": task})
     return messages, prior
+
+
+_PRIOR_SESSION_LIMIT = 5
+
+
+def _prior_sessions_note(rows: list[dict[str, Any]], run_id: str) -> str:
+    """앞 답 근거에 나온 세션(「제목」)을 앞 실행의 도구 결과에서 찾아 session_id·시작 시각을 준다.
+
+    "그 세션은 언제 시작됐어?"에서 프롬프트 안내만으로는 앞 답을 쓰지 않고 검색·목록·원문을
+    반복했다(AI 9회, 2회 관측) — 1213-LG28 G2. 값은 근거가 아니라 다음 조회의 인자 안내다
+    (주장에는 monitor_session_detail_* 결과를 쓴다). 저장된 도구 결과는 신뢰하지 않는 자료로 감싼다.
+    """
+    last = ""
+    for r in rows:  # 이번 실행 전 마지막 최종 답
+        rid = str(r.get("run_id") or "")
+        if (
+            rid and rid != run_id and r.get("role") == "assistant"
+            and str(r.get("content") or "").strip()
+            and not storeio.loads_json(r.get("tool_calls"), [])
+        ):  # fmt: skip
+            last = rid
+    if not last:
+        return ""
+    answer = next(
+        str(r.get("content") or "") for r in reversed(rows)
+        if str(r.get("run_id") or "") == last and r.get("role") == "assistant"
+        and str(r.get("content") or "").strip()
+    )  # fmt: skip
+    titles = list(dict.fromkeys(re.findall(r"「([^」\n]{1,200})」", answer)))
+    if not titles:
+        return ""
+    found: dict[str, tuple[str, str]] = {}
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            sid = node.get("session_id") or node.get("id")
+            title = node.get("session_title") or node.get("title")
+            if isinstance(sid, str) and isinstance(title, str) and title in titles:
+                started = node.get("session_started_at") or node.get("started_at") or ""
+                found.setdefault(title, (sid, str(started)))
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    for r in rows:
+        if str(r.get("run_id") or "") == last and r.get("role") == "tool":
+            walk(storeio.loads_json(r.get("content"), None))
+    lines = [
+        f"- 「{t}」 session_id={found[t][0]}" + (f" · 시작 {found[t][1]}" if found[t][1] else "")
+        for t in titles if t in found
+    ][:_PRIOR_SESSION_LIMIT]  # fmt: skip
+    if not lines:
+        return ""
+    body = sanitize_untrusted("\n".join(lines))
+    return (
+        "[안내] 앞 답 근거에 나온 세션입니다(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
+        "물으면 대화를 검색하지 말고 monitor_session_detail_*(session_id)로 확인하세요. 여러 개면 "
+        "어느 세션인지 되묻습니다.\n" + wrap_untrusted("prior_sessions", body)
+    )
 
 
 def _session_memory(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:
