@@ -4,7 +4,8 @@
 내보내고, 실행이 끝나면 저장된 최종 답변을 `done`에 한 번에 담는다. 답변 조각(delta)은
 S1-b 범위다. 권한은 `/runs/{id}/events`와 같다 — 실행 생성자 또는 operator만, 그 외는 404.
 
-프레임: `progress {code,label,step}` · `done {run_id,status,answer,error_code,citations}` ·
+프레임: `progress {code,label,step}` ·
+`done {run_id,status,answer,error_code,citations,skill_cards,structured_contracts}` ·
 `error {code}`(스트림 시간 초과). `id:`는 events.receive_cursor라 Last-Event-ID로 이어받는다.
 `done.answer`가 화면의 권위 있는 값이다. `citations`는 답의 근거 줄을 대화 제목·도구·시각·
 발화자·인용으로 설명한 목록(`runtime/conversation/citations.py`, 근거 없으면 빈 목록).
@@ -20,7 +21,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
-from ....runtime import storeio
+from ....runtime import skill_cards, storeio
 from ....runtime.conversation.citations import describe_citations
 from ....runtime.progress import LABEL_QUEUED, progress_for_event
 from ....services import sse as sse_svc
@@ -104,6 +105,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         max_seconds = float(getattr(settings, "runtime_stream_max_seconds", DEFAULT_MAX_SECONDS))
         keepalive = float(getattr(settings, "sse_keepalive_seconds", 15.0))
         org = scope.org_id
+        reader_id = str(scope.user_id or "") if scope.kind == "session" else ""
         _audit(request, ctx, "runtime_run_stream_opened", scope, {"run_id": run_id})
 
         async def event_stream():
@@ -143,12 +145,17 @@ def register(app: FastAPI, ctx: Any) -> None:
                     if not rows and (status in _TERMINAL or status in _PAUSED):
                         answer = ""
                         citations: list[dict[str, Any]] = []
+                        cards: dict[str, Any] | None = None
                         if status == "completed":
                             answer = await asyncio.to_thread(
                                 _final_answer, store, org, run_id, current
                             )
                             citations = await asyncio.to_thread(
                                 describe_citations, store, org, answer
+                            )
+                            # assistant-skill-cards-v1 — 저장된 카드를 요청자 기준으로 다시 거른다.
+                            cards = await asyncio.to_thread(
+                                skill_cards.load_for_reader, store, org, run_id, reader_id, settings
                             )
                         yield _frame(
                             "done",
@@ -158,6 +165,9 @@ def register(app: FastAPI, ctx: Any) -> None:
                                 "answer": answer,
                                 "error_code": error_code if status == "failed" else "",
                                 "citations": citations,
+                                # null = 이 답변에 구조화 결과 없음(스킬 도구 미사용·이전 실행)
+                                "skill_cards": cards,
+                                "structured_contracts": [skill_cards.CONTRACT],
                             },
                             cursor or None,
                         )

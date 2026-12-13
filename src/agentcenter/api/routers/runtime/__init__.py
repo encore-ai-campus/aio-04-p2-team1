@@ -78,6 +78,7 @@ from . import corpus as _corpus
 from . import feedback as _feedback
 from . import runs as _runs
 from . import sessions as _sessions
+from . import skill_cards as _skill_cards
 from . import stream as _stream
 from . import tools as _tools
 
@@ -88,6 +89,7 @@ def register(app: FastAPI, ctx: Any) -> None:
     _sessions.register(app, ctx)
     _runs.register(app, ctx)
     _stream.register(app, ctx)
+    _skill_cards.register(app, ctx)
     _conversation_agents.register(app, ctx)
     _corpus.register(app, ctx)
     _feedback.register(app, ctx)

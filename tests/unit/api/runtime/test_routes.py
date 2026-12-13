@@ -31,6 +31,9 @@ def test_runtime_route_surface(api_env) -> None:
         ("GET", "/api/v1/runtime/runs/{run_id}"),
         ("GET", "/api/v1/runtime/runs/{run_id}/events"),
         ("GET", "/api/v1/runtime/runs/{run_id}/stream"),
+        # 2026-12-13 assistant-skill-cards-v1 읽기 경로
+        ("GET", "/api/v1/runtime/runs/{run_id}/skill-cards"),
+        ("GET", "/api/v1/runtime/skill-cards/install-status/{consent_id}"),
         ("GET", "/api/v1/runtime/conversation-agents"),
         ("POST", "/api/v1/runtime/conversation-agents/ensure"),
         ("POST", "/api/v1/runtime/runs/{run_id}/cancel"),

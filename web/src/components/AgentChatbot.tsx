@@ -6,6 +6,7 @@ import { errorKey, splitEvidence } from "../features/assistant/model";
 import { useRunStream } from "../features/assistant/useRunStream";
 import { LogoMark } from "./icons";
 import { MarkdownText } from "./MarkdownText";
+import { AnswerSkillCards, skillCardsIntro } from "../features/assistant/AnswerSkillCards";
 
 interface ChatMessage {
   id: string;
@@ -17,7 +18,7 @@ interface ChatMessage {
 }
 
 /** 한 번의 답변 — GET /runtime/runs/{id}/stream으로 진행 안내를 보이고 완료되면 답변을 표시한다. */
-function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
+export function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
   const stream = useRunStream(runId);
   const failed =
     stream.error ||
@@ -40,20 +41,24 @@ function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
     );
   }
   const { body, evidence } = splitEvidence(stream.done.answer || t("assistant.empty"));
+  const bundle = stream.done.skillCards;
+  const cardAnswer =
+    !!bundle && bundle.run_id === runId && bundle.status === "attached" && bundle.cards.length > 0;
   const evidenceMatch = body.match(/\n((?:#{1,3}\s*|\*\*)?근거(?:\*\*)?\s*\n[\s\S]*)$/);
   const mainBody = evidenceMatch ? body.slice(0, evidenceMatch.index).trimEnd() : body;
   const evidenceBlock = evidenceMatch ? evidenceMatch[1].trim() : "";
   return (
     <>
       <div className="chatbot-bubble-text">
-        <MarkdownText text={mainBody} />
+        {cardAnswer ? <p>{skillCardsIntro(bundle)}</p> : <MarkdownText text={mainBody} />}
       </div>
-      {evidenceBlock && (
+      <AnswerSkillCards runId={runId} bundle={stream.done.skillCards} />
+      {!cardAnswer && evidenceBlock && (
         <div className="chatbot-evidence" aria-label={t("assistant.evidence")}>
           <MarkdownText text={evidenceBlock} />
         </div>
       )}
-      {evidence.length > 0 && (
+      {!cardAnswer && evidence.length > 0 && (
         <ul className="chatbot-evidence" aria-label={t("assistant.evidence")}>
           {evidence.map((e, i) => (
             <li key={i}>

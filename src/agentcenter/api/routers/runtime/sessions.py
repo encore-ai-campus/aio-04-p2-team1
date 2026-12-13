@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from ....runtime import skill_cards, storeio
 from ....runtime.conversation.citations import describe_citations
 from ....runtime.models import SessionIn
 from ...deps import principal_id, require_org
@@ -128,6 +129,24 @@ def register(app: FastAPI, ctx: Any) -> None:
         except Exception as e:
             return _svc_error(request, ctx, e, None)
         items = [dict(r) for r in rows[:limit]]
+        # assistant-skill-cards-v1 — 실행별 마지막 최종 답(도구 호출 없음)에만 카드를 붙인다.
+        # 저장된 과거 스냅샷이며 요청자 기준으로 다시 거른다. 카드가 없는 답은 키 없음.
+        reader_id = str(scope.user_id or "") if scope.kind == "session" else ""
+        last_final: dict[str, dict[str, Any]] = {}
+        for item in items:
+            if (
+                item.get("role") == "assistant"
+                and item.get("run_id")
+                and str(item.get("content") or "").strip()
+                and not storeio.loads_json(item.get("tool_calls"), [])
+            ):
+                last_final[str(item["run_id"])] = item
+        for rid, item in last_final.items():
+            cards = skill_cards.load_for_reader(
+                store, scope.org_id, rid, reader_id, request.app.state.settings
+            )
+            if cards is not None:
+                item["skill_cards"] = cards
         for item in items:  # 답의 근거 줄 → 화면용 원문 근거 목록(근거 없는 메시지는 키 없음)
             if item.get("role") == "assistant" and "근거:" in str(item.get("content") or ""):
                 citations = describe_citations(store, scope.org_id, str(item["content"]))

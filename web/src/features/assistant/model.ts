@@ -1,6 +1,7 @@
 /** 대화 도우미 순수 로직 — SSE 파싱, 프레임 해석, 근거 줄 분리, 안전한 마크다운 변환,
  *  타자 효과, 오류 문구 선택. DOM·네트워크에 의존하지 않아 vitest로 시험한다. */
 
+import { decodeSkillCards, type SkillCardBundle } from "./skill-cards";
 // ---- SSE ----
 
 export interface SseFrame {
@@ -32,7 +33,7 @@ export function takeSseFrames(buffer: string): { frames: SseFrame[]; rest: strin
 
 export type RunStreamEvent =
   | { kind: "progress"; label: string; code: string; cursor: string }
-  | { kind: "done"; status: string; answer: string; errorCode: string; cursor: string }
+  | { kind: "done"; status: string; answer: string; errorCode: string; cursor: string; skillCards?: SkillCardBundle | null; structuredContracts?: string[] }
   | { kind: "error"; code: string };
 
 /** 프레임 → 화면용 이벤트. 알 수 없는 형식은 무시(null)한다. */
@@ -56,6 +57,8 @@ export function decodeFrame(frame: SseFrame): RunStreamEvent | null {
       answer: text(d.answer),
       errorCode: text(d.error_code),
       cursor: frame.id,
+      ...(Object.hasOwn(d,"skill_cards") ? {skillCards:decodeSkillCards(d.skill_cards)} : {}),
+      ...(Array.isArray(d.structured_contracts) ? {structuredContracts:d.structured_contracts.filter((v):v is string=>typeof v === "string")} : {}),
     };
   }
   if (frame.event === "error") return { kind: "error", code: text(d.code) };

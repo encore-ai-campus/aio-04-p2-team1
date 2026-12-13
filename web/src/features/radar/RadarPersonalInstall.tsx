@@ -1,3 +1,4 @@
+import type { RadarSelection } from "../assistant/skill-navigation";
 import { PinnedInstallFlow, InstallExecution } from "./PinnedInstallFlow";
 import { useRef, useState } from "react";
 import { apiPost, ApiError } from "../../api/client";
@@ -20,14 +21,26 @@ export interface PersonalInstall {
   asset_version_id?: string; scan_report_id?: string; risk?: string; license_state?: string; completeness?: string;
   install?: { state?: string; operation_id?: string | null; operation_status?: string | null };
 }
+export function personalInstallPresentation(state?: string): "confirmed" | "checking" | "mismatch" | "not_started" | "failed" | "unknown" | "processing" {
+  if (state === "verified_installed") return "confirmed";
+  if (state === "awaiting_inventory") return "checking";
+  if (state === "inventory_mismatch") return "mismatch";
+  if (state === "not_started") return "not_started";
+  if (["failed", "cancelled", "rejected", "timed_out"].includes(state ?? "")) return "failed";
+  return !state || state === "unknown" ? "unknown" : "processing";
+}
 export function PersonalInstallStatus({ item }: { item: PersonalInstall }) {
   const state = item.install?.state ?? "unknown";
-  const known = ["verified_installed", "awaiting_inventory", "inventory_mismatch", "not_started"];
+  const presentation = personalInstallPresentation(item.install?.state);
   return <article className="skills-card">
     <h4>{item.skill_source_id}/{item.planned_folder_name || "—"}</h4>
-    <p>{item.machine_id}</p>
-    <span className={state === "verified_installed" ? "pill online" : "pill waiting"}>
-      {known.includes(state) ? t(`personalInstall.state.${state}`) : `${t("personalInstall.processing")}: ${state}`}
+    <p>{t("skillFlow.device")}: {item.machine_id || t("assistantSkills.unknown")}</p>
+    <p>{t("assistantSkills.request")}: <code>{item.id}</code> · {item.state || t("assistantSkills.unknown")}</p>
+    <p>{t("skillFlow.version")}: <code>{item.asset_version_id || t("assistantSkills.unknown")}</code></p>
+    <p>{t("assistantSkills.scan")}: <code>{item.scan_report_id || t("assistantSkills.unknown")}</code> · {item.risk || t("assistantSkills.unknown")} · {item.completeness || t("assistantSkills.unknown")}</p>
+    <p>{t("personalInstall.license")}: {item.license_state || t("assistantSkills.unknown")}</p>
+    <span className={presentation === "confirmed" ? "pill online" : ["failed","mismatch"].includes(presentation) ? "pill danger" : "pill waiting"}>
+      {["verified_installed","awaiting_inventory","inventory_mismatch","not_started"].includes(state) ? t(`personalInstall.state.${state}`) : t(`assistantSkills.install.${presentation}`)}
     </span>
     <p>{t("skillFlow.packageHash")}: <code>{item.package_sha256 || "—"}</code></p>
     <p>{t("skillFlow.expiry")}: {fmtTime(item.expires_at)}</p>
@@ -46,18 +59,20 @@ export function RecentPersonalInstalls() {
     {!query.error && <div className="skills-card-grid">{query.data?.items?.map(item => <InstallExecution key={item.id} consentId={item.id} initial={item} />)}</div>}
   </section>;
 }
-export function RadarPersonalInstall({ repo }: { repo: string }) {
+export function RadarPersonalInstall({ repo, selection }: { repo: string; selection?: RadarSelection }) {
   const [open, setOpen] = useState(false);
   const account = useApi<{current_org_id: string; organizations: {id: string; role: string}[]}>("/api/v1/me", false);
-  const operator = !account.error && account.data?.organizations?.find(org => org.id === account.data?.current_org_id)?.role === "operator";
+  const operator = !account.loading && !account.error && account.data?.organizations?.find(org => org.id === account.data?.current_org_id)?.role === "operator";
+  const disabledReason=account.loading ? t("inlineSkill.permissionChecking") : account.error || !account.data ? t("inlineSkill.permissionFailed") : !operator ? t("inlineSkill.code.operator_required") : "";
   return <>
     <button type="button" disabled={!operator} onClick={() => setOpen(true)}>{t("personalInstall.open")}</button>
+    {disabledReason && <p className="panel-sub" role="status">{disabledReason}</p>}
     {open && <Modal title={t("personalInstall.open")} close={() => setOpen(false)} className="skill-publication-modal">
-      <InstallPicker key={repo} repo={repo} />
+      <InstallPicker key={repo} repo={repo} selection={selection} />
     </Modal>}
   </>;
 }
-export function InstallPicker({ repo }: { repo: string }) {
+export function InstallPicker({ repo, selection }: { repo: string; selection?: RadarSelection }) {
   const [tick, setTick] = useState(0);
   const [selected, setSelected] = useState("");
   const [pinned, setPinned] = useState<{commit: string; path: string} | null>(null);
@@ -66,7 +81,9 @@ export function InstallPicker({ repo }: { repo: string }) {
   const inFlight = useRef(false);
   const query = useApi<InstallCandidates>(`/api/v1/radar/install-candidates?${new URLSearchParams({repo, _r:String(tick)})}`, false);
   const data = query.error ? null : query.data;
-  const ready = !query.loading && validCandidateSelection(data, selected);
+  const selectionMatches = !selection || (selection.repo === repo && data?.commit_sha === selection.commit && validCandidateSelection(data, selection.path));
+  const selectedPath = selection && selectionMatches ? selection.path : selected;
+  const ready = !query.loading && selectionMatches && validCandidateSelection(data, selectedPath);
   async function requestCandidates() {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true); setMessage(""); setSelected("");
@@ -82,6 +99,8 @@ export function InstallPicker({ repo }: { repo: string }) {
       {["pick","import","scan","consent","execute","confirm"].map((step, i) => <li key={step} aria-current={i === 0 && !pinned ? "step" : undefined}>{t(`personalInstall.step.${step}`)}</li>)}
     </ol>
     <p><code>{repo}</code></p>
+    {selection && <p><code>{selection.commit} · {selection.path}</code></p>}
+    {selection && !query.loading && !selectionMatches && <p role="status" className="notice">{t("assistantSkills.reselect")} <a href="#radar">{t("assistantSkills.reselectLink")}</a></p>}
     <p className="panel-sub">{t("personalInstall.policy")}</p>
     <div className="work-controls">
       <button type="button" disabled={busy || !!pinned} onClick={() => void requestCandidates()}>{t("personalInstall.load")}</button>
@@ -95,17 +114,14 @@ export function InstallPicker({ repo }: { repo: string }) {
     {data?.status === "completed" && <fieldset disabled={busy || query.loading || !!pinned}>
       <legend>{t("personalInstall.choose")}</legend>
       {data.candidates?.map(candidate => <label className="personal-install-choice" key={candidate.skill_path}>
-        <input type="radio" name="install-skill-path" checked={selected === candidate.skill_path} onChange={() => setSelected(candidate.skill_path)} />
+        <input type="radio" name="install-skill-path" checked={selectedPath === candidate.skill_path} disabled={!!selection} onChange={() => setSelected(candidate.skill_path)} />
         <span>{candidate.folder_name} <code>{candidate.skill_path}</code></span>
       </label>)}
       {!data.candidates?.length && <p>{t("personalInstall.noCandidates")}</p>}
     </fieldset>}
-    {ready && <p role="status">{t("personalInstall.selected")}: <code>{selected}</code></p>}
-    {ready && !pinned && <button type="button" disabled={busy} onClick={() => setPinned({commit: data!.commit_sha!, path:selected})}>{t("personalInstall.continue")}</button>}
+    {ready && <p role="status">{t("personalInstall.selected")}: <code>{selectedPath}</code></p>}
+    {ready && !pinned && <button type="button" disabled={busy} onClick={() => setPinned({commit: data!.commit_sha!, path:selectedPath})}>{t("personalInstall.continue")}</button>}
     {pinned && <PinnedInstallFlow key={JSON.stringify(pinned)} repo={repo} commit={pinned.commit} path={pinned.path} />}
     <RecentPersonalInstalls />
   </div>;
 }
-
-
-

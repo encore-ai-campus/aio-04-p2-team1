@@ -10,7 +10,7 @@ The model is a FakeProvider and GitHub is monkeypatched: no network, no real mod
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import connector.skill_inventory as si
 import pytest
@@ -940,6 +940,78 @@ def test_sync_auto_enqueue_regenerates_after_package_change(make_env, fake):
         assert len(rows) == 2
         digests = {r["package_sha256"] for r in rows}
         assert digests == {d1, d2}
+
+
+def _failed_row(store: Store, oid: str, mid: str, digest: str, age: timedelta) -> None:
+    row, _op_row = store.create_local_korean_request(
+        oid, machine_id=mid, source_id="claude", name="demo", package_sha256=digest,
+        config_version=kg.CONFIG_VERSION, requested_by="u",
+    )
+    store.update_local_korean(row["id"], status="failed", failure_reason="generation_error")
+    at = (datetime.now(UTC) - age).isoformat()
+    with store.tx() as c:
+        c.execute(
+            "UPDATE local_skill_korean_content SET updated_at=?, created_at=? WHERE id=?",
+            (at, at, row["id"]),
+        )
+
+
+def test_auto_enqueue_copies_same_digest_result_without_using_the_cap(make_env, fake):
+    """같은 조직·같은 해시의 결과는 다른 머신 스킬에 복제 — op·상한 소모 없음."""
+    store, app, _settings = make_env(korean_private_skills="allow", korean_private_daily_cap=1)
+    oid, mid, _cid, cred, _op, _vw = _seed(store)
+    connect_seeded(store, oid)
+    digest = "a" * 64
+    donor, _op_row = store.create_local_korean_request(
+        oid, machine_id="other-machine", source_id="claude", name="other",
+        package_sha256=digest, config_version=kg.CONFIG_VERSION, requested_by="u",
+    )
+    store.update_local_korean(donor["id"], status="completed", description_ko="설명")
+    since = "2000-01-01T00:00:00+00:00"
+    with TestClient(app) as c:
+        _sync_skill(c, cred, digest, _inspection(digest))
+        _sync_skill(c, cred, digest, _inspection(digest))
+        rows = [r for r in _korean_rows(store) if r["machine_id"] == mid]
+        assert len(rows) == 1
+        assert rows[0]["status"] == "completed" and rows[0]["description_ko"] == "설명"
+        assert rows[0]["read_op_id"] == ""
+        assert store.count_local_korean_requests_since(oid, since) == 1  # donor only
+    assert fake.calls == []
+
+
+def test_auto_enqueue_waits_for_same_digest_in_progress_elsewhere(make_env, fake):
+    store, app, _settings = make_env(korean_private_skills="allow")
+    oid, _mid, _cid, cred, _op, _vw = _seed(store)
+    connect_seeded(store, oid)
+    digest = "a" * 64
+    store.create_local_korean_request(
+        oid, machine_id="other-machine", source_id="claude", name="other",
+        package_sha256=digest, config_version=kg.CONFIG_VERSION, requested_by="u",
+    )
+    with TestClient(app) as c:
+        _sync_skill(c, cred, digest, _inspection(digest))
+        assert len(_korean_rows(store)) == 1
+
+
+@pytest.mark.parametrize(
+    ("ages", "expected_new"),
+    [
+        ([timedelta(minutes=5)], 0),  # inside the backoff
+        ([timedelta(hours=7)], 1),  # backoff passed
+        ([timedelta(hours=7), timedelta(hours=14), timedelta(hours=21)], 0),  # limit reached
+        ([timedelta(days=8), timedelta(days=9), timedelta(days=10)], 1),  # window passed
+    ],
+)
+def test_auto_enqueue_backs_off_failed_skill(make_env, fake, ages, expected_new):
+    store, app, _settings = make_env(korean_private_skills="allow")
+    oid, mid, _cid, cred, _op, _vw = _seed(store)
+    connect_seeded(store, oid)
+    digest = "a" * 64
+    for age in ages:
+        _failed_row(store, oid, mid, digest, age)
+    with TestClient(app) as c:
+        _sync_skill(c, cred, digest, _inspection(digest))
+        assert len(_korean_rows(store)) == len(ages) + expected_new
 
 
 # ---------------------------------------------------------------- model host
