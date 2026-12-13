@@ -38,6 +38,13 @@ TOOL_MIN_ROLE: dict[str, str] = {
     "conversation_list_turns_own": VIEWER,
     "conversation_list_turns_admin": OPERATOR,
     "monitor_overview_admin": OPERATOR,
+    # 2026-12-13 스킬레이더 연결(조회 전용) — 본인 기기·본인 설치 요청 기준이라 viewer도 쓴다.
+    "skill_list_own": VIEWER,
+    "skill_detail_own": VIEWER,
+    "radar_search": VIEWER,
+    "skill_compare_own": VIEWER,
+    "skill_install_target_own": VIEWER,
+    "skill_install_status_own": VIEWER,
 }
 
 # 로그인한 사용자 본인을 알아야 동작하는 도구 — API 키 컨텍스트에서는 쓸 수 없다.

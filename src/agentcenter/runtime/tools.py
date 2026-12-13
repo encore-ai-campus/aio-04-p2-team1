@@ -715,6 +715,12 @@ class ToolRegistry:
                              "owner": str(args.get("owner") or "")},
                 )  # fmt: skip
             return result
+        from . import skill_tools  # 지연 import — 서비스 모듈과의 순환을 피한다
+
+        if executor in skill_tools.SKILL_TOOL_EXECUTORS:
+            return skill_tools.run(
+                self._store, self._org, str(run_ctx.get("actor") or ""), executor, args
+            )
         if executor.startswith("builtin:"):
             raise ValueError(f"unknown builtin executor: {executor}")
         if executor == "http" or executor.startswith("mcp:"):
