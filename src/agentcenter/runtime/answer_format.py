@@ -1,0 +1,454 @@
+"""구조화된 최종 답(1213-LG19)·관제센터 규칙표(1213-LG20)·검증 LLM 조건(1213-LG21).
+
+모델은 `final_answer` 도구로 본문(자연어)과 주장 목록을 낸다. 코드가 하는 일:
+- 본문의 `{r1.totals.total_tokens}` 자리를 도구 결과의 정확한 값으로 채운다(R1).
+- 주장을 규칙표(주장 종류 → 허용 필드·조건)로 대조한다.
+- 근거 목록(대화: 세션 제목·시각·유사도·인용 / 관제: 조회 범위·기간·도구, 일부 확인 문구)을
+  답 끝에 붙인다(R2·R3·R5·R6). 사용자에게는 JSON이 보이지 않는다.
+- 검증 LLM이 필요한 답(요약·해석, 여러 부분 질문, 앞 대화 지칭)인지 판정한다.
+
+스킬레이더 규칙표는 담당 팀원이 같은 형식(`RULES`에 항목 추가)으로 채운다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime, timedelta, timezone
+from typing import Any
+
+FINAL_ANSWER_TOOL = "final_answer"
+KST = timezone(timedelta(hours=9))
+
+TOPICS = (
+    "session_name", "session_count", "run_count", "model", "usage", "change", "time",
+    "person", "client", "partial", "none",
+)  # fmt: skip
+
+FINAL_ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "function",
+    "function": {
+        "name": FINAL_ANSWER_TOOL,
+        "description": (
+            "사용자에게 줄 최종 답을 냅니다. 조회가 끝났을 때 한 번만, 다른 도구와 함께 부르지 "
+            "않습니다. answer는 사용자에게 보일 자연어 본문이고, 도구 결과의 수치·이름·시각은 "
+            "본문에 직접 쓰지 않고 {결과id.항목} 자리로 둡니다(예: {r1.totals.total_tokens}, "
+            "{r2.sessions[0].title}). claims에는 본문의 사실마다 종류와 출처를 적습니다. "
+            "근거 줄은 쓰지 않습니다 — 서버가 붙입니다."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "answer": {"type": "string", "description": "자연어 본문(자리 표시 포함)"},
+                "claims": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": ["value", "quote", "summary", "not_found"],
+                                "description": (
+                                    "value=도구 결과 값, quote=대화 원문 인용, "
+                                    "summary=원인·평가·요약, not_found=찾지 못함"
+                                ),
+                            },
+                            "topic": {"type": "string", "enum": list(TOPICS)},
+                            "ref": {
+                                "type": "string",
+                                "description": "value·not_found: 결과id.항목 (예: r1.total)",
+                            },
+                            "conditions": {
+                                "type": "object",
+                                "description": (
+                                    '이 값이 전제하는 조회 조건(예: {"client": "codex"}). '
+                                    "그 조건으로 조회한 결과여야 합니다"
+                                ),
+                            },
+                            "session_id": {"type": "string"},
+                            "turn_no": {"type": "integer"},
+                            "quote": {"type": "string", "description": "원문 그대로"},
+                        },
+                        "required": ["kind"],
+                    },
+                },
+            },
+            "required": ["answer", "claims"],
+        },
+    },
+}
+
+# ---- 관제센터 규칙표: 주장 종류 → 허용 필드(경로의 [n]은 []로 본다) ----
+_TITLE = r"(sessions\[\]\.title|session\.title|results\[\]\.session_title|candidate_pool\[\]\.session_title|turns\[\]\.session_title|runs\[\]\.session_title|recent_runs\[\]\.session_title)"  # noqa: E501
+RULES: dict[str, str] = {
+    "session_name": _TITLE,
+    "session_count": r"(total|shown|today\.sessions)",
+    "run_count": r"(total|shown|state_counts\.\w+|status_counts\.\w+|stale_count|runs\.\w+|runs_now\.\w+(\.\w+)?)",  # noqa: E501
+    "model": r"(runs\[\]\.(model|reasoning_effort)|models\[\]\.\w+|by_model\[\]\.name|usage\.by_model\[\]\.name)",  # noqa: E501
+    "usage": r"((totals|today\.usage|usage|previous_totals)\.[\w.]+|by_\w+\[\]\.[\w.]+|records_without_cost|usage\.by_model\[\]\.[\w.]+)",  # noqa: E501
+    "change": r"(change\.[\w.]+|previous_totals\.[\w.]+|previous_period\.[\w.]+)",
+    "time": r"(period\.\w+|.*(started_at|ended_at|occurred_at|observed_at|created_at|last_activity_at|last_seen_at|first_at))",  # noqa: E501
+    "person": r"(.*owner\.\w+|filtered_owner\.\w+|members\[\]\.\w+)",
+    "client": r"(.*\.(client|agent|machine)|client|collectors\.\w+)",
+    "partial": r"(total|shown|has_more|candidate_count)",
+    "none": r"(total|shown|candidate_count|.*\.total|results|candidate_pool|turns|sessions|runs)",
+}
+# 원문 문장은 값으로 채우지 않는다 — 대화 내용은 quote 주장으로만(턴 문장으로 세션 이름 답 방지).
+_TEXT_FIELD = re.compile(
+    r"(user_text|final_answer_text|commentary_text|snippet_\w+|evidence_quote)$"
+)
+
+_PLACEHOLDER = re.compile(r"\{(r\d+)\.([A-Za-z0-9_.\[\]-]+)\}")
+_ISO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
+_SUMMARY_CUES = re.compile(r"그\s|그거|그것|아까|방금|앞에서|위에서|이전|전에 말한|왜 ")
+_MULTI_CUES = re.compile(r"(랑|하고|이랑|그리고|및|,|과 |와 ).{2,}")
+_TOOL_LABELS = {
+    "monitor_sessions": "세션", "monitor_runs": "실행", "monitor_usage": "사용량",
+    "monitor_session_detail": "세션 상세", "monitor_overview": "조직 현황",
+    "org_members": "구성원", "conversation_list_turns": "대화 목록",
+}  # fmt: skip
+
+
+def parse_final(arguments: Any) -> dict[str, Any] | None:
+    """final_answer 인자 정리. 본문이 없으면 None."""
+    if not isinstance(arguments, dict):
+        return None
+    answer = arguments.get("answer")
+    if not isinstance(answer, str) or not answer.strip():
+        return None
+    claims = [c for c in arguments.get("claims") or [] if isinstance(c, dict)]
+    return {"answer": answer, "claims": claims}
+
+
+_KINDS = {"value", "quote", "summary", "not_found"}
+
+
+def normalize_claims(claims: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """종류(kind)가 비거나 틀린 주장의 종류를 추정한다(1213-LG26).
+
+    재시작 확인에서 종류 없는 주장 4개가 인용 대조·근거 목록·검증 LLM을 모두 피했다. 인용 칸이
+    있으면 quote, 출처(ref)가 있으면 value로 보고, 그래도 모르면 그대로 두어 검증 LLM에 맡긴다
+    (needs_llm의 unknown_kind)."""
+    out = []
+    for c in claims:
+        if c.get("kind") not in _KINDS:
+            c = dict(c)
+            if c.get("quote") and c.get("session_id"):
+                c["kind"] = "quote"
+            elif c.get("ref"):
+                c["kind"] = "value"
+        out.append(c)
+    return out
+
+
+def claim_paths(claims: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """value·not_found 주장의 출처(ref) → 결과 id별 항목 경로(근거 목록용, 1213-LG26)."""
+    out: dict[str, list[str]] = {}
+    for c in claims:
+        if c.get("kind") in {"value", "not_found"} and c.get("ref"):
+            rid, _, path = str(c["ref"]).partition(".")
+            out.setdefault(rid, []).append(path)
+    return out
+
+
+def result_record(result_id: str, tool: str, args: dict[str, Any], content: str) -> dict[str, Any]:
+    try:
+        data = json.loads(content)
+    except (TypeError, ValueError):
+        data = None
+    return {"id": result_id, "tool": tool, "args": args, "data": data}
+
+
+def _resolve(data: Any, path: str) -> tuple[bool, Any]:
+    cur = data
+    for part in path.split("."):
+        m = re.fullmatch(r"([^\[\]]*)((?:\[\d+\])*)", part)
+        if not m:
+            return False, None
+        key, idx = m.group(1), re.findall(r"\[(\d+)\]", m.group(2))
+        if key:
+            if not isinstance(cur, dict) or key not in cur:
+                return False, None
+            cur = cur[key]
+        for i in idx:
+            if not isinstance(cur, list) or int(i) >= len(cur):
+                return False, None
+            cur = cur[int(i)]
+    return True, cur
+
+
+def _norm_path(path: str) -> str:
+    return re.sub(r"\[\d+\]", "[]", path)
+
+
+def format_value(path: str, value: Any) -> str | None:
+    """값 → 사용자 표기. 묶음(목록·사전)은 None."""
+    if isinstance(value, bool):
+        return "예" if value else "아니오"
+    if isinstance(value, int):
+        return f"{value:,}"
+    if isinstance(value, float):
+        return f"{value:,.2f}"
+    if value is None:
+        return "없음"
+    if isinstance(value, str):
+        last = path.rsplit(".", 1)[-1]
+        if last.isupper() and len(last) == 3:  # estimated_cost.USD 같은 통화 키
+            try:
+                amount = float(value)
+            except ValueError:
+                return value
+            return ("$" if last == "USD" else f"{last} ") + f"{amount:,.2f}"
+        if _ISO.match(value):
+            try:
+                dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return value
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            return dt.astimezone(KST).strftime("%Y-%m-%d %H:%M")
+        return value
+    return None
+
+
+def fill_placeholders(body: str, results: list[dict[str, Any]]) -> tuple[str, list[str], list[str]]:
+    """자리 표시를 값으로 채운다. 반환: (채운 본문, 문제 목록, 쓰인 결과 id)."""
+    by_id = {r["id"]: r for r in results}
+    problems: list[str] = []
+    used: list[str] = []
+
+    def repl(m: re.Match[str]) -> str:
+        rid, path = m.group(1), m.group(2)
+        rec = by_id.get(rid)
+        if rec is None or rec.get("data") is None:
+            problems.append(f"{{{rid}.{path}}}: 그런 도구 결과가 없습니다")
+            return m.group(0)
+        if _TEXT_FIELD.search(path):
+            problems.append(f"{{{rid}.{path}}}: 원문 문장은 값으로 쓰지 않습니다(quote 주장 사용)")
+            return m.group(0)
+        ok, value = _resolve(rec["data"], path)
+        text = format_value(path, value) if ok else None
+        if text is None:
+            problems.append(f"{{{rid}.{path}}}: 결과에 없는 항목이거나 값이 아닌 묶음입니다")
+            return m.group(0)
+        if rid not in used:
+            used.append(rid)
+        return text
+
+    return _PLACEHOLDER.sub(repl, body), problems, used
+
+
+def has_placeholders(text: str) -> bool:
+    return bool(_PLACEHOLDER.search(text or ""))
+
+
+def used_paths(body: str) -> dict[str, list[str]]:
+    """본문 자리 표시의 결과 id → 쓴 항목 경로들."""
+    out: dict[str, list[str]] = {}
+    for m in _PLACEHOLDER.finditer(body or ""):
+        out.setdefault(m.group(1), []).append(m.group(2))
+    return out
+
+
+def _numbers_in(results: list[dict[str, Any]]) -> set[str]:
+    blob = json.dumps([r.get("data") for r in results], ensure_ascii=False, default=str)
+    return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", blob)}
+
+
+def check_claims(
+    body: str, claims: list[dict[str, Any]], results: list[dict[str, Any]]
+) -> list[str]:
+    """규칙표 대조 — 문제 문장 목록(비면 통과)."""
+    by_id = {r["id"]: r for r in results}
+    problems: list[str] = []
+    for c in claims:
+        kind = c.get("kind")
+        if kind not in {"value", "not_found"}:
+            continue
+        ref = str(c.get("ref") or "")
+        if not ref:
+            if kind == "value":
+                problems.append("value 주장에 ref(결과id.항목)가 없습니다")
+            continue
+        rid, _, path = ref.partition(".")
+        rec = by_id.get(rid)
+        if rec is None:
+            problems.append(f"{ref}: 그런 도구 결과가 없습니다")
+            continue
+        ok, value = _resolve(rec.get("data"), path)
+        if not ok:
+            problems.append(f"{ref}: 결과에 없는 항목입니다")
+            continue
+        topic = str(c.get("topic") or "")
+        rule = RULES.get(topic)
+        if rule and not re.fullmatch(rule, _norm_path(path)):
+            problems.append(f"{ref}: '{topic}' 주장에 쓸 수 없는 항목입니다")
+        if kind == "not_found" or topic == "none":
+            empty = value in (0, None, "", [], {}) or value == "0"
+            if not empty:
+                problems.append(f"{ref}: 값이 {value}라 '없음'이라고 할 수 없습니다")
+        # 자리 표시 없이 본문에 직접 쓴 정수 값은 출처 값과 같아야 한다(1213-LG26). 날짜·금액은
+        # 표기가 여러 가지라 정수만 본다(R1의 큰 수 검사는 작은 수를 보지 않는다).
+        if (
+            kind == "value" and isinstance(value, int) and not isinstance(value, bool)
+            and f"{{{ref}}}" not in body
+            and not re.search(rf"(?<![\d,.]){value:,}(?![\d,])|(?<![\d,.]){value}(?![\d,])",
+                              _PLACEHOLDER.sub("", body))
+        ):  # fmt: skip
+            problems.append(f"{ref}: 값 {value:,}이(가) 본문에 없습니다 — 자리 표시로 쓰세요")
+        conditions = c.get("conditions")
+        if isinstance(conditions, dict):
+            args = rec.get("args") or {}
+            for key, want in conditions.items():
+                # 빈 조건은 "필터 없음"이라 볼 것이 없다. 본인/조직 범위는 인자가 아니라 도구
+                # 이름(_own/_admin)으로 정해진다(1213-LG26 — 재시작 확인 오판 2종).
+                if want in (None, "", [], {}):
+                    continue
+                if key == "scope":
+                    admin = str(rec.get("tool") or "").endswith("_admin")
+                    if (str(want).lower() in {"admin", "org", "organization", "조직"}) != admin:
+                        problems.append(f"{ref}: scope={want} 범위의 도구 결과가 아닙니다")
+                    continue
+                got = args.get(key)
+                if got is None or str(want).lower() not in str(got).lower():
+                    problems.append(
+                        f"{ref}: {key}={want} 조건으로 조회한 결과가 아닙니다"
+                        f"(조회 조건: {json.dumps(args, ensure_ascii=False)})"
+                    )
+    # R1 — 본문에 직접 쓴 큰 수가 어느 도구 결과에도 없으면 옮겨 적기 오류로 본다.
+    raw = _PLACEHOLDER.sub("", body)
+    known = _numbers_in(results)
+    for n in re.findall(r"(?<![\d.])\d[\d,]*(?:\.\d+)?", raw):
+        plain = n.replace(",", "")
+        digits = plain.split(".")[0]
+        if (len(digits) >= 3 or "," in n or "." in n) and plain not in known:
+            if re.fullmatch(r"(19|20)\d\d", digits):  # 연도
+                continue
+            problems.append(f"본문의 수 {n}이(가) 도구 결과에 없습니다 — 자리 표시로 쓰세요")
+    return problems
+
+
+def needs_llm(question: str, claims: list[dict[str, Any]], prior: list[str]) -> list[str]:
+    """검증 LLM이 필요한 이유(비면 규칙표만으로 충분)."""
+    reasons: list[str] = []
+    kinds = {c.get("kind") for c in claims}
+    if "summary" in kinds:
+        reasons.append("summary")
+    if kinds - _KINDS:
+        reasons.append("unknown_kind")
+    if not claims:
+        reasons.append("no_claims")
+    if prior and _SUMMARY_CUES.search(question):
+        reasons.append("refers_prior")
+    if _MULTI_CUES.search(question) or question.count("?") > 1:
+        reasons.append("multi_part")
+    return reasons
+
+
+def _scope_label(data: dict[str, Any]) -> str:
+    owner = data.get("filtered_owner") or data.get("owner")
+    if isinstance(owner, dict) and owner.get("name"):
+        return f"{owner['name']} 기록"
+    scope = data.get("scope")
+    if scope == "own":
+        return "본인 기록"
+    if scope in {"organization", "admin"}:
+        return "조직 전체"
+    return ""
+
+
+def source_lines(
+    used: list[str],
+    results: list[dict[str, Any]],
+    paths: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """R5·R6 — 본문에 값을 쓴 관제 결과마다 조회 범위·기간·도구, 일부만 확인한 경우 그 문구.
+
+    일부 확인 문구는 목록 항목 값(`sessions[0].title` 등)을 쓴 경우에만 붙인다 — 전체 수(total)로
+    답한 개수 질문에 "14건 중 10건 확인"이 붙어 일부만 센 것처럼 읽혔다(2026-12-13 재시작 확인)."""
+    by_id = {r["id"]: r for r in results}
+    out: list[str] = []
+    for rid in used:
+        rec = by_id.get(rid) or {}
+        data = rec.get("data")
+        tool = str(rec.get("tool") or "")
+        # 대화 검색·원문 결과는 인용 근거 줄(세션 제목·시각·인용)이 따로 붙는다.
+        if not isinstance(data, dict) or tool.startswith(
+            ("conversation_search", "conversation_read")
+        ):
+            continue
+        base = re.sub(r"_(own|admin)$", "", tool)
+        parts = [p for p in (
+            _scope_label(data),
+            str((data.get("period") or {}).get("label") or "") if isinstance(
+                data.get("period"), dict) else "",
+            _TOOL_LABELS.get(base, base),
+        ) if p]  # fmt: skip
+        listed = paths is None or any("[" in p for p in paths.get(rid, []))
+        total, shown = data.get("total"), data.get("shown")
+        if not listed:
+            pass
+        elif isinstance(total, int) and isinstance(shown, int) and shown < total:
+            parts.append(f"전체 {total:,}건 중 {shown:,}건 확인")
+        elif data.get("has_more") is True:
+            parts.append("일부만 확인")
+        line = "조회: " + " · ".join(parts)
+        if line not in out:
+            out.append(line)
+    return out
+
+
+def _find_turn(conversation: dict[str, Any], session_id: str, turn_no: str) -> dict[str, Any]:
+    info: dict[str, Any] = {}
+    for c in (conversation.get("candidates") or {}).values():
+        if c.get("session_id") == session_id and str(c.get("turn_no")) == turn_no:
+            info.update({k: v for k, v in c.items() if v not in (None, "")})
+    for s in conversation.get("sources") or []:
+        if s.get("session_id") == session_id and str(s.get("turn_no")) == turn_no:
+            for k in ("occurred_at", "session_title"):
+                if s.get(k) and k not in info:
+                    info[k] = s[k]
+    return info
+
+
+# 인용 안에 줄바꿈이 있을 수 있다 — 줄 단위가 아니라 다음 근거 줄·끝까지로 자른다(1213-LG24,
+# 실행 b22b7486에서 여러 줄 인용 때문에 근거 목록이 통째로 빠짐).
+_CANONICAL = re.compile(r'근거: 세션 (\S+) · 턴 (\d+) · "(.*?)"(?=\s*(?:근거: 세션 |\Z))', re.S)
+
+
+def citation_lines(grounded: str, conversation: dict[str, Any]) -> list[str]:
+    """R3·R4 — 원문 검사를 통과한 근거 줄을 「세션 제목」 · 시각 · 유사도 · "인용"으로 바꾼다."""
+    out: list[str] = []
+    for m in _CANONICAL.finditer(grounded):
+        info = _find_turn(conversation, m.group(1), m.group(2))
+        title = str(info.get("session_title") or "").strip()
+        parts = [f"「{title}」" if title else "제목 없는 세션"]
+        when = format_value("occurred_at", info.get("occurred_at")) if info.get(
+            "occurred_at") else None  # fmt: skip
+        if when:
+            parts.append(when)
+        if isinstance(info.get("score"), (int, float)):
+            parts.append(f"유사도 {float(info['score']):.2f}")
+        parts.append('"' + " ".join(m.group(3).split()) + '"')
+        out.append(" · ".join(parts))
+    return out
+
+
+def quote_payload(body: str, claims: list[dict[str, Any]]) -> str | None:
+    """quote 주장 → 원문 검사 입력(JSON 답 형식). 인용이 없으면 None."""
+    citations = [
+        {"session_id": str(c.get("session_id") or ""), "turn_no": c.get("turn_no"),
+         "quote": str(c.get("quote") or "")}
+        for c in claims if c.get("kind") == "quote"
+    ]  # fmt: skip
+    if not citations:
+        return None
+    return json.dumps({"answer": body, "citations": citations}, ensure_ascii=False)
+
+
+def render(body: str, cites: list[str], sources: list[str]) -> str:
+    """R2 — 본문 + 답 끝 '근거' 목록."""
+    lines = [*cites, *sources]
+    if not lines:
+        return body.strip()
+    return body.strip() + "\n\n근거\n" + "\n".join(f"- {line}" for line in lines)

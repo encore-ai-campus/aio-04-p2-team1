@@ -143,13 +143,6 @@ def test_mcp_executor_unsupported() -> None:
     assert not out.ok
 
 
-def test_rag_search_empty_without_embeddings() -> None:
-    """임베딩 미설정/코퍼스 없음 → ok=True + 빈 results로 degrade."""
-    reg = _registry([_tool("rag", executor="builtin:rag_search")], ["rag"])
-    out = reg.execute("rag", {"query": "x"}, run_ctx={"organization_id": ORG})
-    assert out.ok and "results" in out.content
-
-
 def test_validate_arguments_unit() -> None:
     schema = {
         "type": "object",

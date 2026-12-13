@@ -26,7 +26,11 @@ from typing import Any, BinaryIO
 
 REPO = Path(__file__).resolve().parent.parent
 LOCK_PATH = REPO / "logs" / "local-demo" / "demo_worker.lock"
-POLL_SECONDS = 2.0
+# 2026-12-13 1213-LG25(지연 A, 사용자 결정): 2.0→1.0초. 챗봇 질문이 대기열에서 기다리는
+# 시간을 줄인다(실측: 실행 생성 → 그래프 시작 1.2~4.6초).
+# 정리·임베딩은 BACKGROUND_SECONDS 간격을 그대로 지킨다.
+POLL_SECONDS = 1.0
+BACKGROUND_SECONDS = 2.0
 
 logger = logging.getLogger("agentcenter.demo_worker")
 
@@ -100,10 +104,19 @@ def run_cycle(
     embed: Callable[[Any, Any, dict[str, Any]], None],
     dispatch: Callable[[Any, Mapping[str, Callable[[dict[str, Any]], None]]], dict[str, int]],
 ) -> dict[str, int]:
-    """1사이클 — 공식 데몬과 같은 순서(정리 → 임베딩 → job 처리), 레이더 큐잉만 없다."""
-    purge(store, state)
-    embed(store, settings, state)
-    return dispatch(store, handlers)
+    """1사이클 — job 처리 → (간격이 되면) 정리 → 임베딩. 레이더 큐잉은 없다.
+
+    2026-12-13 1213-LG25(지연 A): 예전엔 공식 데몬처럼 정리 → 임베딩 → job 처리 순서라,
+    수집기가 보낸 새 턴을 임베딩(외부 API 호출)하는 동안 챗봇 질문이 기다렸다.
+    질문(job)을 먼저 처리하고, 정리·임베딩은 BACKGROUND_SECONDS마다 한 번만 돈다
+    (대기 주기를 줄여도 임베딩 호출 빈도는 그대로)."""
+    stats = dispatch(store, handlers)
+    now = time.monotonic()
+    if now >= float(state.get("background_next", 0.0)):
+        state["background_next"] = now + BACKGROUND_SECONDS
+        purge(store, state)
+        embed(store, settings, state)
+    return stats
 
 
 def main() -> int:
@@ -132,9 +145,14 @@ def main() -> int:
         store = Store(dsn)
         handlers = select_handlers(default_handlers(store, settings), RUNTIME_JOB_KIND)
         logger.info(
-            "demo worker starting poll=%.1fs kinds=%s + conversation purge/embed (no radar)",
+            "demo worker starting poll=%.1fs kinds=%s + conversation purge/embed (no radar)"
+            " embedding_version=%s search_version=%s reuse_legacy=%s reuse_only=%s",
             POLL_SECONDS,
             sorted(handlers),
+            settings.conversation_embedding_preprocess_version,
+            settings.conversation_search_preprocess_version,
+            settings.conversation_reuse_legacy_vectors,
+            settings.conversation_embedding_reuse_only,
         )
         stopping = {"flag": False}
 

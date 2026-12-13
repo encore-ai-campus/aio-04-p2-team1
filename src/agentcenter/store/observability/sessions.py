@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..util import _clamp_limit, _iso, _now
-from ._common import _UNSET, _new_id
+from ._common import _REVIEW_THREAD_SQL, _UNSET, _new_id
 
 
 class SessionsMixin:
@@ -135,11 +135,13 @@ class SessionsMixin:
         아니라 ended_at 유무로 필터한다("active"/"ended")."""
         n = _clamp_limit(limit, default=50, maximum=1000)
         sql = (
-            "SELECT s.*, a.client_name AS agent_client_name,"
+            "SELECT s.*, a.client_name AS agent_client_name,"  # noqa: S608
             " a.display_name AS agent_display_name,"
             " a.machine_id AS agent_machine_id,"
             " (SELECT COUNT(*) FROM runs r WHERE r.organization_id=s.organization_id"
-            " AND r.session_id=s.id) AS run_count"
+            " AND r.session_id=s.id) AS run_count,"
+            + _REVIEW_THREAD_SQL
+            + " AS is_review_thread"
             " FROM agent_sessions s"
             " JOIN agents a ON a.id=s.agent_id"
             " WHERE s.organization_id=?"

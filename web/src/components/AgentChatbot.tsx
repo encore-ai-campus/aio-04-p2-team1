@@ -92,14 +92,28 @@ export default function AgentChatbot() {
     { id: "welcome", sender: "assistant", text: welcomeText },
   ]);
 
-  useEffect(() => {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === "welcome" ? { ...m, text: welcomeText } : m)),
-    );
-  }, [welcomeText]);
-
   // 같은 대화로 이어 묻기 위한 서버 세션. 새 대화를 시작하면 비운다.
   const [sessionId, setSessionId] = useState("");
+
+  const accountKey = account.data?.user
+    ? `${account.data.user.email ?? account.data.user.display_name ?? ""}:${orgRole ?? ""}`
+    : "";
+  const prevAccountKeyRef = useRef(accountKey);
+
+  useEffect(() => {
+    const prev = prevAccountKeyRef.current;
+    prevAccountKeyRef.current = accountKey;
+    if (prev && accountKey && prev !== accountKey) {
+      setSessionId("");
+      setInput("");
+      setSending(false);
+      setMessages([{ id: "welcome", sender: "assistant", text: welcomeText }]);
+      return;
+    }
+    setMessages((prevMsgs) =>
+      prevMsgs.map((m) => (m.id === "welcome" ? { ...m, text: welcomeText } : m)),
+    );
+  }, [accountKey, welcomeText]);
 
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

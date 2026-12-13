@@ -21,7 +21,6 @@ TOOL_MIN_ROLE: dict[str, str] = {
     "conversation_search_own": VIEWER,
     "conversation_read_admin": OPERATOR,
     "conversation_search_admin": OPERATOR,
-    "rag_search": OPERATOR,
     # SV09-M1 관제 조회 — 대화 도구와 같은 방식: _own은 본인 소유 머신만(viewer),
     # _admin은 조직 전체(operator). 어느 쪽도 대화 내용은 내보내지 않는다.
     "monitor_sessions_own": VIEWER,
@@ -35,13 +34,10 @@ TOOL_MIN_ROLE: dict[str, str] = {
     "monitor_session_detail_admin": OPERATOR,
     # 2026-12-11 조직 구성원(사용자 아이디) 조회 — 관리자만. 관리자 도구의 owner 인자에 넘긴다.
     "org_members_admin": OPERATOR,
-    # 2026-12-13 스킬레이더 연결(조회 전용) — 본인 기기·본인 설치 요청 기준이라 viewer도 쓴다.
-    "skill_list_own": VIEWER,
-    "skill_detail_own": VIEWER,
-    "radar_search": VIEWER,
-    "skill_compare_own": VIEWER,
-    "skill_install_target_own": VIEWER,
-    "skill_install_status_own": VIEWER,
+    # 2026-12-13 도구 추가(P1·A6·A2) — 대화 시간순 목록(본인·조직), 조직 현황(관리자).
+    "conversation_list_turns_own": VIEWER,
+    "conversation_list_turns_admin": OPERATOR,
+    "monitor_overview_admin": OPERATOR,
 }
 
 # 로그인한 사용자 본인을 알아야 동작하는 도구 — API 키 컨텍스트에서는 쓸 수 없다.
@@ -53,6 +49,7 @@ USER_BOUND_TOOLS = frozenset(
         "monitor_runs_own",
         "monitor_usage_own",
         "monitor_session_detail_own",
+        "conversation_list_turns_own",
         # 스킬 도구는 모두 로그인 사용자 본인 기기·본인 요청 기준이라 API 키 run에서 쓸 수 없다.
         "skill_list_own",
         "skill_detail_own",

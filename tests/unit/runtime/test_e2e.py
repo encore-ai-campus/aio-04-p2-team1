@@ -276,7 +276,8 @@ def test_run_executes_with_its_own_agent_in_existing_session(
     assert "PROMPT-A" not in _system_text(provider, 1)
     run2 = svc.get_run(store, ORG, second["run_id"])
     assert run2 is not None and run2["runtime_agent_id"] == b["id"]
-    assert run2["requested_model"] == "model-b"
+    # 모델은 에이전트 저장값이 아니라 환경변수 모델을 따른다(1212-LG14).
+    assert run2["requested_model"] == "fake-model"
     # 두 번째 run에서도 첫 질문 이력은 이어받는다
     assert any("q1" in str(m.get("content")) for m in provider.calls[1]["messages"])
 
@@ -301,3 +302,38 @@ def test_run_with_other_org_agent_is_rejected(store: Store, settings) -> None:
     a = _named_agent(store, "agent-a", "PROMPT-A", "model-a")
     with pytest.raises(Exception):  # noqa: B017, PT011 — 서비스 오류 형식과 무관하게 거부
         svc.start_run(store, settings, org_id="other-org", agent_id=a["id"], task="q")
+
+
+# ---- 1212-LG14 모든 에이전트가 환경변수 모델을 따른다 ----
+
+
+def test_model_follows_env_over_saved_agent_model() -> None:
+    from agentcenter.runtime.context import effective_model, model_config
+
+    env = SimpleNamespace(llm_model="gpt-4.1-mini", llm_base_url="", llm_api_key="")
+    saved = {"model": "claude-haiku-5-5"}
+    assert effective_model(env, saved) == "gpt-4.1-mini"
+    assert model_config(env, saved).model == "gpt-4.1-mini"
+    blank = SimpleNamespace(llm_model=" ", llm_base_url="", llm_api_key="")
+    assert effective_model(blank, saved) == "claude-haiku-5-5"  # 환경변수가 비었을 때만 저장값
+
+
+def test_legacy_agent_run_uses_env_model(store: Store, settings, monkeypatch) -> None:
+    legacy = _named_agent(store, "Monitoring Administrator", "PROMPT-L", "claude-haiku-5-5")
+    models: list[str] = []
+
+    class Recorder(FakeAgentProvider):
+        def complete_with_tools(self, *, model, **kwargs):  # type: ignore[override]
+            models.append(model.model)
+            return super().complete_with_tools(model=model, **kwargs)
+
+    provider = Recorder([{"content": "ok", "tool_calls": []}])
+    monkeypatch.setattr(
+        "agentcenter.llm.provider.OpenAICompatAgentProvider", lambda *x, **k: provider
+    )
+    out = svc.start_run(store, settings, org_id=ORG, agent_id=legacy["id"], task="q")
+    # 운영 워커처럼 설정을 넘긴다(_run_job은 빈 설정이라 저장 모델로 떨어진다).
+    worker.handle_runtime_run(store, settings, {"resource_id": out["run_id"]})
+    run = svc.get_run(store, ORG, out["run_id"])
+    assert run is not None and run["requested_model"] == "fake-model"
+    assert models == ["fake-model"]

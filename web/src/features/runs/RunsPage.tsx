@@ -249,10 +249,10 @@ export default function RunsPage({ embedded = false }: { embedded?: boolean }) {
   const baseItems = rawItems.filter(
     (item) =>
       item.client_name !== "local-agent" &&
-      item.client_name !== "codex-auto-review" &&
-      item.requested_model !== "codex-auto-review" &&
-      item.response_model !== "codex-auto-review" &&
-      !item.session_external_id?.startsWith("host:"),
+      item.client_name !== "agentcenter-runtime" &&
+      !item.session_external_id?.startsWith("host:") &&
+      !item.session_external_id?.startsWith("runtime:") &&
+      !(item as { is_review_thread?: boolean }).is_review_thread,
   );
   const items = isWaitingGroup
     ? baseItems.filter((item) => WAITING_SET.has(item.status))

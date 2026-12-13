@@ -315,3 +315,30 @@ def test_other_400_is_still_an_error(monkeypatch):
         OpenAICompatClient(max_retries=0, backoff=0).complete_with_tools(
             model=MODEL, messages=MESSAGES, tools=TOOLS
         )
+
+
+# ---- 1212-LG13 캐시된 입력 토큰 ----
+
+
+def test_usage_includes_cached_tokens_only_when_reported(monkeypatch):
+    from agentcenter.llm.client import usage_from_response
+
+    assert usage_from_response({"usage": {"prompt_tokens": 9, "completion_tokens": 2}}) == {
+        "tokens_in": 9,
+        "tokens_out": 2,
+    }
+    cached = {
+        "prompt_tokens": 8395,
+        "completion_tokens": 7,
+        "prompt_tokens_details": {"cached_tokens": 8320},
+    }
+    assert usage_from_response({"usage": cached})["tokens_cached"] == 8320
+    zero = {**cached, "prompt_tokens_details": {"cached_tokens": 0}}
+    assert usage_from_response({"usage": zero})["tokens_cached"] == 0
+    assert usage_from_response({}) == {"tokens_in": 0, "tokens_out": 0}
+
+    _fake_httpx(monkeypatch, [_chat_response({"role": "assistant", "content": "hi"}, usage=cached)])
+    _, usage = OpenAICompatClient().complete_with_tools(
+        model=MODEL, messages=MESSAGES, tools=TOOLS, tool_choice="auto"
+    )
+    assert usage == {"tokens_in": 8395, "tokens_out": 7, "tokens_cached": 8320}

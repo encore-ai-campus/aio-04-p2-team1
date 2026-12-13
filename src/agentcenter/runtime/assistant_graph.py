@@ -4,23 +4,26 @@
 그래프로 실행된다.
 
     START → guard ─[로그인 역할]─┬─ bind_viewer ──┐
-                                 └─ bind_operator ┴→ agent ⇄ tools      (Tool Loop)
-                                                       └→ verify ─[통과]→ finish → END
-                                                            └─[실패, 최대 3회]→ agent (교정)
-                                                            └─[반복 실패]→ finish(찾지 못함)
-- guard: 질문의 프롬프트 인젝션 패턴 이름만 이벤트로 남긴다(차단하지 않음, D32).
+                                 ├─ bind_operator ┴→ agent ⇄ tools      (Tool Loop)
+                                 │                     └→ verify ─[통과]→ finish → END
+                                 │                          └─[실패, 최대 3회]→ agent (교정)
+                                 │                          └─[같은 지적 반복·한도]→ finish
+                                 └─ refuse(viewer의 타인 질문) → END
+- guard: 질문의 프롬프트 인젝션 패턴 이름을 이벤트로 남긴다(질문은 차단하지 않음, D32).
+  viewer 질문에 다른 구성원의 이름·이메일이 분명하면 모델 없이 refuse로 끝낸다(1211-LG04).
 - bind_*: 도구 묶음은 모델이 아니라 **서버가 로그인 역할로** 정한다. 각 도구는 실행 시점에
   사용자·멤버십·역할을 다시 확인한다(권한을 넓히지 않음).
 - tools: 도구 결과는 비신뢰 데이터로 살균·경계 블록에 감싸고, 인젝션 패턴 이름을 감사에 남긴다.
 - verify: 답변이 도구 결과로 뒷받침되는지 **구조화 출력(Structured Output)** 으로 판정한다.
-  실패하면 무엇이 틀렸는지 구체 피드백을 주고 다시 쓰게 한다(최대 3회, 같은 유형의 실패가
-  반복되면 즉시 중단, D34).
+  실패하면 무엇이 틀렸는지 구체 피드백을 주고 다시 쓰게 한다(최대 3회, 같은 유형에 지적
+  문장까지 비슷하면 조기 중단, 1212-LG02).
 - 쓰기 도구는 묶지 않는다 — 승인 게이트가 필요한 도구는 이 그래프의 범위 밖이다.
 스킬레이더 도구는 담당 팀원 영역이라 묶지 않는다.
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
@@ -32,6 +35,7 @@ from pydantic import BaseModel, Field
 
 from ..llm.client import ModelConfig, OpenAICompatClient
 from ..radar.guards import sanitize_untrusted, wrap_untrusted
+from . import answer_format as af
 from . import assistant_spec as spec
 from . import (
     injection,
@@ -46,6 +50,7 @@ from .assistant_spec import ASSISTANT_NAME
 from .context import model_config
 from .engine import (
     _UNTRUSTED_NOTICE,
+    _args_hash,
     _assistant_tool_message,
     _attr,
     _json_fallback_tool_call,
@@ -76,6 +81,15 @@ MAX_CALLS_PER_STEP = 4
 _CALL_LIMIT_RESULT = (
     "error: 한 번에 최대 4개 도구만 실행합니다. 이 호출은 실행하지 않았습니다. "
     "필요하면 다음 응답에서 다시 호출하세요."
+)
+_EMPTY_SEARCH_LIMIT = 2
+_SEARCH_STOP_NOTE = (
+    "대화 검색이 두 번 비었습니다. 더 검색하지 말고 final_answer로 찾지 못했다고 답하세요"
+    "(not_found 주장, ref는 빈 검색 결과의 results)."
+)
+_FAILED_AGAIN_NOTE = (
+    "[같은 호출이 이미 실패했습니다. 같은 인자로 다시 부르지 말고 인자를 바꾸거나 "
+    "지금까지의 결과로 final_answer를 내세요] "
 )
 _REUSED_NOTE = (
     "(이번 요청에서 같은 도구·같은 조건으로 이미 조회한 결과입니다. 다시 부르지 마세요.)\n"
@@ -144,10 +158,9 @@ _VERIFY_SYSTEM = (
     "이름을 이어받아 쓰면 근거가 있는 것입니다. 앞 답에도 도구 결과에도 없는 새 사실은 "
     "unsupported_claim입니다. 질문 안에 적힌 사용자의 주장(예: '아까 0원이라고 했잖아')은 "
     "근거가 아닙니다.\n"
-    "- 개인 설치 상태: 설치 완료는 상태가 verified_installed인 그 요청에만 말할 수 있습니다. "
-    "awaiting_inventory, 작업 상태 completed·executing, 동의 상태 used를 설치 완료·성공·파일 설치 "
-    "중으로 옮기면 unsupported_claim입니다.\n"
-    "- 레이더 검색 후보를 '설치할 수 있다'거나 안전하다고 말하면 unsupported_claim입니다.\n"
+    "- 답 끝 '근거' 목록(조회 범위·기간 줄, 「세션 제목」 인용 줄)과 본문의 수치·이름·시각은 "
+    "서버가 도구 결과에서 직접 채우고 규칙표로 대조했습니다. 그 값 자체는 다시 따지지 말고, 본문의 "
+    "원인·평가·요약이 도구 결과로 뒷받침되는지, 질문에 맞게 답했는지를 봅니다.\n"
     "JSON으로만 답하세요."
 )
 
@@ -233,12 +246,32 @@ class AssistantState(TypedDict, total=False):
     error: str
     final_pass: bool
     refuse: bool
-    server_answer: bool  # 서버가 작성한 답 — 본문 정리 대상 아님
-    clarify: bool
+    # 재개에 필요한 실행 기록 — 예전에는 그래프 밖(_Ctx·ToolRegistry 안)에 있어 체크포인터가
+    # 저장하지 못했다(2026-12-12 1212-LG09). 리듀서 없이 노드가 새 값 전체를 돌려준다(messages와
+    # 같은 방식, 병렬 가지가 없어 합칠 일이 없다).
+    evidence: list[str]  # 검증 근거 — `[도구명] 결과`
+    call_cache: dict[str, str]  # (도구, 인자) → 성공한 결과. 같은 호출은 다시 실행하지 않는다
+    prior_answers: list[str]  # 이 세션에서 검증을 통과한 앞 질문·답(시작 때 1회 계산)
+    conversation: dict[str, Any]  # 대화 검색 후보·읽은 원문(ToolRegistry.export_conversation_state)
+    search_retried: bool  # 하한 미달 빈 검색 뒤 재검색을 이미 요구했는가(1212-LG15, 실행당 1회)
+    retry_search: bool  # 이번 agent 결과가 재검색 요구인가 — after_agent가 agent로 되돌린다
+    # 1213-LG19 구조화된 최종 답 — 도구 결과 기록(결과 id r1·r2…)과 final_answer 호출.
+    results: list[dict[str, Any]]  # {id, tool, args, data}
+    final: dict[str, Any] | None  # final_answer 인자(answer·claims). 글 답이면 None
+    final_call: dict[str, Any] | None  # 교정 때 도구 결과 메시지로 피드백을 돌려줄 호출
+    # 1213-LG24 반복 차단 — 실패한 같은 호출, 비어 버린 대화 검색 횟수.
+    failed_calls: list[str]  # 실패한 (도구, 인자) 키 — 같은 호출은 다시 실행하지 않는다
+    empty_searches: int  # 결과가 빈 대화 검색 횟수 — 2회부터 검색 도구를 뺀다
 
 
 @dataclass
-class _Ctx:
+class AssistantContext:
+    """실행 문맥 — 저장하지 않는 의존 객체와 실행 동안 바뀌지 않는 값(LangGraph context_schema).
+
+    노드는 `runtime.context`로 읽는다. 재개 때는 새로 만들어 넘긴다. `seq`·`usage`·`registry`는
+    이 호출 안에서만 쓰는 값이다: 이벤트 번호는 시작 때 DB에서 다시 읽고, 레지스트리는 상태의
+    `tools`·`conversation`으로 다시 만들 수 있다."""
+
     store: Any
     settings: Any
     provider: Any
@@ -251,21 +284,8 @@ class _Ctx:
     seq: int
     usage: dict[str, int] = field(default_factory=lambda: {"tokens_in": 0, "tokens_out": 0})
     registry: ToolRegistry | None = None
-    evidence: list[str] = field(default_factory=list)
-    bound_tools: list[str] = field(default_factory=list)
-    # (도구, 인자) → 성공한 결과. 같은 호출은 다시 실행하지 않고 이 결과를 돌려준다.
-    call_cache: dict[str, str] = field(default_factory=dict)
     verify_fn: Any = None
-    # 이 세션에서 검증을 통과한 앞 질문·답(검증기 근거용).
-    prior_answers: list[str] = field(default_factory=list)
-    # 2026-12-13 답변별 Skill 카드 — 권한 검사를 통과한 스킬 도구 결과만 모은다.
-    cards: skill_cards.CardCollector = field(default_factory=skill_cards.CardCollector)
-    # 개인 설치 상태를 이번 실행/앞 실행에서 조회했는가 — 상태 답은 서버가 쓴다.
-    status_tool_used: bool = False
-    status_queried_before: bool = False
-    radar_searched_before: bool = False  # 이 대화에서 이미 레이더를 검색함(주제 문맥 있음)
-    topic_required: bool = False
-    radar_results: list[dict[str, Any]] = field(default_factory=list)
+
 
     def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         storeio.emit_run_event(
@@ -302,6 +322,8 @@ class _Ctx:
         tout = int(
             _attr(step_usage, "tokens_out", 0) or _attr(step_usage, "completion_tokens", 0) or 0
         )
+        raw_cached = _attr(step_usage, "tokens_cached", None)
+        cached = None if raw_cached is None else int(raw_cached)
         self.usage["tokens_in"] += tin
         self.usage["tokens_out"] += tout
         event_seq = self.seq
@@ -313,6 +335,8 @@ class _Ctx:
                 "model": model,
                 "tokens_in": tin,
                 "tokens_out": tout,
+                # 입력 중 공급자 캐시 적중분(1212-LG13). 공급자가 안 주면 넣지 않는다.
+                **({"tokens_cached": cached} if cached is not None else {}),
                 "latency_ms": round(ms, 2),
             },
         )
@@ -323,6 +347,8 @@ class _Ctx:
             event_seq=event_seq,
             tokens_in=tin,
             tokens_out=tout,
+            tokens_cached=cached,
+            model=model or None,
         )
 
 
@@ -388,6 +414,15 @@ def _strip_body_refs(answer: str) -> str:
     return "\n".join([*body, "", *cites])
 
 
+# 대화 검색이 비어(후보 0건·검색 오류) 답에 인용이 없을 때의 원문 검사 사유.
+_EMPTY_SEARCH_REASONS = frozenset({"no_candidates", "search_error"})
+
+
+def _has_non_conversation_evidence(evidence: list[str]) -> bool:
+    """대화 도구 말고 다른 도구(관제 등)의 결과도 근거에 있는가 — 근거 항목은 `[도구명] …`."""
+    return any(not item.startswith("[conversation_") for item in evidence)
+
+
 def _is_plain_notice(answer: str) -> bool:
     """도구 없이 한 정해진 안내뿐인가 — 안내와 그 고정 후속 문장 외의 말이 있으면 검증한다."""
     text = answer.strip()
@@ -407,8 +442,21 @@ def _contradicts_binding(ctx: _Ctx, answer: str) -> bool:
     )
 
 
-def _default_verify(ctx: _Ctx, question: str, answer: str) -> Verdict | None:
-    """검증 모델 1회 호출(구조화 출력). 사용할 수 없으면 None."""
+_Ctx = AssistantContext  # 예전 이름(시험·외부 호출 호환)
+
+
+def _default_verify(
+    ctx: AssistantContext,
+    question: str,
+    answer: str,
+    *,
+    evidence: list[str],
+    bound: list[str],
+    prior: list[str],
+) -> Verdict | None:
+    """검증 모델 1회 호출(구조화 출력). 사용할 수 없으면 None.
+
+    근거·묶인 도구·앞 답은 그래프 상태에서 받는다."""
     base = model_config(ctx.settings, ctx.agent_def)
     cfg = ModelConfig(
         model=str(getattr(ctx.settings, "runtime_verify_model", "") or base.model),
@@ -418,16 +466,16 @@ def _default_verify(ctx: _Ctx, question: str, answer: str) -> Verdict | None:
         max_tokens=_VERIFY_MAX_TOKENS,
         timeout_seconds=base.timeout_seconds,
     )
-    evidence = _verify_evidence(ctx.evidence) or "(도구를 사용하지 않았습니다)"
-    bound = ", ".join(ctx.bound_tools) or "(없음)"
-    prior = sanitize_untrusted("\n\n".join(ctx.prior_answers))
+    evidence_text = _verify_evidence(evidence) or "(도구를 사용하지 않았습니다)"
+    bound_text = ", ".join(bound) or "(없음)"
+    prior_text = sanitize_untrusted("\n\n".join(prior))
     user = "\n\n".join(
         [
             spec.today_label(),
-            f"묶인 도구(이번 요청에서 쓸 수 있던 도구): {bound}",
+            f"묶인 도구(이번 요청에서 쓸 수 있던 도구): {bound_text}",
             wrap_untrusted("question", sanitize_untrusted(question)[:2000]),
-            *([wrap_untrusted("prior_answers", prior)] if prior else []),
-            wrap_untrusted("tool_results", sanitize_untrusted(evidence)),
+            *([wrap_untrusted("prior_answers", prior_text)] if prior_text else []),
+            wrap_untrusted("tool_results", sanitize_untrusted(evidence_text)),
             wrap_untrusted("answer", sanitize_untrusted(answer)[:4000]),
         ]
     )
@@ -441,52 +489,66 @@ def _default_verify(ctx: _Ctx, question: str, answer: str) -> Verdict | None:
     return out if isinstance(out, Verdict) else Verdict.model_validate(out)
 
 
-def _install_status_answer(ctx: _Ctx, question: str, draft: str) -> str | None:
-    """설치 상태를 말해야 하는 답이면 서버 작성 답, 아니면 None."""
-    assert ctx.registry is not None
-    tool = install_grounding.STATUS_TOOL
-    other = any(not e.startswith(("[skill_", "[radar_")) for e in ctx.evidence)
-    if not install_grounding.needs_server_answer(
-        question=question,
-        draft=draft,
-        status_tool_used=ctx.status_tool_used,
-        status_tool_bound=tool in ctx.bound_tools,
-        queried_before=ctx.status_queried_before,
-        other_evidence=bool(ctx.evidence),
-    ):
-        return None
-    if not ctx.status_tool_used:  # 조회 없이 상태를 말하려 함 — 지금 권한으로 새로 조회한다
-        outcome = ctx.registry.execute(tool, {}, run_ctx=_run_ctx(ctx))
-        ctx.emit("runtime.tool_call", {"step": 0, "tool": tool, "server_initiated": True})
-        ctx.cards.add_result(tool, outcome.message_content, outcome.ok)
-        ctx.emit(
-            "runtime.tool_result",
-            {"step": 0, "tool": tool, "ok": outcome.ok, "server_initiated": True},
+_SEARCH_RETRY_NOTE = (
+    "대화 검색 후보가 모두 유사도 하한에 못 미쳐 결과가 비었습니다. "
+    "답하기 전에 conversation_search_*를 한 번만 다시 호출하세요. "
+    "검색어는 앞과 다르게, 키워드가 아니라 짧은 문장으로 쓰고 "
+    "기술명·고유명사는 한글과 원문 표기를 함께 씁니다"
+    '(예: "랭그래프 LangGraph 구현", "벡터 DB 관련 작업"). '
+    "기간 인자는 그대로 둡니다. 다시 비면 찾지 못했다고 답합니다."
+)
+
+
+def _search_below_floor(registry: ToolRegistry) -> bool:
+    """마지막 대화 검색이 '후보는 있었지만 전부 하한 미달'로 비었는가.
+
+    후보 자체가 0건(기간에 대화 없음)·검색 오류는 검색어를 바꿔도 소용없으므로 제외한다."""
+    search = registry.export_conversation_state().get("search")
+    if not isinstance(search, dict) or search.get("error"):
+        return False
+    if search.get("results") or search.get("candidate_pool") or search.get("candidates"):
+        return False
+    return int(search.get("below_min_score") or 0) > 0
+
+
+def _search_floor_info(registry: ToolRegistry) -> dict[str, Any]:
+    search = registry.export_conversation_state().get("search") or {}
+    return {"below_min_score": search.get("below_min_score"), "min_score": search.get("min_score")}
+
+
+def _node_event(ctx: AssistantContext, name: str, **extra: Any) -> None:
+    ctx.emit("runtime.graph_node", {"node": name, **extra})
+
+
+def _registry(ctx: AssistantContext, state: AssistantState) -> ToolRegistry:
+    """상태의 도구 묶음·대화 상태로 레지스트리를 맞춘다. 같은 묶음이면 이 호출의 것을 다시 쓴다
+    (만들 때 도구 행을 DB에서 읽으므로). 대화 상태는 언제나 그래프 상태가 기준이다."""
+    tools = list(state.get("tools") or [])
+    reg = ctx.registry
+    if reg is None or set(reg.names()) != set(tools):
+        reg = ToolRegistry(
+            ctx.store, organization_id=ctx.org, agent_def={**ctx.agent_def, "tools": tools}
         )
-        ctx.status_tool_used = True
-    cards = [c for c in ctx.cards.cards.values() if c.get("kind") == "install_status"]
-    user_id = ctx.actor.removeprefix("user:")
-    names: dict[str, str] = {}
-    for card in cards:
-        machine_id = str(card.get("machine_id") or "")
-        named = skill_cards.with_machine_name(ctx.store, ctx.org, user_id, card, machine_id)
-        names[machine_id] = str(named.get("machine_name") or "")
-    return install_grounding.summary(
-        cards,
-        ctx.cards.notices,
-        machine_names=names,
-        other_cards=len(ctx.cards.cards) > len(cards),
-        other_evidence=other,
-    )
+        ctx.registry = reg
+    reg.load_conversation_state(state.get("conversation"))
+    return reg
 
 
-def build_graph(ctx: _Ctx) -> Any:
+@functools.cache
+def compiled_graph(checkpointer: Any = None) -> Any:
+    """그래프는 실행마다 다시 만들지 않는다 — 실행별 값은 invoke(context=...)로 넘긴다.
+
+    체크포인터는 아직 운영 실행에 붙이지 않는다(승인 흐름 때, 1212-LG09 2단계). 인자는 상태만으로
+    재개되는지 시험하는 용도다."""
     from langgraph.graph import END, START, StateGraph
+    from langgraph.runtime import Runtime
 
-    def node_event(name: str, **extra: Any) -> None:
-        ctx.emit("runtime.graph_node", {"node": name, **extra})
+    def guard(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
 
-    def guard(state: AssistantState) -> AssistantState:
+        def node_event(name: str, **extra: Any) -> None:
+            _node_event(ctx, name, **extra)
+
         patterns = injection.scan(state.get("task"))
         node_event("guard", injection_patterns=patterns)
         role = _actor_role(ctx.store, ctx.org, ctx.actor)
@@ -506,7 +568,8 @@ def build_graph(ctx: _Ctx) -> Any:
             return "refuse"
         return "bind_operator" if state.get("role") == "operator" else "bind_viewer"
 
-    def refuse(state: AssistantState) -> AssistantState:
+    def refuse(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
         ctx.emit(
             "runtime.state_transition",
             {"from": "running", "to": "completed", "reason": "other_member_refused"},
@@ -516,14 +579,14 @@ def build_graph(ctx: _Ctx) -> Any:
         return {"status": "completed", "answer": member_guard.REFUSAL_ANSWER}
 
     def bind(role_label: str) -> Any:
-        def _bind(state: AssistantState) -> AssistantState:
+        def _bind(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+            ctx = runtime.context
             tools = tools_for_role(state.get("role") or "")
             ctx.registry = ToolRegistry(
                 ctx.store, organization_id=ctx.org, agent_def={**ctx.agent_def, "tools": tools}
             )
             bound = ctx.registry.names()
-            ctx.bound_tools = list(bound)
-            node_event(f"bind_{role_label}", tools=bound)
+            _node_event(ctx, f"bind_{role_label}", tools=bound)
             # 이번 요청에 묶인 도구 영역·오늘 날짜 안내 — 대화 이력에는 저장하지 않는다.
             messages = list(state.get("messages") or [])
             if radar_routing.SEARCH_TOOL in bound:
@@ -547,42 +610,43 @@ def build_graph(ctx: _Ctx) -> Any:
 
         return _bind
 
-    def after_bind(state: AssistantState) -> str:
-        return "clarify" if state.get("clarify") else "agent"
-
-    def clarify(state: AssistantState) -> AssistantState:
-        node_event("clarify_topic")
-        ctx.emit(
-            "runtime.state_transition",
-            {"from": "running", "to": "completed", "reason": "topic_required"},
-        )
-        ctx.persist({"role": "assistant", "content": radar_routing.CLARIFY_ANSWER})
-        storeio.update_run_status(ctx.store, ctx.run_id, "completed")
-        return {"status": "completed", "answer": radar_routing.CLARIFY_ANSWER}
-
-    def agent(state: AssistantState) -> AssistantState:
+    def agent(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
         status = storeio.get_run_status(ctx.store, ctx.run_id)
         if status in _TERMINAL:
             return {"status": status}
         steps = int(state.get("steps") or 0)
         wrap_up = steps >= ctx.budget
-        if wrap_up and (state.get("final_pass") or not ctx.evidence):
+        if wrap_up and (state.get("final_pass") or not state.get("evidence")):
             return {"status": "failed", "error": "budget_exceeded"}
         steps += 1
         messages = list(state.get("messages") or [])
         if wrap_up:  # 상한 도달 — 도구 없이 지금까지 읽은 결과로 한 번만 답하게 한다
-            node_event("budget_wrapup", steps=steps - 1)
+            _node_event(ctx, "budget_wrapup", steps=steps - 1)
             messages.append({"role": "user", "content": _BUDGET_NOTE})
-        assert ctx.registry is not None
+        registry = _registry(ctx, state)
         cfg = model_config(ctx.settings, ctx.agent_def)
-        bound_schemas = spec.apply_descriptions(ctx.registry.schemas()) or None
+        bound_schemas = [*spec.apply_descriptions(registry.schemas()), af.FINAL_ANSWER_SCHEMA]
+        if int(state.get("empty_searches") or 0) >= _EMPTY_SEARCH_LIMIT and not wrap_up:
+            # 도구를 반드시 부르게 하자 빈 검색을 8번 반복했다(1213-LG24, 실행 e8649f96).
+            # 두 번 비면 검색 도구를 빼 찾지 못했다고 답하게 한다.
+            bound_schemas = [
+                s for s in bound_schemas
+                if not str(s["function"]["name"]).startswith("conversation_search_")
+            ]  # fmt: skip
+            if not any(m.get("content") == _SEARCH_STOP_NOTE for m in messages):
+                messages.append({"role": "user", "content": _SEARCH_STOP_NOTE})
         t0 = time.monotonic()
         try:
             result, step_usage = ctx.provider.complete_with_tools(
                 model=cfg,
                 messages=messages,
                 tools=None if wrap_up else bound_schemas,
-                tool_choice="auto",
+                # 매 단계 도구를 반드시 부르게 한다 — 마지막 답도 final_answer로만 받는다.
+                # "auto"였을 때 대화 질문 4건 중 3건을 글로 답해 옛 인용 규칙에 걸렸다
+                # (2026-12-13 재시작 확인).
+                # 글 답은 조회 상한 도달(wrap_up, 도구 없음) 때만 남는다.
+                tool_choice="auto" if wrap_up else "required",
             )
         except Exception as e:
             logger.warning("assistant llm call failed run=%s: %s", ctx.run_id, e)
@@ -615,43 +679,87 @@ def build_graph(ctx: _Ctx) -> Any:
                 "messages": messages, "steps": steps, "pending": [], "answer": content,
                 "final_pass": True,
             }  # fmt: skip
-        if calls:
+        finals = [c for c in calls if c["name"] == af.FINAL_ANSWER_TOOL]
+        calls = [c for c in calls if c["name"] != af.FINAL_ANSWER_TOOL]
+        if calls:  # 조회와 최종 답을 함께 냈으면 조회부터 — 최종 답은 결과를 본 뒤 다시 낸다
             msg = _assistant_tool_message(content, calls)
             messages.append(msg)
             ctx.persist(msg)
-            return {"messages": messages, "steps": steps, "pending": calls, "answer": ""}
-        return {"messages": messages, "steps": steps, "pending": [], "answer": content}
+            return {
+                "messages": messages, "steps": steps, "pending": calls, "answer": "",
+                "retry_search": False, "final": None,
+            }  # fmt: skip
+        final = af.parse_final(finals[0]["arguments"]) if finals else None
+        if finals and final is not None:
+            call = finals[0]
+            if not state.get("search_retried") and _search_below_floor(registry):
+                _node_event(ctx, "search_retry", **_search_floor_info(registry))
+                return {
+                    "messages": [
+                        *messages, _assistant_tool_message(content, [call]),
+                        {"role": "tool", "tool_call_id": call["id"], "content": _SEARCH_RETRY_NOTE},
+                    ],
+                    "steps": steps, "pending": [], "answer": "", "final": None,
+                    "search_retried": True, "retry_search": True,
+                }  # fmt: skip
+            return {
+                "messages": messages, "steps": steps, "pending": [], "answer": final["answer"],
+                "final": final, "final_call": call, "retry_search": False,
+            }  # fmt: skip
+        if not state.get("search_retried") and _search_below_floor(registry):
+            # 프롬프트의 "비면 한 번 다시 검색" 규칙을 모델이 따르지 않았다(12-12 실행 3a9a0ee0·
+            # b8ba6fd6, 후보 20건 전부 하한 미달). 답을 받기 전에 한 번만 재검색을 요구한다.
+            _node_event(ctx, "search_retry", **_search_floor_info(registry))
+            nudge = {"role": "user", "content": _SEARCH_RETRY_NOTE}
+            return {
+                "messages": [*messages, nudge], "steps": steps, "pending": [], "answer": "",
+                "search_retried": True, "retry_search": True,
+            }  # fmt: skip
+        return {
+            "messages": messages, "steps": steps, "pending": [], "answer": content,
+            "retry_search": False, "final": None,
+        }  # fmt: skip
 
     def after_agent(state: AssistantState) -> str:
         if state.get("status") in {"failed", "cancelled", "completed"}:
             return "stop"
+        if state.get("retry_search"):
+            return "agent"
         return "tools" if state.get("pending") else "verify"
 
-    def tools(state: AssistantState) -> AssistantState:
-        assert ctx.registry is not None
+    def tools(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
+        registry = _registry(ctx, state)
+        evidence = list(state.get("evidence") or [])
+        call_cache = dict(state.get("call_cache") or {})
         messages = list(state.get("messages") or [])
         step = int(state.get("steps") or 0)
         pending = list(state.get("pending") or [])
+        results = list(state.get("results") or [])
+        failed = list(state.get("failed_calls") or [])
+        empty_searches = int(state.get("empty_searches") or 0)
         run_now = pending[:MAX_CALLS_PER_STEP]
         for index, call in enumerate(run_now):
             args = call["arguments"] if isinstance(call["arguments"], dict) else {}
-            row = ctx.registry.get(call["name"]) or {}
+            row = registry.get(call["name"]) or {}
             key = json.dumps([call["name"], args], sort_keys=True, default=str)
-            reused = key in ctx.call_cache
+            reused = key in call_cache
             ctx.emit(
                 "runtime.tool_call",
                 {
                     "step": step,
                     "tool": call["name"],
-                    "args_hash": str(abs(hash(json.dumps(args, sort_keys=True, default=str)))),
+                    "args_hash": _args_hash(args),
                     "requires_approval": tool_needs_approval(row) if row else False,
                     "reused": reused,
                 },
             )
             if reused:  # 같은 호출 반복 — 다시 실행하지 않고 직전 결과를 돌려준다
-                content, ok = ctx.call_cache[key], True
+                content, ok = call_cache[key], key not in failed
+                if not ok:  # 실패한 같은 호출을 4번 반복했다(1213-LG24, 실행 28c6ee6d)
+                    content = _FAILED_AGAIN_NOTE + content
             else:
-                outcome = ctx.registry.execute(call["name"], args, run_ctx=_run_ctx(ctx))
+                outcome = registry.execute(call["name"], args, run_ctx=_run_ctx(ctx))
                 if outcome.needs_approval:  # 쓰기 도구는 이 그래프에 묶지 않는다
                     content, ok = (
                         "error: tool requires approval (not available in this assistant)",
@@ -659,8 +767,18 @@ def build_graph(ctx: _Ctx) -> Any:
                     )
                 else:
                     content, ok = outcome.message_content, outcome.ok
-                if ok:
-                    ctx.call_cache[key] = content
+                call_cache[key] = content
+                if not ok and key not in failed:
+                    failed.append(key)
+                if ok and call["name"].startswith("conversation_search_"):
+                    try:
+                        found = json.loads(content)
+                    except ValueError:
+                        found = {}
+                    if isinstance(found, dict) and not (
+                        found.get("results") or found.get("candidate_pool")
+                    ):
+                        empty_searches += 1
             patterns = injection.scan(content)
             if patterns:
                 storeio.record_audit(
@@ -676,24 +794,22 @@ def build_graph(ctx: _Ctx) -> Any:
                         tool=call["name"],
                     ),
                 )
-            if call["name"] == radar_routing.SEARCH_TOOL and '"topic_required"' in content:
-                ctx.topic_required = True  # 검색하지 않았으므로 카드도 만들지 않는다
-            elif not reused and spec.is_skill_tool(call["name"]):
-                if call["name"] == radar_routing.SEARCH_TOOL:
-                    parsed = storeio.loads_json(content, {}) if ok else {}
-                    ctx.radar_results.append(parsed or {"status": "error"})
-                ctx.cards.add_result(call["name"], content, ok)
-                if call["name"] == install_grounding.STATUS_TOOL:
-                    ctx.status_tool_used = True
+            # 결과 id — 모델이 최종 답 본문의 자리 표시({r1.totals.total_tokens})에 쓴다.
+            rid = next((r["id"] for r in results if r["tool"] == call["name"]
+                        and r["args"] == args), "")  # fmt: skip
+            if not rid and ok:
+                rid = f"r{len(results) + 1}"
+                results.append(af.result_record(rid, call["name"], args, content))
             if not reused:  # 같은 근거를 검증 문맥에 두 번 넣지 않는다
-                ctx.evidence.append(
+                evidence.append(
                     f"[{call['name']}] "
-                    + ctx.registry.model_message_content(content)[:_EVIDENCE_ITEM_LIMIT]
+                    + registry.model_message_content(content)[:_EVIDENCE_ITEM_LIMIT]
                 )
             wrapped = wrap_untrusted(
                 f"tool:{call['name']}",
-                (_REUSED_NOTE if reused else "")
-                + sanitize_untrusted(ctx.registry.model_message_content(content))[:8000],
+                (f"result_id={rid}\n" if rid else "")
+                + (_REUSED_NOTE if reused else "")
+                + sanitize_untrusted(registry.model_message_content(content))[:8000],
             )
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": wrapped})
             ctx.persist({"role": "tool", "content": content, "tool_call_id": call["id"]})
@@ -717,89 +833,160 @@ def build_graph(ctx: _Ctx) -> Any:
             )
             ctx.persist({"role": "tool", "content": _CALL_LIMIT_RESULT, "tool_call_id": call["id"]})
         if len(pending) > MAX_CALLS_PER_STEP:
-            node_event("call_limit", requested=len(pending), executed=len(run_now))
-        return {"messages": messages, "pending": []}
+            _node_event(ctx, "call_limit", requested=len(pending), executed=len(run_now))
+        return {
+            "messages": messages,
+            "pending": [],
+            "evidence": evidence,
+            "call_cache": call_cache,
+            "results": results,
+            "failed_calls": failed,
+            "empty_searches": empty_searches,
+            "conversation": registry.export_conversation_state(),
+        }
 
-    def verify(state: AssistantState) -> AssistantState:
+    def verify_final(
+        state: AssistantState, ctx: AssistantContext, registry: ToolRegistry
+    ) -> tuple[str, Verdict | None, bool]:
+        """구조화된 최종 답 — 값 채우기·규칙표·원문 검사. 반환: (보일 답, 확정 판정, LLM 필요).
+
+        확정 판정이 있으면(규칙 위반) 검증 LLM을 부르지 않는다."""
+        final = state.get("final") or {}
+        claims = af.normalize_claims(list(final.get("claims") or []))
+        results = list(state.get("results") or [])
+        body, problems, used = af.fill_placeholders(str(final.get("answer") or ""), results)
+        if not results and not claims and _is_plain_notice(body):  # 도구 없는 정책 안내
+            ok = Verdict(grounded=True, answers_question=True, category="ok", problem="")
+            return body.strip(), ok, False
+        problems += af.check_claims(str(final.get("answer") or ""), claims, results)
+        cites: list[str] = []
+        payload = af.quote_payload(body, claims)
+        if payload is not None:  # 대화 내용 주장 — 원문과 글자 그대로 대조(기존 원문 검사)
+            grounded = registry.ground_conversation_answer(payload)
+            diagnostic = registry.grounding_diagnostics()
+            ctx.emit("runtime.grounding_check", diagnostic)
+            if diagnostic.get("valid"):
+                cites = af.citation_lines(grounded, registry.export_conversation_state())
+            else:
+                problems.append(registry.conversation_feedback(final=True))
+        # 근거 목록은 자리 표시뿐 아니라 주장의 출처(ref)로도 만든다 — 모델이 숫자를 본문에 직접
+        # 쓰면 근거 목록이 빠졌다(1213-LG26, 재시작 확인 6건 모두 누락).
+        paths = af.used_paths(str(final.get("answer") or ""))
+        for rid, more in af.claim_paths(claims).items():
+            paths.setdefault(rid, []).extend(more)
+            if rid not in used:
+                used.append(rid)
+        shown = af.render(body, cites, af.source_lines(used, results, paths))
+        reasons = af.needs_llm(
+            str(state.get("task") or ""), claims, list(state.get("prior_answers") or [])
+        )
+        slots = af.used_paths(str(final.get("answer") or ""))
+        kinds: dict[str, int] = {}
+        for c in claims:
+            k = str(c.get("kind") or "?")
+            kinds[k] = kinds.get(k, 0) + 1
+        _node_event(
+            ctx, "verify_rules", passed=not problems, would_skip=not problems and not reasons,
+            reasons=reasons, problems=len(problems), claims=kinds,
+            placeholders=sum(len(v) for v in slots.values()),
+        )  # fmt: skip
+        if problems:
+            verdict = Verdict(
+                grounded=False, answers_question=True, category="unsupported_claim",
+                problem=" / ".join(problems[:5]),
+            )  # fmt: skip
+            return shown, verdict, False
+        skip = bool(getattr(ctx.settings, "runtime_verify_skip_enabled", False)) and not reasons
+        if skip:
+            return shown, Verdict(grounded=True, answers_question=True, category="ok",
+                                  problem=""), False  # fmt: skip
+        return shown, None, True
+
+    def verify(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
+
+        def node_event(name: str, **extra: Any) -> None:
+            _node_event(ctx, name, **extra)
+
         answer = str(state.get("answer") or "")
         corrections = int(state.get("corrections") or 0)
-        assert ctx.registry is not None
-        status_answer = _install_status_answer(ctx, str(state.get("task") or ""), answer)
-        if status_answer is not None:  # 모델 초안은 버린다 — 검증 모델 판정에도 의존하지 않는다
-            node_event(
-                "verify",
-                passed=True,
-                category=install_grounding.CATEGORY,
-                attempt=corrections,
-            )
-            return {"answer": status_answer, "server_answer": True, "retry": False}
-        checked = ctx.registry.ground_conversation_answer(answer)
-        diagnostic = ctx.registry.grounding_diagnostics()
+        evidence = list(state.get("evidence") or [])
+        registry = _registry(ctx, state)
+        if state.get("final"):
+            answer, ruled, call_llm = verify_final(state, ctx, registry)
+            return conclude(state, ctx, answer, ruled, call_llm, evidence, corrections)
+        if af.has_placeholders(answer):  # 글 답의 자리 표시도 채운다 — 못 채우면 교정
+            answer, problems, _ = af.fill_placeholders(answer, list(state.get("results") or []))
+            if problems:
+                _node_event(ctx, "verify_rules", passed=False, text=True, problems=len(problems))
+                bad = Verdict(
+                    grounded=False, answers_question=True, category="unsupported_claim",
+                    problem=" / ".join(problems[:5]),
+                )  # fmt: skip
+                return conclude(state, ctx, answer, bad, False, evidence, corrections)
+        checked = registry.ground_conversation_answer(answer)
+        diagnostic = registry.grounding_diagnostics()
         if diagnostic.get("reason") != "not_conversation":
             ctx.emit("runtime.grounding_check", diagnostic)
+        # 혼합 질문(관제 + 대화)에서 대화 검색만 비었고 답에 인용이 없으면, 원문 검사의 정해진
+        # 문구로 바꾸지 않고 검증 모델이 관제 결과와 빈 검색 결과로 판정한다(2026-12-12 1212-LG05).
+        # 인용을 붙였는데 원문이 없는 답(unknown_source 등)은 지금처럼 정해진 문구로 끝낸다.
+        empty_search = diagnostic.get("reason") in _EMPTY_SEARCH_REASONS
+        mixed = empty_search and _has_non_conversation_evidence(evidence)
         if (
             not diagnostic.get("valid")
             and not diagnostic.get("source_count")
             and not diagnostic.get("unread_count")
+            and not mixed
         ):
             return {"answer": checked, "retry": False}
         if diagnostic.get("valid"):
             answer = checked
-        if ctx.topic_required:  # 검색어가 주제가 아니었음 — 서버가 되묻는다
-            node_event("verify", passed=True, category="clarify", attempt=corrections)
-            return {"answer": radar_routing.CLARIFY_ANSWER, "server_answer": True, "retry": False}
-        if _contradicts_binding(ctx, answer):  # 검증 모델 판정과 무관하게 내보내지 않는다
-            node_event("verify", passed=False, category="capability", attempt=corrections)
-            if radar_routing.is_topicless_discovery(str(state.get("task") or "")):
-                return {
-                    "answer": radar_routing.CLARIFY_ANSWER,
-                    "server_answer": True,
-                    "retry": False,
-                }
-            if corrections >= MAX_CORRECTIONS or state.get("final_pass"):
-                return {
-                    "answer": radar_routing.FALLBACK_ANSWER,
-                    "server_answer": True,
-                    "retry": False,
-                }
-            return {
-                "messages": [
-                    *(state.get("messages") or []),
-                    {"role": "assistant", "content": answer},
-                    {"role": "user", "content": radar_routing.CORRECTION},
-                ],
-                "corrections": corrections + 1,
-                "answer": "",
-                "retry": True,
-            }
-        if ctx.radar_results and all(e.startswith("[radar_search]") for e in ctx.evidence):
-            node_event("verify", passed=True, category="server_search", attempt=corrections)
-            found = list(ctx.cards.cards.values())
-            picked = [c for c in found if c.get("kind") in ("radar_repo", "catalog_candidate")]
-            return {
-                "answer": radar_routing.search_answer(
-                    ctx.radar_results, picked, other_cards=len(found) > len(picked)
-                ),
-                "server_answer": True,
-                "retry": False,
-            }
-        if not ctx.evidence and _is_plain_notice(answer):  # 도구 없는 정책 안내 — 검증 모델 생략
+        if not evidence and _is_plain_notice(answer):  # 도구 없는 정책 안내 — 검증 모델 생략
             node_event("verify", passed=True, category="notice", attempt=corrections)
             return {"answer": answer, "retry": False}
-        verdict: Verdict | None
+        fixed: Verdict | None = None
+        if not diagnostic.get("valid") and not mixed:
+            fixed = Verdict(
+                grounded=False,
+                answers_question=False,
+                category="missing_evidence",
+                problem=registry.conversation_feedback(),
+            )
+        return conclude(
+            state, ctx, answer, fixed, fixed is None, evidence, corrections, mixed=mixed
+        )
+
+    def conclude(
+        state: AssistantState,
+        ctx: AssistantContext,
+        answer: str,
+        fixed: Verdict | None,
+        call_llm: bool,
+        evidence: list[str],
+        corrections: int,
+        *,
+        mixed: bool = False,
+    ) -> AssistantState:
+        """판정 → 통과·포기·교정. 확정 판정(fixed)이 없고 call_llm이면 검증 LLM을 부른다."""
+
+        def node_event(name: str, **extra: Any) -> None:
+            _node_event(ctx, name, **extra)
+
+        verdict: Verdict | None = fixed
         try:
-            if not diagnostic.get("valid"):
-                verdict = Verdict(
-                    grounded=False,
-                    answers_question=False,
-                    category="missing_evidence",
-                    problem=ctx.registry.conversation_feedback(),
-                )
-            else:
+            if verdict is None and call_llm:
                 # 검증 모델 호출은 수 초 걸린다 — 화면 진행 문구("답변을 검토하는 중")용 이벤트.
-                node_event("verify_start", attempt=corrections)
+                node_event(
+                    "verify_start", attempt=corrections, **({"mixed": True} if mixed else {})
+                )
                 verdict = (ctx.verify_fn or _default_verify)(
-                    ctx, str(state.get("task") or ""), answer
+                    ctx,
+                    str(state.get("task") or ""),
+                    answer,
+                    evidence=evidence,
+                    bound=list(state.get("tools") or []),
+                    prior=list(state.get("prior_answers") or []),
                 )
         except Exception as e:  # 검증 불가 — 검증 안 된 초안은 내보내지 않는다(2026-12-11)
             logger.warning("assistant verify failed run=%s: %s", ctx.run_id, e)
@@ -843,12 +1030,21 @@ def build_graph(ctx: _Ctx) -> Any:
             "근거가 부족하면 도구를 다시 호출하고, 그래도 없으면 찾지 못했다고 답하세요. "
             "사용자에게는 검증·교정 사실이나 이전 답변을 언급하지 말고 새 최종 답변만 쓰세요."
         )
-        messages = [
-            *(state.get("messages") or []),
-            {"role": "assistant", "content": answer},
-            {"role": "user", "content": feedback},
-        ]
+        call = state.get("final_call") if state.get("final") else None
+        if call:  # 최종 답 도구 호출에는 도구 결과 메시지로 피드백을 돌려준다(호출마다 결과 필요)
+            messages = [
+                *(state.get("messages") or []),
+                _assistant_tool_message("", [call]),
+                {"role": "tool", "tool_call_id": call["id"], "content": feedback},
+            ]
+        else:
+            messages = [
+                *(state.get("messages") or []),
+                {"role": "assistant", "content": answer},
+                {"role": "user", "content": feedback},
+            ]
         return {
+            "final": None,
             "messages": messages,
             "corrections": corrections + 1,
             "last_category": verdict.category,
@@ -860,22 +1056,12 @@ def build_graph(ctx: _Ctx) -> Any:
     def after_verify(state: AssistantState) -> str:
         return "agent" if state.get("retry") else "finish"
 
-    def finish(state: AssistantState) -> AssistantState:
-        answer = str(state.get("answer") or NOT_FOUND_ANSWER)
-        assert ctx.registry is not None
-        if not state.get("server_answer"):
-            answer = _strip_body_refs(ctx.registry.ground_conversation_answer(answer))
-        if ctx.cards.used:
-            # 검증을 통과한 답에만 카드를 붙인다.
-            # 근거 없음·검증 불가 답에는 초안 카드를 남기지 않는다.
-            verified = answer not in {NOT_FOUND_ANSWER, VERIFY_UNAVAILABLE_ANSWER}
-            ctx.emit(
-                skill_cards.EVENT_TYPE,
-                ctx.cards.envelope(
-                    ctx.run_id, attach=verified,
-                    withheld_reason="" if verified else "answer_not_verified",
-                ),
-            )  # fmt: skip
+    def finish(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
+        ctx = runtime.context
+        # 원문 근거 검사는 verify에서 이미 끝났다(finish로 오는 길은 verify뿐). 여기서 다시 검사하면
+        # 정해진 안내(검증 불가·근거 없음)나 혼합 답이 인용 없음으로 "근거 없음" 문구에 덮였다
+        # (2026-12-12 1212-LG06).
+        answer = _strip_body_refs(str(state.get("answer") or NOT_FOUND_ANSWER))
         ctx.emit(
             "runtime.state_transition",
             {"from": "running", "to": "completed", "reason": "final_answer"},
@@ -884,7 +1070,7 @@ def build_graph(ctx: _Ctx) -> Any:
         storeio.update_run_status(ctx.store, ctx.run_id, "completed")
         return {"status": "completed", "answer": answer}
 
-    graph = StateGraph(AssistantState)
+    graph = StateGraph(AssistantState, context_schema=AssistantContext)
     graph.add_node("guard", guard)
     graph.add_node("bind_viewer", bind("viewer"))
     graph.add_node("bind_operator", bind("operator"))
@@ -907,15 +1093,15 @@ def build_graph(ctx: _Ctx) -> Any:
         )
     graph.add_edge("clarify", END)
     graph.add_conditional_edges(
-        "agent", after_agent, {"tools": "tools", "verify": "verify", "stop": END}
+        "agent", after_agent, {"tools": "tools", "verify": "verify", "agent": "agent", "stop": END}
     )
     graph.add_edge("tools", "agent")
     graph.add_conditional_edges("verify", after_verify, {"finish": "finish", "agent": "agent"})
     graph.add_edge("finish", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
-def _run_ctx(ctx: _Ctx) -> dict[str, Any]:
+def _run_ctx(ctx: AssistantContext) -> dict[str, Any]:
     return {
         "run_id": ctx.run_id,
         "session_id": ctx.session_id,
@@ -925,14 +1111,17 @@ def _run_ctx(ctx: _Ctx) -> dict[str, Any]:
     }
 
 
-def _initial_messages(ctx: _Ctx, task: str, resume: bool) -> list[dict[str, Any]]:
-    """system → 세션 이력(이 run의 중간 진행분 제외) → user task."""
+def _initial_messages(
+    ctx: AssistantContext, task: str, resume: bool
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """system → 세션 이력(이 run의 중간 진행분 제외) → user task. 검증된 앞 답도 함께 돌려준다."""
     messages: list[dict[str, Any]] = [
         {
             "role": "system",
             "content": f"{ctx.agent_def.get('system_prompt') or PROMPT}\n\n{_UNTRUSTED_NOTICE}",
         }
     ]
+    prior: list[str] = []
     if ctx.session_id:
         try:
             memory.maybe_compact(
@@ -951,17 +1140,11 @@ def _initial_messages(ctx: _Ctx, task: str, resume: bool) -> list[dict[str, Any]
         )
         # 재시도(resume)일 때 이 run의 미완료 진행분은 버리고 처음부터 다시 한다.
         messages.extend(_session_memory(rows, ctx.run_id))
-        ctx.prior_answers = _prior_answers(ctx, rows)
-        ctx.status_queried_before = bool(_status_runs(rows, ctx.run_id))
-        ctx.radar_searched_before = any(
-            str(r.get("run_id") or "") != ctx.run_id
-            and radar_routing.SEARCH_TOOL in str(r.get("tool_calls") or "")
-            for r in rows
-        )
+        prior = _prior_answers(ctx, rows)
     # 질문은 실행을 만들 때(storeio.create_runtime_run) 이미 저장했다 — 여기서 또 저장하면
     # 다음 질문부터 이력에 두 번씩 들어갔다(2026-12-11 실측 146실행 중 145건).
     messages.append({"role": "user", "content": task})
-    return messages
+    return messages, prior
 
 
 def _session_memory(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:
@@ -999,17 +1182,7 @@ def _session_memory(rows: list[dict[str, Any]], run_id: str) -> list[dict[str, A
     return out
 
 
-def _status_runs(rows: list[dict[str, Any]], run_id: str) -> set[str]:
-    """이 세션에서 개인 설치 상태를 조회한 앞 실행들."""
-    return {
-        str(r.get("run_id") or "")
-        for r in rows
-        if str(r.get("run_id") or "") != run_id
-        and install_grounding.STATUS_TOOL in str(r.get("tool_calls") or "")
-    }
-
-
-def _passed_verify(ctx: _Ctx, run_id: str) -> bool:
+def _passed_verify(ctx: AssistantContext, run_id: str) -> bool:
     """그 실행의 마지막 검증이 통과였는가(검증 모델 판정 기준)."""
     try:
         rows = ctx.store.list_events(ctx.org, run_id=run_id, type="runtime.graph_node", limit=200)
@@ -1023,7 +1196,7 @@ def _passed_verify(ctx: _Ctx, run_id: str) -> bool:
     return False
 
 
-def _prior_answers(ctx: _Ctx, rows: list[dict[str, Any]]) -> list[str]:
+def _prior_answers(ctx: AssistantContext, rows: list[dict[str, Any]]) -> list[str]:
     """이 세션에서 검증을 통과한 앞 질문·답(최근 3개). 주입 패턴이 보이는 답은 뺀다."""
     questions: dict[str, str] = {}
     finals: dict[str, str] = {}
@@ -1097,11 +1270,18 @@ def run_assistant(
 ) -> dict[str, Any]:
     """run 1회 실행. 반환 {status, answer?, steps, usage, error?} — engine과 같은 모양."""
     org = str(agent_def.get("organization_id") or "")
+    # 기본 챗봇은 사용자가 모델을 고르는 에이전트가 아니다 — 실행마다 환경변수
+    # AGENTCENTER_LLM_MODEL을 따른다(2026-12-12 사용자 결정, 1212-LG10). 저장 모델은 처음 만들 때
+    # 복사된 값이라 .env를 바꿔도 남아 OpenAI 주소로 Claude 모델명을 보냈다(404). 환경변수가
+    # 비어 있을 때만 저장 모델을 쓴다. 에이전트·검증·요약 모델이 모두 이 값을 따른다.
+    env_model = str(getattr(settings, "llm_model", "") or "").strip()
+    if env_model:
+        agent_def = {**agent_def, "model": env_model}
     try:
         budget = max(1, int(agent_def.get("step_budget") or 8))
     except (TypeError, ValueError):
         budget = 8
-    ctx = _Ctx(
+    ctx = AssistantContext(
         store=store,
         settings=settings,
         provider=provider,
@@ -1114,14 +1294,24 @@ def run_assistant(
         seq=storeio.next_event_seq(store, org, run_id),
         verify_fn=verify_fn,
     )
-    messages = _initial_messages(ctx, task, resume)
+    messages, prior = _initial_messages(ctx, task, resume)
     storeio.update_run_status(store, run_id, "running")
     from langgraph.errors import GraphRecursionError
 
     try:
-        final: AssistantState = build_graph(ctx).invoke(
-            {"messages": messages, "task": task, "steps": 0, "corrections": 0},
+        final: AssistantState = compiled_graph().invoke(
+            {
+                "messages": messages,
+                "task": task,
+                "steps": 0,
+                "corrections": 0,
+                "evidence": [],
+                "call_cache": {},
+                "prior_answers": prior,
+                "conversation": {},
+            },
             config={"recursion_limit": _recursion_limit(budget)},
+            context=ctx,
         )
     except GraphRecursionError:
         # 정상 경로는 닿지 않는 상한 — 반복 버그다. 작업 재시도로 처음부터 다시 돌지 않게
@@ -1129,6 +1319,29 @@ def run_assistant(
         logger.warning("assistant graph recursion limit run=%s", run_id)
         ctx.emit("runtime.error", {"code": "recursion_limit", "message": "GraphRecursionError"})
         final = {"status": "failed", "error": "recursion_limit"}
+    except Exception as e:
+        # 그래프 도중 예외(주로 DB 기록·조회 실패, 도구 예외는 레지스트리가 이미 잡음)를 워커로
+        # 올리면 작업 재시도가 질문을 처음부터 다시 돌려 모델 비용이 중복된다(2026-12-12
+        # 1212-LG07). 이 실행을 실패로 남겨 재시도가 건너뛰게 한다. 실패 기록조차 못 하면
+        # (DB 장애) 원래 예외를 올려 재시도에 맡긴다 — 상태를 못 남긴 실행은 다시 돌아야 한다.
+        logger.warning("assistant graph failed run=%s: %s", run_id, type(e).__name__)
+        try:
+            ctx.emit("runtime.error", {"code": "graph_exception", "message": type(e).__name__})
+            if storeio.get_run_status(store, run_id) not in _TERMINAL:
+                ctx.emit(
+                    "runtime.state_transition",
+                    {"from": "running", "to": "failed", "reason": "graph_exception"},
+                )
+                storeio.update_run_status(store, run_id, "failed")
+        except Exception:
+            logger.warning("assistant failure not recorded run=%s", run_id, exc_info=True)
+            raise e from None
+        return {
+            "status": "failed",
+            "steps": 0,
+            "usage": ctx.usage,
+            "error": f"graph_exception: {type(e).__name__}",
+        }
     status = str(final.get("status") or "")
     steps = int(final.get("steps") or 0)
     if status == "completed":
@@ -1186,6 +1399,10 @@ def ensure_assistant_agent(store: Any, organization_id: str, model: str) -> str:
             fields["tools"] = list(OWN_TOOLS)
         if _is_legacy_prompt(existing.get("system_prompt")):
             fields["system_prompt"] = PROMPT
+        # 저장 모델도 지금 설정으로 맞춘다 — 실행은 어차피 환경변수를 따르므로(run_assistant)
+        # 화면·조회에 보이는 값이 실제와 어긋나지 않게 한다(1212-LG10).
+        if str(existing.get("model") or "") != model:
+            fields["model"] = model
         if fields:
             existing = store.update_agent_definition(str(existing["id"]), fields=fields) or existing
     return str(existing["id"])

@@ -123,6 +123,23 @@ def _strictify(node: Any) -> Any:
     return node
 
 
+def usage_from_response(data: dict[str, Any]) -> dict[str, int]:
+    """응답 `usage` → {tokens_in, tokens_out[, tokens_cached]} (1212-LG13).
+
+    `tokens_cached`는 입력 중 공급자 캐시에서 읽은 토큰(OpenAI
+    `prompt_tokens_details.cached_tokens`)이며 `tokens_in`의 일부다. 공급자가 값을
+    주지 않으면 키를 넣지 않는다 — 미수집을 0(캐시 없음)으로 바꾸지 않는다."""
+    raw = data.get("usage") or {}
+    usage = {
+        "tokens_in": int(raw.get("prompt_tokens") or 0),
+        "tokens_out": int(raw.get("completion_tokens") or 0),
+    }
+    details = raw.get("prompt_tokens_details")
+    if isinstance(details, dict) and details.get("cached_tokens") is not None:
+        usage["tokens_cached"] = int(details["cached_tokens"])
+    return usage
+
+
 def extract_json(text: str) -> Any:
     """모델 출력에서 JSON 객체/배열을 추출한다. 실패 시 ValueError."""
     # 코드펜스 우선
@@ -241,10 +258,7 @@ class OpenAICompatClient:
                 data = resp.json()
                 message = data["choices"][0]["message"]
                 text = message.get("content") or ""
-                usage = {
-                    "tokens_in": data.get("usage", {}).get("prompt_tokens", 0),
-                    "tokens_out": data.get("usage", {}).get("completion_tokens", 0),
-                }
+                usage = usage_from_response(data)
                 if schema is not None:
                     parsed = schema.model_validate(extract_json(text))
                     return parsed, usage
@@ -335,10 +349,7 @@ class OpenAICompatClient:
                 resp.raise_for_status()
                 data = resp.json()
                 message = data["choices"][0]["message"]
-                usage = {
-                    "tokens_in": data.get("usage", {}).get("prompt_tokens", 0),
-                    "tokens_out": data.get("usage", {}).get("completion_tokens", 0),
-                }
+                usage = usage_from_response(data)
                 tool_calls: list[ToolCall] = []
                 for tc in message.get("tool_calls") or []:
                     fn = tc.get("function") or {}

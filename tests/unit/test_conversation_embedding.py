@@ -229,9 +229,13 @@ class VersionStore(FakeStore):
         *,
         preprocess_version="legacy",
         turn_ids=None,
+        after=None,
     ):
         self.pending_version = preprocess_version
-        return [t for t in self.turns if turn_ids is None or t["id"] in turn_ids]
+        rows = [t for t in self.turns if turn_ids is None or t["id"] in turn_ids]
+        if after is not None:
+            rows = [t for t in rows if (t["updated_at"], t["id"]) > after]
+        return rows[:limit]
 
     def reuse_legacy_conversation_vector(self, turn_id, model, content_hash, **kw):
         self.reuse_calls.append((turn_id, model, content_hash, kw))
@@ -268,6 +272,107 @@ def test_version_all_reused_never_calls_embedding_api(monkeypatch):
     store = VersionStore(_turns(), reusable={"t1", "t2"})
     stats = ce.embed_pending_turns(store, version_settings(conversation_reuse_legacy_vectors=True))
     assert stats.reused == 2 and stats.embedded == 0 and not store.written
+
+
+def test_reuse_only_copies_without_api_credentials_and_defers_other_inputs(monkeypatch):
+    turns = _turns() + [dict(_turns()[0], id="changed", user_text="two   spaces")]
+    store = VersionStore(turns, reusable={"t1", "changed"})
+    monkeypatch.setattr(ce, "embed_texts", lambda **kw: pytest.fail("paid call forbidden"))
+    stats = ce.embed_pending_turns(
+        store,
+        version_settings(
+            conversation_reuse_legacy_vectors=True,
+            conversation_embedding_reuse_only=True,
+            embedding_base_url="",
+            embedding_api_key="",
+            llm_api_key="",
+        ),
+    )
+    assert (stats.reused, stats.deferred, stats.embedded, stats.failed) == (1, 2, 0, 0)
+    assert [c[0] for c in store.reuse_calls] == ["t1", "t2"]
+    assert not store.written and not store.version_calls
+    assert turns[2]["user_text"] == "two   spaces"
+
+
+@pytest.mark.parametrize("version,reuse", [("legacy", True), ("format-v1", False)])
+def test_reuse_only_invalid_combination_rejected_before_store_or_api(monkeypatch, version, reuse):
+    monkeypatch.setattr(ce, "embed_texts", lambda **kw: pytest.fail("paid call forbidden"))
+    options = dict(
+        conversation_embedding_preprocess_version=version,
+        conversation_reuse_legacy_vectors=reuse,
+        conversation_embedding_reuse_only=True,
+    )
+    with pytest.raises(ValueError, match="reuse-only"):
+        Settings(_env_file=None, mode="debug", **options)
+    with pytest.raises(ValueError, match="reuse-only"):
+        ce.embed_pending_turns(None, _settings(**options))
+
+
+def test_reuse_only_storage_failure_never_falls_back_to_api(monkeypatch):
+    store = VersionStore(_turns())
+
+    def fail(*a, **kw):
+        raise RuntimeError("copy rejected")
+
+    monkeypatch.setattr(store, "reuse_legacy_conversation_vector", fail)
+    monkeypatch.setattr(ce, "embed_texts", lambda **kw: pytest.fail("paid call forbidden"))
+    stats = ce.embed_pending_turns(
+        store,
+        version_settings(
+            conversation_reuse_legacy_vectors=True, conversation_embedding_reuse_only=True
+        ),
+    )
+    assert stats.failed == 2 and stats.embedded == stats.deferred == 0
+    assert not store.written and not store.version_calls
+
+
+def test_reuse_only_pages_past_old_deferred_inputs(monkeypatch):
+    turns = [dict(t, updated_at="2026-12-13") for t in _turns()]
+    store = VersionStore(turns, reusable={"t2"})
+    settings = version_settings(
+        conversation_reuse_legacy_vectors=True, conversation_embedding_reuse_only=True
+    )
+    monkeypatch.setattr(ce, "embed_texts", lambda **kw: pytest.fail("paid call forbidden"))
+    first = ce.embed_pending_turns(store, settings, limit=1)
+    assert first.deferred == 1 and first.next_cursor == ("2026-12-13", "t1")
+    second = ce.embed_pending_turns(store, settings, limit=1, after=first.next_cursor)
+    assert second.reused == 1 and second.next_cursor == ("2026-12-13", "t2")
+    end = ce.embed_pending_turns(store, settings, limit=1, after=second.next_cursor)
+    assert end.selected == 0 and end.next_cursor is None
+
+
+def test_reuse_only_daemon_waits_then_advances_cursor_and_wraps(monkeypatch, caplog):
+    settings = version_settings(
+        conversation_reuse_legacy_vectors=True, conversation_embedding_reuse_only=True
+    )
+    calls = []
+    results = [
+        ce.EmbedStats(deferred=1, next_cursor=("time", "t1")),
+        ce.EmbedStats(reused=1),
+    ]
+
+    def fake(*a, **kw):
+        calls.append(kw.get("after"))
+        return results.pop(0)
+
+    monkeypatch.setattr(ce, "embed_pending_turns", fake)
+    clock = [100.0]
+    monkeypatch.setattr(daemon.time, "monotonic", lambda: clock[0])
+    state = {}
+    with caplog.at_level("INFO", logger="agentcenter.workers.daemon"):
+        daemon._maybe_embed_conversations(None, settings, state)
+        daemon._maybe_embed_conversations(None, settings, state)
+        assert calls == [None]
+        assert state["conv_embed_next"] == 130.0 and state["conv_embed_fails"] == 0
+        clock[0] = 131.0
+        daemon._maybe_embed_conversations(None, settings, state)
+    assert calls == [None, ("time", "t1")] and state["conv_embed_cursor"] is None
+    assert "deferred=1" in caplog.text and "reused=1" in caplog.text
+
+
+def test_paid_mode_does_not_accept_reuse_scan_cursor():
+    with pytest.raises(ValueError, match="cursor"):
+        ce.embed_pending_turns(None, version_settings(), after=("time", "id"))
 
 
 def test_legacy_reuse_requires_explicit_provenance_opt_in(monkeypatch):
@@ -333,6 +438,7 @@ def test_version_settings_default_legacy_and_validate():
     assert s.conversation_embedding_preprocess_version == "legacy"
     assert s.conversation_search_preprocess_version == "legacy"
     assert not s.conversation_reuse_legacy_vectors
+    assert not s.conversation_embedding_reuse_only
     with pytest.raises(ValueError):
         Settings(_env_file=None, mode="debug", conversation_search_preprocess_version="unknown")
 
@@ -377,3 +483,80 @@ def test_daemon_backoff_doubles_and_resets(monkeypatch):
     clock["t"] = 1040.0
     daemon._maybe_embed_conversations(None, None, state)
     assert state["conv_embed_fails"] == 0
+
+
+def test_vector_versions_ledger_number_is_moved_to_33(tmp_path):
+    """운영 장부에 29번으로 기록된 conversation_vector_versions 행은 시작 시 33번으로
+    옮겨져야 한다(적용 시각 유지). 29번은 connector_reported_fingerprint가 쓴다."""
+    import sqlite3
+
+    db = tmp_path / "m.db"
+    Store(db).close()
+    raw = sqlite3.connect(db)
+    raw.execute(
+        "DELETE FROM schema_migrations WHERE version IN (29,33)"
+        " OR name IN ('connector_reported_fingerprint','conversation_vector_versions')"
+    )
+    raw.execute(
+        "INSERT INTO schema_migrations(version,name,applied_at)"
+        " VALUES(29,'conversation_vector_versions','2026-12-11T14:22:13+00:00')"
+    )
+    raw.commit()
+    raw.close()
+
+    store = Store(db)
+    try:
+        rows = {m["name"]: m for m in store.schema_migrations()}
+    finally:
+        store.close()
+    assert rows["conversation_vector_versions"]["version"] == 33
+    assert rows["conversation_vector_versions"]["applied_at"] == "2026-12-11T14:22:13+00:00"
+    assert rows["connector_reported_fingerprint"]["version"] == 29
+
+
+@pytest.mark.parametrize("problem", ["occupied", "duplicate", "unexpected"])
+def test_vector_ledger_conflict_stops_startup_without_changing_ledger(tmp_path, problem):
+    import sqlite3
+
+    db = tmp_path / "conflict.db"
+    Store(db).close()
+    with sqlite3.connect(db) as raw:
+        raw.execute("DELETE FROM schema_migrations WHERE version IN (29,33)")
+        version = 99 if problem == "unexpected" else 29
+        raw.execute(
+            "INSERT INTO schema_migrations VALUES(?, 'conversation_vector_versions', 'old')",
+            (version,),
+        )
+        if problem != "unexpected":
+            name = "occupied" if problem == "occupied" else "conversation_vector_versions"
+            raw.execute("INSERT INTO schema_migrations VALUES(33, ?, 'other')", (name,))
+        before = raw.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall()
+    with pytest.raises(RuntimeError, match="occupied|duplicate|unexpected"):
+        Store(db)
+    with sqlite3.connect(db) as raw:
+        assert raw.execute("SELECT * FROM schema_migrations ORDER BY version").fetchall() == before
+
+
+def test_vector_ledger_move_rolls_back_on_transaction_failure(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    store = Store(tmp_path / "rollback.db")
+    try:
+        with store.tx() as c:
+            c.execute("DELETE FROM schema_migrations WHERE version=29")
+            c.execute("UPDATE schema_migrations SET version=29 WHERE version=33")
+        before = store.schema_migrations()
+        original_tx = store.tx
+
+        @contextmanager
+        def failed_tx():
+            with original_tx() as c:
+                yield c
+                raise RuntimeError("injected transaction failure")
+
+        monkeypatch.setattr(store, "tx", failed_tx)
+        with pytest.raises(RuntimeError, match="injected"):
+            store._renumber_pre_merge_runtime_migrations()
+        assert store.schema_migrations() == before
+    finally:
+        store.close()

@@ -210,6 +210,7 @@ def create_runtime_run(
     session_id: str,
     task: str,
     actor: str = "",
+    requested_model: str | None = None,
 ) -> dict[str, Any]:
     """runs(origin='runtime', status='queued') + 관측 미러 + user task 메시지
     + runtime_run job을 한 경로로 적재한다.
@@ -233,6 +234,8 @@ def create_runtime_run(
             runtime_session_id=session_id,
             created_by=actor,
             agent_id=agent_id,
+            # 실행에 실제로 쓸 모델(1212-LG14). None이면 저장소가 에이전트 저장 모델을 쓴다.
+            **({"requested_model": requested_model} if requested_model else {}),
         )
         out = dict(row or {})
         run_id = str(out.get("run_id") or out.get("id") or "")
@@ -445,9 +448,14 @@ def record_run_usage(
     event_seq: int,
     tokens_in: int,
     tokens_out: int,
+    tokens_cached: int | None = None,
+    model: str | None = None,
 ) -> None:
     """llm_call 1건의 토큰 사용량을 usage_records에 기록 — event_id는
-    emit_run_event와 같은 run_id:seq 규약으로 dedupe와 연결된다."""
+    emit_run_event와 같은 run_id:seq 규약으로 dedupe와 연결된다.
+
+    `tokens_cached`(입력의 일부)·`model`은 주어질 때만 저장한다(1212-LG13). 비용
+    추정은 캐시 토큰에 캐시 단가를, 모델 키는 `response_model`을 먼저 쓴다."""
     fn = _first(store, "insert_usage_record")
     if fn is None:
         return
@@ -459,6 +467,8 @@ def record_run_usage(
             input_tokens=int(tokens_in) if tokens_in else None,
             output_tokens=int(tokens_out) if tokens_out else None,
             evidence="provider",
+            **({"cached_tokens": int(tokens_cached)} if tokens_cached is not None else {}),
+            **({"response_model": model} if model else {}),
         )
     except Exception as e:
         logger.debug("usage record failed run=%s: %s", run_id, e)

@@ -171,6 +171,53 @@ def test_model_pool_keeps_twenty_identities_in_valid_bounded_json():
     assert len(json.loads(text)["candidates"]) == 20
 
 
+def test_model_message_keeps_candidate_session_metadata_and_verified_span():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    rows = [{"turn_id": f"t{i}", "session_id": "s" * 32, "turn_no": i, "score": .5,
+             "session_title": f"Session {i}", "session_started_at": "2026-12-13T00:00:00Z",
+             "agent": "claude-code", "snippet_user": "질문" * 200,
+             "snippet_answer": "원문" * 200} for i in range(20)]
+    hit = dict(rows[0], evidence_quote="원문", evidence_field="answer", evidence_start=0,
+               evidence_end=2, evidence_verified=True, source_verification_required=False,
+               score_scope="turn", rerank_score=.9)
+    data = {"results": [hit], "candidate_pool": rows, "score_scope": "turn",
+            "preprocess_version": "legacy"}
+    original = json.dumps(data, ensure_ascii=False)
+    text = registry.model_message_content(original)
+    out = json.loads(text)
+    assert len(text) < 8000 and len(out["candidates"]) == 20
+    columns = out["candidate_columns"]
+    assert columns[:6] == ["turn_id", "session_id", "turn_no", "cosine", "user", "answer"]
+    assert out["candidates"][0][columns.index("session_title")] == "Session 0"
+    assert out["candidates"][0][columns.index("agent")] == "claude-code"
+    assert (
+        out["candidates"][0][columns.index("session_started_at")] == rows[0]["session_started_at"]
+    )
+    assert out["results"][0]["evidence_verified"] is True
+    assert out["results"][0]["evidence_end"] == 2
+    assert out["results"][0]["score"] == .5 and out["results"][0]["rerank_score"] == .9
+    assert out["preprocess_version"] == "legacy" and out["score_scope"] == "turn"
+    assert json.dumps(data, ensure_ascii=False) == original
+
+
+def test_model_message_marks_long_titles_truncated_without_losing_candidate_ids():
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    rows = [{"turn_id": f"t{i}", "session_id": "s" * 32, "turn_no": i, "score": .5,
+             "session_title": "긴 제목" * 1000, "agent": "claude-code",
+             "session_started_at": "2026-12-13T00:00:00Z",
+             "snippet_user": "질문" * 1000, "snippet_answer": "원문" * 1000}
+            for i in range(20)]
+    text = registry.model_message_content(json.dumps({"results": rows[:3], "candidate_pool": rows}))
+    out = json.loads(text)
+    assert len(text) < 8000 and [r[0] for r in out["candidates"]] == [f"t{i}" for i in range(20)]
+    pos = out["candidate_columns"].index("session_title_truncated")
+    assert all(r[pos] for r in out["candidates"])
+
+
 def test_selected_turns_do_not_bypass_session_owner_boundary():
     store = populated_store()
     assert read_conversation(store, "org", "user:a", "session", admin=False,
@@ -239,10 +286,7 @@ def test_agent_definitions_have_separate_read_only_tools(tmp_path):
         assert personal is not None
         assert personal["tools"] == '["conversation_read_own", "conversation_search_own"]'
         assert admin is not None
-        assert admin["tools"] == (
-            '["conversation_read_admin", "conversation_search_admin", "rag_search"]'
-        )
-        assert "rag_search" not in personal["tools"]  # SV08-2 — 개인 에이전트에는 문서 검색 없음
+        assert admin["tools"] == '["conversation_read_admin", "conversation_search_admin"]'
         assert all(tool["side_effect"] == "read" for tool in db.list_runtime_tools(oid))
         personal_registry = ToolRegistry(db, organization_id=oid, agent_def=personal)
         assert personal_registry.names() == ["conversation_read_own", "conversation_search_own"]
@@ -319,3 +363,42 @@ def test_real_store_owner_mapping_and_deleted_owner(tmp_path):
         assert audits and all("private question" not in row[0] for row in audits)
     finally:
         db.close()
+
+
+def test_read_accepts_candidate_turn_number_and_feedback_names_bad_citation(monkeypatch):
+    """1213-LG26 — 턴 번호를 넣어도 같은 세션 후보면 읽고, 인용 실패 안내는 위치만 알린다."""
+    from agentcenter.runtime.conversation import search
+
+    store = populated_store()
+    store.list_runtime_tools = lambda **kwargs: []
+    registry = ToolRegistry(store, organization_id="org", agent_def={"tools": []})
+    pool = {
+        "results": [],
+        "candidate_pool": [
+            {"session_id": "session", "turn_id": "turn", "turn_no": 7, "score": 0.45}
+        ],
+    }
+    monkeypatch.setattr(search, "search_conversations", lambda *a, **kw: pool)
+    registry._dispatch("builtin:conversation_search_own", {"query": "q"}, {}, {"actor": "user:a"})
+    args = {"session_id": "session", "turn_ids": ["7"]}
+    out = registry._dispatch("builtin:conversation_read_own", args, {}, {"actor": "user:a"})
+    assert [t["id"] for t in out["turns"]] == ["turn"]
+    with pytest.raises(ValueError, match="turn_id"):
+        registry._dispatch(
+            "builtin:conversation_read_own",
+            {"session_id": "session", "turn_ids": ["8"]},
+            {},
+            {"actor": "user:a"},
+        )
+    payload = json.dumps(
+        {
+            "answer": "본문",
+            "citations": [
+                {"session_id": "session", "turn_no": 7, "quote": "원문에 없는 긴 문장입니다"}
+            ],
+        }
+    )
+    registry.ground_conversation_answer(payload)
+    text = registry.conversation_feedback(final=True)
+    assert "1번째 인용(세션 session · 턴 7)" in text and "원문에 없는 긴 문장" not in text
+    assert '"citations"' not in text and '"citations"' in registry.conversation_feedback()

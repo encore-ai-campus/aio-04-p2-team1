@@ -1198,6 +1198,39 @@ class MigrationStoreMixin:
             )
         return True
 
+    # PG-only like v16: fresh databases also get this through the migration runner.
+    # The legacy table is neither altered nor copied by this DDL.
+    _CONVERSATION_VECTOR_VERSIONS_DDL: tuple[str, ...] = (
+        "CREATE TABLE IF NOT EXISTS conversation_turn_vector_versions ("
+        " turn_id TEXT NOT NULL REFERENCES conversation_turns(id) ON DELETE CASCADE,"
+        " model TEXT NOT NULL,"
+        " preprocess_version TEXT NOT NULL CHECK (preprocess_version='format-v1'),"
+        " input_hash TEXT NOT NULL CHECK (length(input_hash)=64),"
+        " content_hash TEXT NOT NULL,"
+        " dimensions INTEGER NOT NULL CHECK (dimensions=1536),"
+        " embedding vector(1536) NOT NULL,"
+        " created_at TEXT NOT NULL,"
+        " PRIMARY KEY (turn_id,model,preprocess_version))",
+        "CREATE INDEX IF NOT EXISTS idx_conv_vector_versions_hnsw"
+        " ON conversation_turn_vector_versions USING hnsw (embedding vector_cosine_ops)",
+        "CREATE INDEX IF NOT EXISTS idx_conv_vector_versions_model"
+        " ON conversation_turn_vector_versions(model,preprocess_version)",
+    )
+
+    def _migrate_conversation_vector_versions(self) -> bool:
+        if not self._pg:
+            return True
+        try:
+            # Missing pgvector or a failed statement rolls back the whole step.
+            # v16 already manages the extension; do not install it here.
+            with self.tx() as c:
+                for stmt in self._CONVERSATION_VECTOR_VERSIONS_DDL:
+                    c.execute(stmt)
+        except Exception as e:
+            logger.warning("conversation vector versions ensure failed: %s", type(e).__name__)
+            return False
+        return True
+
     # develop 병합 후 확정된 번호 — 병합 전(17 runtime_creator·18 machine_owner·19 hash)이나
     # 번호가 뒤섞인 장부를 이 표로 맞춘다. 스킵 판단은 name 기준이라 실행에는 영향이 없고
     # version PK 충돌로 새 기록이 실패하지 않게 하는 정리다.
@@ -1209,11 +1242,42 @@ class MigrationStoreMixin:
         "conversation_vector_hash": 21,
         "corpus_vectors": 22,
         "runtime_run_agent": 23,
+        "conversation_vector_versions": 33,
     }
+
+    def _renumber_conversation_vector_versions_migration(self) -> None:
+        """Move the legacy vector ledger atomically; stop startup on ambiguity.
+
+        Unlike optional historical bookkeeping, a failed move would leave v29
+        occupied when the connector migration runs. Never continue in that case.
+        The caller holds the Store migration lock; no vector rows are touched.
+        """
+        self._ensure_migrations_table()
+        name = "conversation_vector_versions"
+        with self.tx() as c:
+            rows = c.execute(
+                "SELECT version,name,applied_at FROM schema_migrations WHERE name=? OR version=33",
+                (name,),
+            ).fetchall()
+            vectors = [r for r in rows if r["name"] == name]
+            if len(vectors) > 1:
+                raise RuntimeError("duplicate conversation vector migration ledger")
+            if any(int(r["version"]) == 33 and r["name"] != name for r in rows):
+                raise RuntimeError("migration version 33 is occupied")
+            if not vectors or int(vectors[0]["version"]) == 33:
+                return
+            if int(vectors[0]["version"]) not in (28, 29):
+                raise RuntimeError("unexpected conversation vector migration version")
+            c.execute(
+                "UPDATE schema_migrations SET version=33 WHERE name=? AND version=?",
+                (name, int(vectors[0]["version"])),
+            )
 
     def _renumber_pre_merge_runtime_migrations(self) -> None:
         """장부에서 위 이름의 행 번호가 다르면 삭제 후 올바른 번호로 다시 넣는다(적용 시각 유지).
         대상 이름이 아닌 행은 건드리지 않는다. 해당 행이 없으면 아무 일도 하지 않는다."""
+        # Fail before later schema steps if the vector ledger cannot be moved.
+        self._renumber_conversation_vector_versions_migration()
         try:
             self._ensure_migrations_table()
             names = list(self._MIGRATION_NUMBERS)

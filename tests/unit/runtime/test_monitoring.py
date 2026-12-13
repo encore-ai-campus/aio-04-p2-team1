@@ -296,7 +296,7 @@ def test_router_orders_own_routes_before_org_routes() -> None:
         agent("Conversation Assistant", ["conversation_read_own", "conversation_search_own"]),
         agent(MONITOR_AGENT_NAME, MONITOR_TOOLS_OWN),
         agent(MONITOR_ADMIN_AGENT_NAME, MONITOR_TOOLS_ADMIN),
-        agent("Conversation Administrator", ["conversation_read_admin", "rag_search"]),
+        agent("Conversation Administrator", ["conversation_read_admin"]),
     ]
     viewer = router.candidates_for(agents, role="viewer", scope_kind="session")
     assert [c.route.key for c in viewer] == ["conversation_own", "monitoring_own"]
@@ -660,3 +660,219 @@ def test_period_schema_offers_date_range_on_all_monitor_tools() -> None:
     for name in ("monitor_sessions_own", "monitor_runs_admin", "monitor_usage_own"):
         props = _TOOL_DEFS[name][1]["properties"]
         assert {"date_from", "date_to"} <= set(props), name
+
+
+# ---- 1212-LG11 DB 전용 조회 도구의 쿼리 시간 제한 ----
+
+_SLOW_SQL = (
+    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 50000000) "
+    "SELECT count(*) FROM n"
+)
+
+
+def test_query_time_limit_cancels_slow_sqlite_query_and_clears_handler(store) -> None:
+    from agentcenter.runtime.tools import ToolQueryTimeout, query_time_limit
+
+    with pytest.raises(ToolQueryTimeout, match="db_query_timeout"):
+        with query_time_limit(store, 0.05):
+            store._conn.execute(_SLOW_SQL).fetchone()
+    # 진행 처리기가 풀려 있어야 다음 조회가 정상이다.
+    assert store._conn.execute("SELECT 1").fetchone()[0] == 1
+    with query_time_limit(store, 5):
+        assert store._conn.execute("SELECT 2").fetchone()[0] == 2
+
+
+def test_query_time_limit_skips_when_disabled_or_fake_store() -> None:
+    from agentcenter.runtime.tools import query_time_limit
+
+    class Fake:
+        _pg = None
+
+    with query_time_limit(Fake(), 1):
+        pass
+    with query_time_limit(object(), 1):
+        pass
+
+
+def test_query_time_limit_pg_sets_local_timeout_inside_transaction() -> None:
+    from contextlib import contextmanager
+
+    import psycopg
+
+    from agentcenter.runtime.tools import ToolQueryTimeout, query_time_limit
+
+    calls: list[str] = []
+
+    class Conn:
+        def execute(self, sql: str, params: tuple = ()):
+            calls.append(sql)
+            if sql == "slow":
+                raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    class PgStore:
+        _pg = True
+        _conn = Conn()
+
+        @contextmanager
+        def tx(self):
+            calls.append("BEGIN")
+            try:
+                yield self._conn
+            except BaseException:
+                calls.append("ROLLBACK")
+                raise
+            calls.append("COMMIT")
+
+    s = PgStore()
+    with query_time_limit(s, 2.5):
+        s._conn.execute("fast")
+    assert calls == ["BEGIN", "SET LOCAL statement_timeout = 2500", "fast", "COMMIT"]
+    calls.clear()
+    with pytest.raises(ToolQueryTimeout, match="2.5s"):
+        with query_time_limit(s, 2.5):
+            s._conn.execute("slow")
+    assert calls[-1] == "ROLLBACK"
+
+
+def test_monitor_tool_returns_timeout_error_without_killing_run(store, monkeypatch) -> None:
+    from agentcenter.runtime import tools as tools_mod
+
+    d = _seed(store)
+    ensure_builtin_agents(store, d["oid"], "m")
+    defs = {a["name"]: dict(a) for a in store.list_agent_definitions(d["oid"])}
+    own = ToolRegistry(store, organization_id=d["oid"], agent_def=defs[MONITOR_AGENT_NAME])
+
+    def slow(store_, *a, **k):
+        store_._conn.execute(_SLOW_SQL).fetchone()
+
+    monkeypatch.setattr(mq, "list_runs", slow)
+    monkeypatch.setattr(tools_mod, "_tool_query_timeout", lambda: 0.05)
+    out = own.execute("monitor_runs_own", {"last_days": 1}, run_ctx={"actor": d["viewer"]})
+    assert not out.ok
+    assert "db_query_timeout" in out.error
+    # 같은 레지스트리로 다음 조회는 정상(시간 제한 기본값 복원 후).
+    monkeypatch.undo()
+    ok = own.execute("monitor_runs_own", {"last_days": 1}, run_ctx={"actor": d["viewer"]})
+    assert ok.ok, ok.error
+
+
+def test_ensure_syncs_saved_model_of_builtin_agents_to_setting(store) -> None:
+    """1212-LG14 — 예전 저장 모델이 남은 기본 에이전트를 지금 설정 모델로 맞춘다."""
+    d = _seed(store)
+    ids = ensure_builtin_agents(store, d["oid"], "claude-haiku-5-5")
+    again = ensure_builtin_agents(store, d["oid"], "gpt-4.1-mini")
+    assert ids == again
+    models = {str(a["name"]): str(a["model"]) for a in store.list_agent_definitions(d["oid"])}
+    assert set(models.values()) == {"gpt-4.1-mini"}, models
+
+
+# ---- 2026-12-13 1213-LG18 도구 추가(P1·A6·P3·A4·P5·A2·관리자 감사) ----
+
+
+def _turns(store, d, n_per=2):
+    """viewer 머신에 대화 턴 3개(30분 간격), operator 머신에 1개."""
+    now = datetime.now(UTC)
+    with store.tx() as c:
+        rows = c.execute(
+            "SELECT s.id AS sid, m.id AS mid, m.owner_user_id AS owner FROM agent_sessions s "
+            "JOIN agents a ON a.id=s.agent_id JOIN machines m ON m.id=a.machine_id "
+            "WHERE s.organization_id=? ORDER BY s.title",
+            (d["oid"],),
+        ).fetchall()
+    sess = {r["owner"]: (r["sid"], r["mid"]) for r in rows}
+    out = []
+    for owner, count in ((d["uid"], 3), (d["opid"], 1)):
+        sid, mid = sess[owner]
+        conn = store.create_connector(d["oid"], mid, f"hash-{owner}")
+        for i in range(count):
+            store.upsert_conversation_turn(
+                organization_id=d["oid"], agent_id="a", agent_session_id=sid,
+                connector_id=str(conn["id"]), turn_key=f"{owner}-{i}", retention_days=30,
+                fields={"turn_no": i + 1, "user_text": f"질문 {owner[:4]} {i}",
+                        "commentary_text": "", "final_answer_text": f"답 {i}",
+                        "status": "complete", "content_hash": f"h{owner}{i}",
+                        "extractor_version": "t",
+                        "occurred_at": _iso(now - timedelta(minutes=30 * (count - i))),
+                        "parent_external_session_id": "", "branch_turn_no": None},
+            )  # fmt: skip
+        out.append(sid)
+    return out
+
+
+def test_list_turns_orders_by_time_scopes_and_audits_admin(store) -> None:
+    from agentcenter.runtime.conversation.listing import list_turns
+
+    d = _seed(store)
+    d["opid"] = d["operator"][5:]
+    _turns(store, d)
+    own = list_turns(store, d["oid"], d["viewer"], {"day_offset": 0}, scope="own")
+    assert own["total"] == 3 and [t["turn_no"] for t in own["turns"]] == [3, 2, 1]  # 최근부터
+    assert own["turns"][0]["session_title"]  # 세션 정보가 붙는다
+    last = list_turns(store, d["oid"], d["viewer"], {"order": "desc", "limit": 1}, scope="own")
+    assert last["shown"] == 1 and last["turns"][0]["turn_no"] == 3
+    now = datetime.now(UTC)
+    window = {
+        "since": _iso(now - timedelta(minutes=75)),
+        "until": _iso(now - timedelta(minutes=45)),
+    }
+    timed = list_turns(store, d["oid"], d["viewer"], window, scope="own")
+    assert [t["turn_no"] for t in timed["turns"]] == [2]  # 시각 구간
+    with pytest.raises(ValueError):
+        list_turns(store, d["oid"], d["viewer"], {**window, "day_offset": 0}, scope="own")
+    org = list_turns(store, d["oid"], d["operator"], {"day_offset": 0}, scope="admin")
+    assert org["total"] == 4 and all("owner" in t for t in org["turns"])
+    with store.tx() as c:
+        n = c.execute("SELECT COUNT(*) AS n FROM audit_logs WHERE action='conversation_list'"
+                      ).fetchone()["n"]  # fmt: skip
+    assert n == 1  # 관리자 조회만 기록
+
+
+def test_usage_group_by_and_compare_previous(store) -> None:
+    d = _seed(store)
+    day = mq.usage_summary(store, d["oid"], d["operator"], {"last_days": 2, "group_by": "day"},
+                           scope="admin")  # fmt: skip
+    assert sum(b["records"] for b in day["by_day"]) == day["totals"]["records"]
+    sess = mq.usage_summary(store, d["oid"], d["operator"],
+                            {"last_days": 1, "group_by": "session"}, scope="admin")  # fmt: skip
+    assert sess["by_session"][0]["session_id"] and sess["by_session"][0]["name"]
+    cmp = mq.usage_summary(store, d["oid"], d["operator"],
+                           {"day_offset": 0, "compare_previous": True}, scope="admin")  # fmt: skip
+    assert cmp["previous_totals"]["records"] == 0
+    assert cmp["change"]["total_tokens"] == (cmp["totals"]["total_tokens"] or 0)
+    with pytest.raises(ValueError):
+        mq.usage_summary(store, d["oid"], d["operator"], {"group_by": "x"}, scope="admin")
+
+
+def test_runs_show_reasoning_effort_and_overview_is_admin_only(store) -> None:
+    d = _seed(store)
+    with store.tx() as c:
+        c.execute("UPDATE runs SET reasoning_effort='high' WHERE id=?", (d["own_run"],))
+    runs = mq.list_runs(store, d["oid"], d["viewer"], {"last_days": 1}, scope="own")
+    assert any(r["reasoning_effort"] == "high" for r in runs["runs"])
+    ov = mq.org_overview(store, d["oid"], d["operator"], {}, scope="admin")
+    assert ov["today"]["sessions"] >= 1 and "state_counts" in ov["runs_now"]
+    assert ov["collectors"]["silent_minutes"] == 30
+    with pytest.raises(PermissionError):
+        mq.org_overview(store, d["oid"], d["viewer"], {}, scope="admin")
+
+
+def test_new_tools_are_declared_and_admin_monitor_queries_are_audited(store) -> None:
+    d = _seed(store)
+    ensure_builtin_agents(store, d["oid"], "m")
+    names = {t["name"] for t in store.list_runtime_tools(d["oid"])}
+    assert {"conversation_list_turns_own", "conversation_list_turns_admin",
+            "monitor_overview_admin"} <= names  # fmt: skip
+    assert min_role_of("conversation_list_turns_own") == "viewer"
+    assert min_role_of("monitor_overview_admin") == "operator"
+    reg = ToolRegistry(
+        store,
+        organization_id=d["oid"],
+        agent_def={"tools": ["monitor_overview_admin", "monitor_usage_own"]},
+    )
+    assert reg.execute("monitor_overview_admin", {}, run_ctx={"actor": d["operator"]}).ok
+    assert reg.execute("monitor_usage_own", {}, run_ctx={"actor": d["viewer"]}).ok
+    with store.tx() as c:
+        rows = c.execute(
+            "SELECT redacted_details AS details FROM audit_logs WHERE action='monitor_admin_query'"
+        ).fetchall()
+    assert len(rows) == 1 and "monitor_overview_admin" in str(rows[0]["details"])

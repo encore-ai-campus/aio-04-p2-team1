@@ -144,6 +144,8 @@ def _run_view(run: dict[str, Any]) -> dict[str, Any]:
         "version": run.get("version"),
         "created_at": run.get("created_at"),
         "updated_at": run.get("updated_at"),
+        # 자동 리뷰 스레드 여부 — 화면이 목록에서만 숨긴다(집계는 그대로).
+        "is_review_thread": bool(run.get("is_review_thread")),
     }
 
 
@@ -168,6 +170,7 @@ def _session_view(row: dict[str, Any]) -> dict[str, Any]:
         "ended_at": ended_at,
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
+        "is_review_thread": bool(row.get("is_review_thread")),
     }
 
 

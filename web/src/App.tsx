@@ -96,12 +96,10 @@ function AppShell() {
       (run) =>
         !run.session_ended_at &&
         run.client_name !== "local-agent" &&
-        run.client_name !== "codex-auto-review" &&
-        run.requested_model !== "codex-auto-review" &&
-        run.response_model !== "codex-auto-review" &&
+        run.client_name !== "agentcenter-runtime" &&
         !run.session_external_id?.startsWith("host:") &&
-        run.response_model !== "codex-auto-review" &&
-        run.requested_model !== "codex-auto-review",
+        !run.session_external_id?.startsWith("runtime:") &&
+        !(run as { is_review_thread?: boolean }).is_review_thread,
     )
     .map((run) =>
       toWorkRow(run, run.machine_id ? machinesById.get(run.machine_id)?.name : undefined),

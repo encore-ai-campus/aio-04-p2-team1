@@ -12,7 +12,7 @@ from agentcenter.runtime.router import Candidate, Route, candidates_for, choose_
 from ._helpers import RUNS_URL, _cookie, _create_agent, _idem, _seed
 
 OWN_TOOLS = ["conversation_read_own", "conversation_search_own"]
-ADMIN_TOOLS = ["conversation_read_admin", "conversation_search_admin", "rag_search"]
+ADMIN_TOOLS = ["conversation_read_admin", "conversation_search_admin"]
 MONITOR_TOOLS = ["monitor_sessions_own", "monitor_runs_own", "monitor_usage_own"]
 MONITOR_ADMIN_TOOLS = ["monitor_sessions_admin", "monitor_runs_admin", "monitor_usage_admin"]
 
@@ -165,7 +165,7 @@ def test_candidates_exclude_disabled_unprepared_and_unauthorized_agents() -> Non
         return {"id": f"id-{name}", "name": name, "tools": json.dumps(tools), **over}
 
     own = agent("Conversation Assistant", ["conversation_read_own", "conversation_search_own"])
-    adm = agent("Conversation Administrator", ["conversation_read_admin", "rag_search"])
+    adm = agent("Conversation Administrator", ADMIN_TOOLS)
     keys = lambda cs: [c.route.key for c in cs]  # noqa: E731
     assert keys(candidates_for([own, adm], role="operator", scope_kind="session")) == [
         "conversation_own", "conversation_org",
@@ -242,7 +242,7 @@ def test_candidates_for_prefers_assistant_and_falls_back_to_legacy() -> None:
         return {"id": f"id-{name}", "name": name, "tools": json.dumps(tools), **over}
 
     own = agent("Conversation Assistant", ["conversation_read_own", "conversation_search_own"])
-    adm = agent("Conversation Administrator", ["conversation_read_admin", "rag_search"])
+    adm = agent("Conversation Administrator", ADMIN_TOOLS)
     assistant = agent(ASSISTANT_NAME, list(ASSISTANT_OWN_TOOLS))
     keys = lambda cs: [c.route.key for c in cs]  # noqa: E731
     # 단일 챗봇이 시작 가능하면 후보는 그 하나 — viewer·operator 모두 분류 없이 그래프가 처리한다.

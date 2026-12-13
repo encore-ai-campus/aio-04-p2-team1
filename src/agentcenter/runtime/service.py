@@ -534,6 +534,8 @@ def start_run(
         )
         sid = str(sess.get("id") or "")
 
+    from .context import effective_model
+
     run = storeio.create_runtime_run(
         store,
         organization_id=org_id,
@@ -541,6 +543,8 @@ def start_run(
         session_id=sid,
         task=task,
         actor=actor,
+        # 화면·관제에 보이는 요청 모델도 실제 실행 모델(환경변수 우선)과 같게 둔다(1212-LG14).
+        requested_model=effective_model(settings, agent) or None,
     )
     run_id = str(run.get("run_id") or run.get("id") or "")
     if not run_id:

@@ -228,6 +228,9 @@ class Store(
             31, "task_snapshot_reproject", self._migrate_task_snapshot_reproject
         )
         self._run_migration(32, "skill_license", self._migrate_skill_license)
+        self._run_migration(
+            33, "conversation_vector_versions", self._migrate_conversation_vector_versions
+        )
 
     @property
     def _conn(self) -> Any:

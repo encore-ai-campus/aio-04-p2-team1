@@ -105,7 +105,7 @@ def _rerank_request(settings: Any, query: str, rows: list[Any], timeout: float) 
 
 
 def _rerank(settings: Any, query: str, rows: list[Any]) -> tuple[list[Any], dict[str, Any]]:
-    """최대 20개 원문 후보를 재정렬하고 실제 인용이 없는 항목은 제외한다."""
+    """Reorder verified evidence; retain read-required candidates on validation failure."""
     started = time.monotonic()
     model = (
         getattr(settings, "conversation_rerank_model", "")
@@ -133,6 +133,8 @@ def _rerank(settings: Any, query: str, rows: list[Any]) -> tuple[list[Any], dict
                 status = "ok"
             except (TimeoutError, httpx.TimeoutException):
                 status = "timeout"
+                # A running HTTP call cannot be cancelled here; never resubmit it.
+                future.cancel()
             except Exception:
                 status = "failed"
     diagnostics = {"status": status, "latency_ms": round((time.monotonic() - started) * 1000, 2)}
@@ -141,36 +143,56 @@ def _rerank(settings: Any, query: str, rows: list[Any]) -> tuple[list[Any], dict
     if response is None:
         return rows, diagnostics
     try:
-        ranked = response["ranked"]
-        if isinstance(response.get("usage"), dict):
+        if isinstance(response, dict) and isinstance(response.get("usage"), dict):
             diagnostics["usage"] = response["usage"]
+        ranked = response["ranked"]
         if not isinstance(ranked, list):
             raise ValueError("ranked must be a list")
         accepted, seen = [], set()
         for item in ranked:
-            index, field, quote = item["id"], item["field"], item["quote"]
-            relevance = float(item["relevance"])
+            if not isinstance(item, dict):
+                continue
+            index, field, quote = item.get("id"), item.get("field"), item.get("quote")
+            raw_relevance = item.get("relevance")
+            if raw_relevance is None:
+                continue
+            try:
+                relevance = float(raw_relevance)
+            except (TypeError, ValueError, OverflowError):
+                continue
             if (
                 type(index) is not int
                 or index < 0
                 or index >= len(rows)
                 or index in seen
+                or not isinstance(field, str)
                 or field not in {"user", "answer"}
                 or not isinstance(quote, str)
                 or not quote.strip()
+                or isinstance(raw_relevance, bool)
                 or not math.isfinite(relevance)
                 or not 0 <= relevance <= 1
             ):
                 continue
             source_field = "user_text" if field == "user" else "final_answer_text"
             source = str(rows[index][source_field] or "")
-            if quote not in source:
+            start = source.find(quote)
+            if start < 0:
                 continue
             row = dict(rows[index])
-            row.update(rerank_score=relevance, evidence_quote=quote, evidence_field=field)
+            row.update(
+                rerank_score=relevance, evidence_quote=quote, evidence_field=field,
+                evidence_verified=True, evidence_start=start, evidence_end=start + len(quote),
+            )
             accepted.append(row)
             seen.add(index)
         diagnostics["rejected_count"] = len(ranked) - len(accepted)
+        diagnostics["accepted_count"] = len(accepted)
+        if ranked and not accepted:
+            # An explicitly empty ranked list is still a legitimate no-evidence answer.
+            # Nonempty but unverifiable output must not erase the original candidates.
+            diagnostics.update(status="no_verified_evidence", fallback="cosine")
+            return rows, diagnostics
         accepted.sort(key=lambda r: (-r["rerank_score"], -float(r["score"])))
         return accepted, diagnostics
     except (KeyError, TypeError, ValueError):
@@ -299,8 +321,11 @@ def search_conversations(
         where.append("t.occurred_at<?")
         params.append(until)
     if agent:
-        where.append("a.client_name=?")
-        params.append(agent)
+        # 수집 도구 이름 앞부분으로 거른다(claude → claude-code·claude-desktop). 정확히 같은
+        # 이름만 허용하면 데스크탑·CLI 이름이 붙은 실제 값과 맞지 않아 결과가 항상 비었다.
+        safe_agent = "".join(ch for ch in agent.lower() if ch.isalnum() or ch in "-_")[:40]
+        where.append("(a.client_name=? OR a.client_name LIKE ?)")
+        params.extend([agent, f"{safe_agent}-%"])
     params += [literal, CANDIDATE_LIMIT]
 
     # where는 고정 조각이고 값은 전부 바인딩한다.
@@ -365,6 +390,9 @@ def search_conversations(
         {
             "turn_id": r["id"],
             "session_id": r["agent_session_id"],
+            "session_title": str(r.get("session_title") or ""),
+            "session_started_at": r.get("session_started_at"),
+            "agent": str(r.get("agent") or ""),
             "turn_no": r["turn_no"],
             "score": round(float(r["score"]), 4),
             "occurred_at": r["occurred_at"],
@@ -400,13 +428,17 @@ def search_conversations(
             "score": round(float(r["score"]), 4),
             "snippet_user": str(r["user_text"] or "")[:SNIPPET_CHARS],
             "snippet_answer": str(r["final_answer_text"] or "")[:SNIPPET_CHARS],
-            "source_verification_required": True,
+            "source_verification_required": not bool(r.get("evidence_verified", False)),
+            "score_scope": "turn",
+            "evidence_verified": bool(r.get("evidence_verified", False)),
         }
         if "rerank_score" in r:
             item.update(
                 rerank_score=r["rerank_score"],
                 evidence_quote=r["evidence_quote"],
                 evidence_field=r["evidence_field"],
+                evidence_start=r["evidence_start"],
+                evidence_end=r["evidence_end"],
             )
         if admin:
             # D21: 로그인 이름만 표시. 비면 이메일, 그것도 없으면 사용자 id.
@@ -422,6 +454,7 @@ def search_conversations(
         "results": results,
         "has_more": has_more,
         "preprocess_version": version,
+        "score_scope": "turn",
     }
     if candidate_pool:
         out["candidate_pool"] = candidate_pool

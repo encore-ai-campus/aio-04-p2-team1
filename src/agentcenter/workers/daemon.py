@@ -106,6 +106,7 @@ def _maybe_purge_conversations(store: Store, state: dict) -> None:
 
 
 EMBED_BACKOFF_MAX_SECONDS = 300.0
+EMBED_DEFER_SECONDS = 30.0
 
 
 def _maybe_embed_conversations(store: Store, settings: Settings, state: dict) -> None:
@@ -115,7 +116,18 @@ def _maybe_embed_conversations(store: Store, settings: Settings, state: dict) ->
         return
     from ..services.conversation_embedding import embed_pending_turns
 
-    stats = embed_pending_turns(store, settings)
+    reuse_only = bool(getattr(settings, "conversation_embedding_reuse_only", False))
+    if reuse_only:
+        stats = embed_pending_turns(store, settings, after=state.get("conv_embed_cursor"))
+        state["conv_embed_cursor"] = stats.next_cursor
+    else:
+        state.pop("conv_embed_cursor", None)
+        stats = embed_pending_turns(store, settings)
+    if stats.reused or stats.deferred:
+        logger.info(
+            "conversation vectors reused=%d deferred=%d embedded=%d reuse_only=%s",
+            stats.reused, stats.deferred, stats.embedded, reuse_only,
+        )
     if stats.failed or stats.skipped_dim:
         fails = state.get("conv_embed_fails", 0) + 1
         state["conv_embed_fails"] = fails
@@ -129,6 +141,8 @@ def _maybe_embed_conversations(store: Store, settings: Settings, state: dict) ->
         )
         return
     state["conv_embed_fails"] = 0
+    if stats.deferred:
+        state["conv_embed_next"] = now + EMBED_DEFER_SECONDS
     if stats.embedded:
         logger.info("conversation turns embedded count=%d", stats.embedded)
 

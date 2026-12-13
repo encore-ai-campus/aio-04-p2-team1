@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 from ..util import _clamp_limit, _iso, _now
-from ._common import _UNSET, _new_id
+from ._common import _REVIEW_THREAD_SQL, _UNSET, _new_id
 
 
 class RunsMixin:
@@ -425,7 +425,9 @@ class RunsMixin:
             " s.project_id AS session_project_id,"
             " s.ended_at AS session_ended_at,"
             " a.id AS agent_id, a.machine_id AS agent_machine_id,"
-            " a.client_name AS agent_client_name"
+            " a.client_name AS agent_client_name,"
+            + _REVIEW_THREAD_SQL
+            + " AS is_review_thread"
             + self._RUN_JOINS
             + " WHERE r.organization_id=?"
         )

@@ -17,7 +17,7 @@ def _tool_body(**over) -> dict:
         "name": "search_docs",
         "description": "코퍼스 검색",
         "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}},
-        "executor": "builtin:rag_search",
+        "executor": "builtin:echo",
         "permission_scope": "corpus:read",
         "requires_approval": False,
         "side_effect": "read",

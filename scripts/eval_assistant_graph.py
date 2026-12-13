@@ -5,12 +5,13 @@
 없으므로 답에 붙은 인용(세션·턴·날짜·따옴표 문장)이 원문과 같은지만 채점한다.
 
 실행(저장소 루트, API·데모 워커가 떠 있어야 함):
-    .venv\\Scripts\\python.exe scripts\\eval_assistant_graph.py --repeat 3
-    .venv\\Scripts\\python.exe scripts\\eval_assistant_graph.py --only Q3,Q7 --modes single
+    python scripts/eval_assistant_graph.py --token-dir data/local-demo/secrets/eval --preflight-only
+    python scripts/eval_assistant_graph.py --token-dir data/local-demo/secrets/eval --modes single
 
-- 로그인: `data/local-demo/secrets`의 웹 세션 토큰 파일(operator·viewer). 토큰 값은 출력하지 않는다.
+- 로그인: --operator-token/--viewer-token 또는 --token-dir의 operator.token/viewer.token.
 - 질문은 어제·그제처럼 지난 날짜를 묻는다 — 실행 중 정답이 바뀌지 않게 하기 위해서다.
-- DB 조회는 SELECT만 한다. 단, Store를 열 때 API·워커와 같은 멱등 스키마 확인이 돈다.
+- 정답 DB: --dsn-file/--dsn-env/--dsn, 생략하면 저장소 .env. 초기화 없는 읽기 전용 연결.
+- --preflight-only는 계정·조직·세션 대응만 확인한다. API GET /me의 인증 활동 갱신은 가능하다.
 - 결과: `logs/eval/assistant_graph_<시각>.json`(질문·답변 원문 포함, 저장소에 올리지 않음).
 - 챗봇 실행은 LLM 비용이 든다(질문 8개 × 반복 × 구조 수).
 """
@@ -18,7 +19,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import statistics
 import sys
@@ -27,16 +30,18 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 REPO = Path(__file__).resolve().parent.parent
 SECRETS = REPO / "data" / "local-demo" / "secrets"
-TOKEN_FILES = {"operator": "agentcenter_viewer.token", "viewer": "agentcenter_user.token"}
+TOKEN_FILES = {"operator": "operator.token", "viewer": "viewer.token"}
 KST = ZoneInfo("Asia/Seoul")
 TERMINAL = {"completed", "failed", "cancelled", "waiting_approval"}
 REFUSAL_MARKERS = ("근거를 확인하지 못해", "근거를 찾지 못했", "찾지 못했", "결과가 없")
@@ -224,14 +229,46 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 
 class Api:
-    def __init__(self, base: str) -> None:
-        if not base.startswith(("http://", "https://")):  # urlopen에 file: 등이 가지 않게
-            raise ValueError("base must be an http(s) URL")
+    def __init__(self, base: str, *, token_files: dict[str, Path]) -> None:
+        parsed = urlsplit(base)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise EvalEnvironmentError("API 주소는 인증정보·쿼리가 없는 HTTP(S) 주소여야 합니다.")
         self.base = base.rstrip("/") + "/api/v1"
-        self._tokens = {
-            who: (SECRETS / name).read_text(encoding="utf-8").strip()
-            for who, name in TOKEN_FILES.items()
-        }
+        self._tokens = {who: read_secret_file(token_files[who]) for who in TOKEN_FILES}
+        self._secrets = list(self._tokens.values())
+
+    def protect_dsn(self, dsn: str) -> None:
+        self._secrets.append(dsn)
+        if is_pg_truth_dsn(dsn):
+            from psycopg.conninfo import conninfo_to_dict
+
+            try:
+                password = conninfo_to_dict(dsn).get("password")
+                if password:
+                    self._secrets.append(str(password))
+            except Exception:
+                raise EvalEnvironmentError("정답 DB 연결 문자열 형식이 잘못됐습니다.") from None
+
+    def token_hash(self, who: str) -> str:
+        return hashlib.sha256(self._tokens[who].encode()).hexdigest()
+
+    def redact(self, value: Any) -> Any:
+        if isinstance(value, str):
+            for token in sorted(self._secrets, key=len, reverse=True):
+                value = value.replace(token, "<redacted>")
+            return value
+        if isinstance(value, dict):
+            return {self.redact(k): self.redact(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [self.redact(v) for v in value]
+        return value
 
     def headers(self, who: str) -> dict[str, str]:
         origin = self.base.split("/api/")[0]
@@ -324,16 +361,246 @@ class Api:
 # ---- 정답·인용 대조(DB 읽기) ----
 
 
-def open_store() -> Any:
+class EvalEnvironmentError(ValueError):
+    """Only static, credential-free messages may be used here."""
+
+
+def is_pg_truth_dsn(dsn: str) -> bool:
+    return dsn.lower().startswith(("postgres://", "postgresql://")) or bool(
+        re.search(r"(?:^|\s)(?:host|hostaddr|dbname|service)\s*=", dsn)
+    )
+
+
+def read_secret_file(path: Path) -> str:
+    try:
+        value = path.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeError):
+        raise EvalEnvironmentError("평가용 비밀 파일을 읽을 수 없습니다.") from None
+    if not value or any(c in value for c in "\r\n\x00"):
+        raise EvalEnvironmentError("평가용 비밀 파일은 비어 있지 않은 한 줄이어야 합니다.")
+    return value
+
+
+def token_paths(args: argparse.Namespace) -> dict[str, Path]:
+    result = {}
+    for who, name in TOKEN_FILES.items():
+        explicit = getattr(args, who + "_token")
+        if explicit:
+            result[who] = Path(explicit)
+        elif args.token_dir:
+            result[who] = Path(args.token_dir) / name
+        else:
+            raise EvalEnvironmentError("두 역할의 토큰 파일 또는 --token-dir를 지정하세요.")
+    return result
+
+
+def truth_dsn(args: argparse.Namespace) -> str:
+    if args.dsn_file:
+        return read_secret_file(Path(args.dsn_file))
+    if args.dsn_env:
+        value = os.environ.get(args.dsn_env, "").strip()
+        if not value:
+            raise EvalEnvironmentError("지정한 정답 DB 환경변수가 비어 있습니다.")
+        return value
+    if args.dsn:
+        return str(args.dsn)
     sys.path.insert(0, str(REPO / "src"))
-    from dotenv import load_dotenv
+    from agentcenter.config import Settings, database_dsn
 
-    load_dotenv(REPO / ".env")
-    from agentcenter.api.app import database_dsn
-    from agentcenter.config import Settings
-    from agentcenter.store.db import Store
+    settings_options: dict[str, Any] = {"_env_file": REPO / ".env"}
+    return database_dsn(Settings(**settings_options))
 
-    return Store(database_dsn(Settings()))
+
+class _ReadConnection:
+    def __init__(self, raw: Any, pg: bool) -> None:
+        self.raw, self.pg = raw, pg
+
+    def execute(self, sql: str, params: Any = ()) -> Any:
+        if sql.lstrip().split(maxsplit=1)[0].upper() not in {"SELECT", "WITH", "EXPLAIN"}:
+            raise EvalEnvironmentError("정답 DB에는 읽기 질의만 허용합니다.")
+        if self.pg:
+            from psycopg.pq import TransactionStatus
+
+            from agentcenter.store.pg_dialect import _pg_translate
+
+            sql = _pg_translate(sql)
+            if self.raw.info.transaction_status == TransactionStatus.IDLE:
+                with self.raw.transaction():
+                    self.raw.execute("SET TRANSACTION READ ONLY")
+                    self.raw.execute("SET LOCAL statement_timeout='30s'")
+                    return self.raw.execute(sql, params)
+        return self.raw.execute(sql, params)
+
+
+class ReadOnlyTruthStore:
+    """Small read adapter for monitoring queries; never initializes Store/schema."""
+
+    def __init__(self, dsn: str) -> None:
+        sys.path.insert(0, str(REPO / "src"))
+        self._pg = is_pg_truth_dsn(dsn)
+        self._raw: Any = None
+        try:
+            if self._pg:
+                import psycopg
+                from psycopg.rows import dict_row
+
+                self._raw = psycopg.connect(
+                    dsn, autocommit=True, row_factory=dict_row, connect_timeout=15
+                )
+                with self._raw.transaction():
+                    self._raw.execute("SET TRANSACTION READ ONLY")
+                    schema = self._raw.execute("SELECT current_schema() s").fetchone()["s"]
+                self.metadata = {
+                    "backend": "postgresql",
+                    "host": self._raw.info.host,
+                    "port": self._raw.info.port,
+                    "database": self._raw.info.dbname,
+                    "schema": schema,
+                }
+            else:
+                import sqlite3
+
+                if "://" in dsn or dsn == ":memory:":
+                    raise ValueError("unsupported truth database")
+                path = Path(dsn).expanduser().resolve()
+                self._raw = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+                self._raw.row_factory = sqlite3.Row
+                self._raw.execute("PRAGMA query_only=ON")
+                self.metadata = {"backend": "sqlite", "host": "local", "database": path.name}
+            self._conn = _ReadConnection(self._raw, self._pg)
+        except Exception:
+            if self._raw is not None:
+                self._raw.close()
+            raise EvalEnvironmentError(
+                "정답 DB 연결에 실패했습니다(접속정보는 표시하지 않습니다)."
+            ) from None
+
+    def __enter__(self) -> ReadOnlyTruthStore:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        self._raw.close()
+
+    @contextmanager
+    def tx(self) -> Any:
+        if self._pg:
+            with self._raw.transaction():
+                self._raw.execute("SET TRANSACTION READ ONLY")
+                self._raw.execute("SET LOCAL statement_timeout='30s'")
+                yield self._conn
+        else:
+            try:
+                self._raw.execute("BEGIN")
+                yield self._conn
+            finally:
+                self._raw.rollback()
+
+    def get_user_by_id(self, uid: str) -> Any:
+        row = self._conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        return dict(row) if row else None
+
+    def get_membership(self, org: str, uid: str) -> Any:
+        row = self._conn.execute(
+            "SELECT * FROM memberships WHERE organization_id=? AND user_id=?", (org, uid)
+        ).fetchone()
+        return dict(row) if row else None
+
+    def list_usage_since(self, organization_id: str, since_iso: str) -> Any:
+        from agentcenter.store.observability.usage import UsageMixin
+
+        return UsageMixin.list_usage_since(cast(Any, self), organization_id, since_iso)
+
+    def get_price_table(self, key: str = "litellm") -> Any:
+        row = self._conn.execute("SELECT * FROM usage_price_table WHERE key=?", (key,)).fetchone()
+        return dict(row) if row else None
+
+
+def open_store(dsn: str) -> ReadOnlyTruthStore:
+    return ReadOnlyTruthStore(dsn)
+
+
+def validate_environment(
+    api: Api, store: ReadOnlyTruthStore
+) -> tuple[str, dict[str, str], dict[str, Any]]:
+    """Validate BOTH sessions before ensure/run. Identity/session match, not physical DB proof."""
+    org = ""
+    actors = {}
+    accounts = {}
+    for who in TOKEN_FILES:
+        status, me = api.call(who, "GET", "/me")
+        if status != 200 or not isinstance(me, dict):
+            raise EvalEnvironmentError("평가 계정의 /me 인증에 실패했습니다.")
+        uid = str((me.get("user") or {}).get("id") or "")
+        current = str(me.get("current_org_id") or "")
+        membership: dict[str, Any] = next(
+            (m for m in me.get("organizations", []) if m.get("id") == current), {}
+        )
+        if (
+            not uid
+            or not current
+            or membership.get("role") != who
+            or membership.get("status") != "active"
+        ):
+            raise EvalEnvironmentError("평가 계정의 조직·역할이 기대값과 다릅니다.")
+        if org and org != current:
+            raise EvalEnvironmentError("두 평가 계정의 현재 조직이 다릅니다.")
+        org = current
+        with store.tx() as conn:
+            organization = conn.execute(
+                "SELECT status FROM organizations WHERE id=?", (org,)
+            ).fetchone()
+            user = store.get_user_by_id(uid)
+            member = store.get_membership(org, uid)
+            session = conn.execute(
+                "SELECT user_id,current_org_id,expires_at,revoked_at FROM auth_sessions WHERE id=?",
+                (api.token_hash(who),),
+            ).fetchone()
+            now = datetime.now(UTC)
+            try:
+                expires = (
+                    datetime.fromisoformat(str(session["expires_at"]).replace("Z", "+00:00"))
+                    if session
+                    else now
+                )
+                if expires.tzinfo is None:
+                    expires = expires.replace(tzinfo=UTC)
+            except (ValueError, TypeError):
+                expires = now
+            if (
+                not organization
+                or organization["status"] != "active"
+                or not user
+                or not member
+                or member.get("status") != "active"
+                or member.get("role") != who
+                or not session
+                or session["user_id"] != uid
+                or session["revoked_at"] is not None
+                or expires <= now
+                or (session["current_org_id"] and session["current_org_id"] != org)
+            ):
+                raise EvalEnvironmentError("API와 정답 DB의 계정·조직·세션이 일치하지 않습니다.")
+            count = conn.execute(
+                "SELECT count(*) n FROM machines WHERE organization_id=? AND owner_user_id=?",
+                (org, uid),
+            ).fetchone()["n"]
+        actors[who] = "user:" + uid
+        accounts[who] = {"user_id": uid, "role": who, "owned_machines": int(count)}
+    if actors["operator"] == actors["viewer"]:
+        raise EvalEnvironmentError("두 평가 역할은 서로 다른 사용자여야 합니다.")
+    metadata = {
+        "api_base": api.base,
+        "truth_db": store.metadata,
+        "organization_id": org,
+        "accounts": accounts,
+        "db_match": "user_membership_and_session_hash",
+        "physical_database_identity_proven": False,
+        "truth_db_read_only": True,
+    }
+    return org, actors, metadata
 
 
 def compute_truth(store: Any, org: str, operator: str, viewer: str) -> dict[str, Any]:
@@ -406,33 +673,55 @@ def check_citations(store: Any, org: str, answer: str, day_offset: int) -> dict[
 # ---- 실행 ----
 
 
-def main(argv: list[str] | None = None) -> int:
+def _run(argv: list[str] | None, resources: ExitStack) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="http://127.0.0.1:8000")
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--modes", default="auto,single", help="auto,single 중 쉼표 목록")
     ap.add_argument("--only", default="", help="질문 id 쉼표 목록(예: Q3,Q7)")
     ap.add_argument("--out", default="")
+    ap.add_argument("--operator-token", help="operator 세션 토큰 파일")
+    ap.add_argument("--viewer-token", help="viewer 세션 토큰 파일")
+    ap.add_argument("--token-dir", help="operator.token·viewer.token이 있는 디렉터리")
+    db = ap.add_mutually_exclusive_group()
+    db.add_argument("--dsn", help="정답 DB DSN/SQLite 경로. 비밀은 --dsn-file/--dsn-env 권장")
+    db.add_argument("--dsn-file", help="정답 DB DSN이 있는 한 줄 파일")
+    db.add_argument("--dsn-env", help="정답 DB DSN을 담은 환경변수 이름")
+    ap.add_argument(
+        "--preflight-only", action="store_true", help="계정·DB 사전검사만, 평가 실행 없음"
+    )
     args = ap.parse_args(argv)
     modes = [m for m in args.modes.split(",") if m]
     only = {x for x in args.only.split(",") if x}
     questions = [q for q in QUESTIONS if not only or q.qid in only]
+    if args.repeat < 1 or not modes or set(modes) - {"auto", "single"} or not questions:
+        raise EvalEnvironmentError("반복 횟수·구조·질문 선택을 확인하세요.")
 
-    api = Api(args.base)
-    _, me_op = api.call("operator", "GET", "/me")
-    _, me_vw = api.call("viewer", "GET", "/me")
-    org = str(me_op["current_org_id"])
-    operator, viewer = f"user:{me_op['user']['id']}", f"user:{me_vw['user']['id']}"
+    api = Api(args.base, token_files=token_paths(args))
+    dsn = truth_dsn(args)
+    api.protect_dsn(dsn)
+    store = resources.enter_context(open_store(dsn))
+    org, actors, environment = validate_environment(api, store)
+    operator, viewer = actors["operator"], actors["viewer"]
+    environment = api.redact(environment)
+    if args.preflight_only:
+        result = {"preflight": "passed", "environment": environment}
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        if args.out:
+            out = Path(args.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        return 0
+    # All read-side validation and truth calculation precede the first write request.
+    truth = compute_truth(store, org, operator, viewer)
+    scorers = build_scorers(truth)
     st, ens = api.call("operator", "POST", "/runtime/conversation-agents/ensure", {})
     if st != 200 or not (ens.get("assistant") or {}).get("id"):
         print(f"단일 에이전트 준비 실패: HTTP {st}", file=sys.stderr)
         return 2
     agent_ids = {"auto": "auto", "single": str(ens["assistant"]["id"])}
 
-    store = open_store()
-    truth = compute_truth(store, org, operator, viewer)
-    scorers = build_scorers(truth)
-    print("정답 기준:", json.dumps(truth, ensure_ascii=False, default=str), flush=True)
+    print("정답 기준:", json.dumps(api.redact(truth), ensure_ascii=False, default=str), flush=True)
 
     rows: list[dict[str, Any]] = []
     started = datetime.now(UTC)
@@ -461,21 +750,29 @@ def main(argv: list[str] | None = None) -> int:
                 rows.append(row)
                 cite = row["citation"] or {}
                 print(
-                    f"r{rep} {q.qid} {mode:6} {x['status']} {x['secs']:>5}s "
-                    f"correct={row['correct']} refused={row['refused']} "
-                    f"cites={cite.get('turns_cited', '-')} valid={cite.get('valid', '-')} "
-                    f"tools={x['tools']}",
+                    api.redact(
+                        f"r{rep} {q.qid} {mode:6} {x['status']} {x['secs']:>5}s "
+                        f"correct={row['correct']} refused={row['refused']} "
+                        f"cites={cite.get('turns_cited', '-')} valid={cite.get('valid', '-')} "
+                        f"tools={x['tools']}"
+                    ),
                     flush=True,
                 )
+                payload = {
+                    "started": started.isoformat(),
+                    "environment": environment,
+                    "truth": truth,
+                    "rows": rows,
+                }
                 out.write_text(
-                    json.dumps({"started": started.isoformat(), "truth": truth, "rows": rows},
-                               ensure_ascii=False, indent=1, default=str),
+                    json.dumps(api.redact(payload), ensure_ascii=False, indent=1, default=str),
                     encoding="utf-8",
-                )  # fmt: skip
+                )
     summary = summarize(rows)
     out.write_text(
-        json.dumps({"started": started.isoformat(), "truth": truth, "summary": summary,
-                    "rows": rows}, ensure_ascii=False, indent=1, default=str),
+        json.dumps(api.redact({"started": started.isoformat(), "environment": environment,
+                               "truth": truth, "summary": summary,
+                               "rows": rows}), ensure_ascii=False, indent=1, default=str),
         encoding="utf-8",
     )  # fmt: skip
     print(
@@ -490,8 +787,22 @@ def main(argv: list[str] | None = None) -> int:
             f"{s['cited_answers']}({s['citations_all_valid']}) | {s['verify_giveups']} | "
             f"{s['parallel_ok']}/{s['parallel_asked']} |"
         )
-    print(f"\n결과 파일: {out}")
+    print(api.redact(f"\n결과 파일: {out}"))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        with ExitStack() as resources:
+            return _run(argv, resources)
+    except EvalEnvironmentError as exc:
+        print(str(exc), file=sys.stderr)
+    except Exception:
+        # DB/network errors can embed credentials. Do not print their original text.
+        print(
+            "평가를 중단했습니다. DB·API 연결/형식을 확인하세요(비밀정보 비표시).", file=sys.stderr
+        )
+    return 2
 
 
 if __name__ == "__main__":

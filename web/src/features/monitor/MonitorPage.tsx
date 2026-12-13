@@ -131,23 +131,25 @@ export default function MonitorPage() {
             </button>
           ))}
         </div>
-        <div style={{ marginLeft: "auto", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
-          <label className="usage-since">
-            {t("monitor.userFilter")}{" "}
-            <select
-              value={userFilter}
-              onChange={(event) => setUserFilter(event.target.value)}
-              aria-label={t("monitor.userFilterAria")}
-              style={{ minWidth: 240 }}
-            >
-              <option value="">{t("monitor.userAll")}</option>
-              {filterableMembers.map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.email || m.display_name || m.user_id}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div style={{ marginLeft: "auto", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+          <div className="work-controls" style={{ padding: 0 }}>
+            <label>
+              {t("monitor.userFilter")}{" "}
+              <select
+                value={userFilter}
+                onChange={(event) => setUserFilter(event.target.value)}
+                aria-label={t("monitor.userFilterAria")}
+                style={{ minWidth: 240 }}
+              >
+                <option value="">{t("monitor.userAll")}</option>
+                {filterableMembers.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.email || m.display_name || m.user_id}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <small className="usage-since">
             {t("monitor.summaryNote", { period: periodLabel })}
           </small>

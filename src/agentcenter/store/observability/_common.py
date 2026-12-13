@@ -87,3 +87,16 @@ class CommonStoreMixin:
             (organization_id, machine_id),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+# 자동 리뷰 스레드 판별 SQL — 별칭 s(agent_sessions)·a(agents) 기준(2026-12-13 1213-LG23).
+# codex-desktop 세션 중 제목이 비고, run이 하나 이상이며, 모든 run의 모델이 codex-auto-review인
+# 세션이다. 표시 전용이라 집계 쿼리에는 쓰지 않는다. SQLite·PostgreSQL 모두 되는 문법만 쓴다.
+_REVIEW_THREAD_SQL = (
+    "(a.client_name='codex-desktop' AND COALESCE(s.title,'')=''"
+    " AND EXISTS (SELECT 1 FROM runs rv WHERE rv.organization_id=s.organization_id"
+    " AND rv.session_id=s.id)"
+    " AND NOT EXISTS (SELECT 1 FROM runs rv WHERE rv.organization_id=s.organization_id"
+    " AND rv.session_id=s.id"
+    " AND COALESCE(rv.response_model, rv.requested_model, '')<>'codex-auto-review'))"
+)

@@ -12,6 +12,7 @@ radar.guards의 wrap_untrusted/sanitize_untrusted로 감싸 모델
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
@@ -32,6 +33,15 @@ _UNTRUSTED_NOTICE = (
 )
 
 _TERMINAL = {"completed", "failed", "cancelled"}
+
+
+def _args_hash(args: Any) -> str:
+    """도구 인자의 지문 — 프로세스·실행이 달라도 같은 인자면 같은 값(sha256 앞 16자).
+
+    예전 `hash()`는 파이썬이 프로세스마다 값을 바꿔(PYTHONHASHSEED) 실행 간 비교가 안 됐다
+    (2026-12-12 1212-LG08)."""
+    text = json.dumps(args, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _attr(obj: Any, name: str, default: Any = None) -> Any:
@@ -595,7 +605,7 @@ def _execute_tools(
             payload={
                 "step": step,
                 "tool": call["name"],
-                "args_hash": str(abs(hash(json.dumps(args, sort_keys=True, default=str)))),
+                "args_hash": _args_hash(args),
                 "requires_approval": requires_approval,
             },
         )

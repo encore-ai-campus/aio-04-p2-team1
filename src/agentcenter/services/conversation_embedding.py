@@ -35,6 +35,8 @@ class EmbedStats:
     reused: int = 0
     skipped_stale: int = 0
     skipped_empty: int = 0
+    deferred: int = 0
+    next_cursor: tuple[str, str] | None = None
 
 
 def build_embed_text(turn: dict[str, Any], *, preprocess_version: str = "legacy") -> str:
@@ -60,27 +62,48 @@ def embed_pending_turns(
     *,
     limit: int = 256,
     turn_ids: list[str] | None = None,
+    after: tuple[str, str] | None = None,
 ) -> EmbedStats:
     stats = EmbedStats()
-    cfg = embedding_settings(settings)
-    if cfg is None:
-        return stats
-    base_url, api_key, model = cfg
     version = conversation_text_version(settings)
+    reuse_only = bool(getattr(settings, "conversation_embedding_reuse_only", False))
+    if reuse_only and (
+        version != SEARCH_TEXT_VERSION
+        or not getattr(settings, "conversation_reuse_legacy_vectors", False)
+    ):
+        raise ValueError("reuse-only requires format-v1 and legacy vector reuse")
+    if after is not None and not reuse_only:
+        raise ValueError("embedding cursor requires reuse-only mode")
+    cfg = None
+    if reuse_only:
+        # Local vector copying does not require API credentials or an endpoint.
+        model = str(getattr(settings, "llm_embedding_model", "") or "").strip()
+        if not model:
+            return stats
+    else:
+        cfg = embedding_settings(settings)
+        if cfg is None:
+            return stats
+        base_url, api_key, model = cfg
     if version == "legacy":
         if turn_ids is not None:
             raise ValueError("bounded backfill requires a new preprocessing version")
         turns = store.list_turns_pending_embedding(model, limit)
     else:
+        cursor_args = {"after": after} if reuse_only else {}
         turns = store.list_turns_pending_embedding(
             model,
             limit,
             preprocess_version=version,
             turn_ids=turn_ids,
+            **cursor_args,
         )
     stats.selected = len(turns)
     if not turns:
         return stats
+    if reuse_only and len(turns) == limit:
+        last = turns[-1]
+        stats.next_cursor = (str(last["updated_at"]), str(last["id"]))
     if version != "legacy":
         pending, texts = [], []
         for turn in turns:
@@ -105,6 +128,9 @@ def embed_pending_turns(
                     # Storage failure must not trigger a paid re-embedding.
                     stats.failed += 1
                     continue
+            if reuse_only:
+                stats.deferred += 1
+                continue
             pending.append(turn)
             texts.append(text)
         turns = pending
@@ -112,6 +138,11 @@ def embed_pending_turns(
             return stats
     else:
         texts = [build_embed_text(t) for t in turns]
+    # Final guard: this mode may copy locally, but must never enter the API path.
+    if reuse_only:
+        return stats
+    assert cfg is not None
+    base_url, api_key, model = cfg
     vectors = embed_texts(base_url=base_url, api_key=api_key, model=model, texts=texts)
     if vectors is None or len(vectors) != len(turns):
         stats.failed += len(turns)

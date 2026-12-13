@@ -223,6 +223,11 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
         <button type="button" aria-pressed={lang === "en"} onClick={() => onLang("en")}>EN</button>
       </div>
       <button className="icon-btn" aria-label={t("header.alerts", { n: alertCount })} onClick={onAlerts}><Icon name="bell" />{alertCount > 0 && <sup>{alertCount}</sup>}</button>
+      {installRole && (
+        <span className="header-chip" title={t("header.account")} data-testid="header-org-role">
+          {installRole}
+        </span>
+      )}
       <details className="profile">
         <summary className="icon-btn" aria-label={t("header.account")}><Icon name="user" /></summary>
         <div className="profile-menu">
