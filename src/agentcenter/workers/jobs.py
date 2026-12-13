@@ -57,6 +57,7 @@ _DOMAIN_MODULES = (
     "agentcenter.services.radar_install",
     "agentcenter.services.radar_prepare",
     "agentcenter.services.scanner",
+    "agentcenter.services.skill_upstream",
     "agentcenter.services.operations",
     "agentcenter.services.conflict_check",
     "agentcenter.services.merge_proposals",

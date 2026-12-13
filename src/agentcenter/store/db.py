@@ -41,6 +41,7 @@ from .schema_pg import SCHEMA_PG
 from .schema_sqlite import SCHEMA
 from .skill_actions import SkillActionsStoreMixin
 from .skill_inventory import SkillInventoryStoreMixin
+from .skill_upstream import SkillUpstreamStoreMixin
 
 logger = logging.getLogger("agentcenter.store")
 
@@ -65,6 +66,7 @@ class Store(
     CollectorConfigStoreMixin,
     ConnectorStatusStoreMixin,
     SkillInventoryStoreMixin,
+    SkillUpstreamStoreMixin,
     UsageHudStoreMixin,
     RuntimeDomainStoreMixin,
     ConversationsMixin,
@@ -236,6 +238,7 @@ class Store(
             35, "conversation_search_chunks", self._migrate_conversation_search_chunks
         )
         self._run_migration(36, "search_prewarm_extension", self._migrate_search_prewarm)
+        self._run_migration(37, "skill_upstream", self._migrate_skill_upstream)
 
     @property
     def _conn(self) -> Any:

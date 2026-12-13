@@ -962,6 +962,7 @@ CREATE TABLE IF NOT EXISTS skills (
   parse_error TEXT NOT NULL DEFAULT '',
   package_sha256 TEXT NOT NULL DEFAULT '',
   inspection_json TEXT NOT NULL DEFAULT '',
+  upstream_json TEXT NOT NULL DEFAULT '',
   inspected_at TEXT,
   synced_at TEXT,
   UNIQUE(organization_id, machine_id, source_id, name)
@@ -970,6 +971,27 @@ CREATE INDEX IF NOT EXISTS idx_skills_org ON skills(organization_id);
 CREATE INDEX IF NOT EXISTS idx_skills_source
   ON skills(organization_id, machine_id, source_id);
 CREATE INDEX IF NOT EXISTS idx_skills_name ON skills(organization_id, name);
+
+-- skill_upstream_digests — skill-integrity-v2 상류 검증 캐시.
+-- (org,repo,commit,subpath)당 1행. verified는 불변, failed는
+-- negative-cache TTL 후 재시도 대상. 카탈로그 Asset과 무관한 읽기 전용
+-- 검증 결과다 — artifact/자산 행을 만들지 않는다.
+CREATE TABLE IF NOT EXISTS skill_upstream_digests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  subpath TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  package_sha256 TEXT NOT NULL DEFAULT '',
+  failure TEXT NOT NULL DEFAULT '',
+  verified_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(organization_id, repo, commit_sha, subpath)
+);
+CREATE INDEX IF NOT EXISTS idx_skill_upstream_pending
+  ON skill_upstream_digests(state, updated_at);
 
 CREATE TABLE IF NOT EXISTS skill_inspection_decisions (
   id TEXT PRIMARY KEY,

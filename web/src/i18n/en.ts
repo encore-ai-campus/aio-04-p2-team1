@@ -18,6 +18,8 @@ export const en: Record<string, string> = {
   "skills.check.inspected": "Security: static inspection · {risk} risk · {n} findings",
   "skills.check.dismissed": "Security: review complete · {n} findings",
   "skills.check.integrity.matchesCatalog": "Integrity: matches catalog",
+  "skills.check.integrity.matchesUpstream": "Integrity: matches upstream original",
+  "skills.check.integrity.divergedUpstream": "Integrity: diverged from upstream",
   "skills.check.integrity.modified": "Integrity: modified",
   "skills.check.integrity.noReference": "Integrity: origin unknown",
   "radarDetail.tab.overview": "Overview",

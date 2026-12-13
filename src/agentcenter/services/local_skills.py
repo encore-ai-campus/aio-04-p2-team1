@@ -24,6 +24,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from .skill_inspection import normalize_inspection
+from .skill_upstream import normalize_upstream_evidence
 
 # contracts/local-skills.md 상한.
 SYNC_MAX_SOURCES = 16
@@ -230,6 +231,8 @@ def normalize_skill_row(raw: Any) -> dict[str, Any] | None:
         "package_sha256": package_sha256,
         # skill-inspection-v1: None = not reported; malformed => unavailable/invalid_report.
         "inspection": normalize_inspection(raw.get("inspection"), package_sha256),
+        # skill-integrity-v2: git metadata evidence, normalized or None (dropped).
+        "upstream": normalize_upstream_evidence(raw.get("upstream")),
     }
 
 

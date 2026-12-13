@@ -313,7 +313,13 @@ def test_list_view_states_and_inspected_at(api_env):
         assert _sync(c, cred, _sync_body(_source("claude", rows))).status_code == 200
         items = _items(c, vw)
         assert items["risky"]["inspection"]["state"] == "risk"
-        assert items["risky"]["integrity"] == {"state": "no_reference", "basis": "none"}
+        # skill-integrity-v2 — API 응답의 integrity에는 contract 키가 붙는다
+        # (docs/skill-integrity-v2.json). 증거 없는 스킬의 state는 v1과 동일.
+        assert items["risky"]["integrity"] == {
+            "state": "no_reference",
+            "basis": "none",
+            "contract": "skill-integrity-v2",
+        }
         assert items["risky"]["review"] == {"required": True, "reasons": ["risk"], "decision": None}
         clean = items["clean"]["inspection"]
         assert clean["state"] == "no_findings" and items["clean"]["review"]["required"] is False

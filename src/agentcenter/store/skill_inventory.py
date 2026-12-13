@@ -108,13 +108,21 @@ class SkillInventoryStoreMixin:
                     if isinstance(inspection, dict)
                     else ""
                 )
+                # upstream — 서비스가 정규화한 git 증거 dict(없으면 '' = 미보고).
+                upstream = row.get("upstream")
+                upstream_json = (
+                    json.dumps(upstream, ensure_ascii=False, sort_keys=True)
+                    if isinstance(upstream, dict)
+                    else ""
+                )
                 c.execute(
                     "INSERT INTO skills("
                     "id,organization_id,machine_id,source_id,name,relpath,"
                     "enabled,description,version,allowed_tools_json,"
                     "frontmatter_json,file_count,size_bytes,mtime,has_skill_md,"
-                    "parse_error,package_sha256,license,inspection_json,inspected_at,synced_at)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+                    "parse_error,package_sha256,license,inspection_json,upstream_json,"
+                    "inspected_at,synced_at)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                     " ON CONFLICT(organization_id,machine_id,source_id,name)"
                     " DO UPDATE SET"
                     " relpath=excluded.relpath,"
@@ -133,6 +141,7 @@ class SkillInventoryStoreMixin:
                     " inspected_at=CASE WHEN skills.inspection_json=excluded.inspection_json"
                     " THEN skills.inspected_at ELSE excluded.inspected_at END,"
                     " inspection_json=excluded.inspection_json,"
+                    " upstream_json=excluded.upstream_json,"
                     " synced_at=excluded.synced_at",
                     (
                         uuid.uuid4().hex,
@@ -154,6 +163,7 @@ class SkillInventoryStoreMixin:
                         str(row.get("package_sha256") or ""),
                         str(row.get("license") or ""),
                         inspection_json,
+                        upstream_json,
                         now if inspection_json else None,
                         now,
                     ),

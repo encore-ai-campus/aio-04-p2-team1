@@ -94,9 +94,21 @@ def canonical_skill_files(files: list[ExtractedFile]) -> list[ExtractedFile]:
     return [ExtractedFile(path, file.content) for path, file in zip(paths, files, strict=True)]
 
 
+def _is_git_metadata_path(path: str) -> bool:
+    """skill-integrity-v2 — `.git` 컴포넌트를 가진 경로는 패키지 내용이 아니다.
+
+    git은 `.git`을 tree에 넣지 못하고 GitHub도 그런 tree를 거부하므로
+    아카이브에는 절대 없다 — 카탈로그/import digest는 실질적으로 변하지
+    않는다. 이 제외는 git clone인 로컬 스킬의 collector digest가 객체
+    저장소 전체를 해시하는 무의미한 계산을 막는다(어차피 아무것과도
+    매치될 수 없었다). 컬렉터 양쪽 구현과 byte parity를 유지해야 한다."""
+    return ".git" in path.split("/")
+
+
 def package_snapshot(files: list[ExtractedFile]) -> dict[str, Any]:
     """Hash canonical package bytes without executing any file."""
     files = canonical_skill_files(files)
+    files = [f for f in files if not _is_git_metadata_path(f.path)]
     paths = [f.path for f in files]
     inventory = []
     seen: set[str] = set()

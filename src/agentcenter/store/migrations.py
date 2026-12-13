@@ -623,6 +623,42 @@ class MigrationStoreMixin:
             return False
         return True
 
+    # skill-integrity-v2 — 상류 검증 캐시 테이블 DDL. 방언 공통
+    # 문장(TEXT/INTEGER는 sqlite/PG 모두에서 그대로 동작).
+    _SKILL_UPSTREAM_DDL: tuple[str, ...] = (
+        """CREATE TABLE IF NOT EXISTS skill_upstream_digests (
+  id TEXT PRIMARY KEY,
+  organization_id TEXT NOT NULL,
+  repo TEXT NOT NULL,
+  commit_sha TEXT NOT NULL,
+  subpath TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'pending',
+  package_sha256 TEXT NOT NULL DEFAULT '',
+  failure TEXT NOT NULL DEFAULT '',
+  verified_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(organization_id, repo, commit_sha, subpath)
+)""",
+        "CREATE INDEX IF NOT EXISTS idx_skill_upstream_pending"
+        " ON skill_upstream_digests(state, updated_at)",
+    )
+
+    def _migrate_skill_upstream(self) -> bool:
+        """skill-integrity-v2 — 상류 증거 컬럼 + 검증 캐시 테이블 보장.
+
+        Additive only: skills.upstream_json(기존 행은 '' = 증거 없음)과
+        skill_upstream_digests. 백필 없음 — 다음 sync부터 자연스럽게 채워진다."""
+        if not self._ensure_columns("skills", {"upstream_json": "TEXT NOT NULL DEFAULT ''"}):
+            return False
+        try:
+            for stmt in self._SKILL_UPSTREAM_DDL:
+                self._conn.execute(stmt)
+        except Exception as e:
+            logger.warning("skill_upstream tables ensure failed: %s", e)
+            return False
+        return True
+
     def _migrate_usage_hud(self) -> bool:
         """spec 011 — 토큰 사용량 HUD 11종 테이블 보장.
 

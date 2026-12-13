@@ -204,6 +204,69 @@
       "expected": null
     },
     {
+      "name": "dotgit_tree_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "run.sh",
+          "hex": "6563686f2068690a"
+        },
+        {
+          "op": "file",
+          "path": ".git/config",
+          "hex": "5b636f72655d0a0962617265203d2066616c73650a"
+        },
+        {
+          "op": "file",
+          "path": ".git/HEAD",
+          "hex": "7265663a20726566732f68656164732f6d61696e0a"
+        },
+        {
+          "op": "file",
+          "path": ".git/objects/ab/cafe",
+          "hex": "6f626a656374206279746573206d757374206e6f7420626520686173686564"
+        }
+      ],
+      "expected": "ef1661bbfc7fa5323802f51818e17ee013f5ec7534716c58a479b78150ce34ea"
+    },
+    {
+      "name": "dotgit_gitfile_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": ".git",
+          "hex": "6769746469723a202f656c736577686572650a"
+        }
+      ],
+      "expected": "5b9c673aac6d163ae311583770ba3c63ab61915e8ee2e773a1b1a6dbd7cee719"
+    },
+    {
+      "name": "dotgit_symlink_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "symlink",
+          "path": ".git",
+          "target": "elsewhere"
+        }
+      ],
+      "expected": "5b9c673aac6d163ae311583770ba3c63ab61915e8ee2e773a1b1a6dbd7cee719"
+    },
+    {
       "name": "casefold_collision_is_unavailable",
       "requires_case_sensitive": true,
       "ops": [

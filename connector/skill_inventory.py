@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from connector.skill_git import upstream_evidence
 from connector.skill_inspection import inspect_skill_dir, inspection_enabled
 
 logger = logging.getLogger("agentcenter.skill_inventory")
@@ -46,6 +47,9 @@ _HASH_FIELDS = (
     "file_count",
     "has_skill_md",
     "package_sha256",
+    # skill-integrity-v2 — 증거(특히 pinned commit)가 바뀌면 재검증이 필요하므로
+    # 변경 감지 해시에 포함한다.
+    "upstream",
 )
 
 # skill-package-content-v1 — must stay byte-compatible with
@@ -265,10 +269,17 @@ def package_digest(skill_dir: Path) -> str | None:
     try:
         for dirpath, dirnames, filenames in os.walk(skill_dir, followlinks=False):
             base = Path(dirpath)
+            # skill-integrity-v2 — `.git` 디렉터리는 패키지 내용이 아니다.
+            # git은 `.git`을 tree에 넣지 못하므로 상류 아카이브에 절대 없고,
+            # 객체 저장소(종종 하드링크)를 해시하면 digest가 무의미해진다.
+            # 서버 skill_package.package_snapshot 및 Rust 컬렉터와 byte parity.
+            dirnames[:] = [d for d in dirnames if d != ".git"]
             for d in dirnames:
                 if (base / d).is_symlink():
                     return None
             for fn in filenames:
+                if fn == ".git":
+                    continue  # worktree gitfile — 아카이브에 없는 git 메타데이터
                 path = base / fn
                 st = path.lstat()
                 if not stat.S_ISREG(st.st_mode) or getattr(st, "st_nlink", 1) > 1:
@@ -354,6 +365,16 @@ def scan_skill_dir(skill_dir: Path, *, enabled: bool, relpath: str) -> dict[str,
         # "" = identity unavailable; the server never infers a match from names.
         "package_sha256": digest,
     }
+    # skill-integrity-v2 — git clone 안의 스킬이면 상류 증거를 싣는다.
+    # 증거 부재(git 밖, unborn branch, origin 없음 등)는 키 자체를 생략 —
+    # 서버는 missing/None을 "unknown"으로 취급하며 에러가 아니다.
+    try:
+        evidence = upstream_evidence(skill_dir)
+    except Exception:  # noqa: BLE001 — 증거 수집 실패가 스캔을 죽이면 안 된다
+        logger.debug("upstream evidence failed %s", skill_dir, exc_info=True)
+        evidence = None
+    if evidence:
+        row["upstream"] = evidence
     if inspection_enabled():
         # Static, read-only inspection metadata (skill-inspection-v1); cached per digest.
         row["inspection"] = inspect_skill_dir(skill_dir, digest, digest_fn=package_digest)

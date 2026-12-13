@@ -37,8 +37,21 @@ export interface SkillReview {
   decision?: { id?: string; decision: "keep" | "dismiss" | (string & {}); decided_by?: string; decided_at?: string } | null;
 }
 export interface SkillIntegrity {
-  state: "matches_catalog" | "modified" | "no_reference";
+  state: "matches_catalog" | "matches_upstream" | "diverged_upstream" | "modified" | "no_reference";
   basis: string;
+  contract?: string;
+}
+/** skill-integrity-v2 — 상류 차원 판정(docs/skill-integrity-v2.json).
+ *  증거가 없어도 서버는 항상 이 블록을 준다(state=no_evidence). */
+export interface SkillUpstream {
+  state: "matches" | "diverged" | "no_upstream_skill" | "pending" | "failed" | "unsupported_host" | "no_local_digest" | "no_evidence";
+  evidence?: string;
+  host?: string;
+  repo?: string;
+  commit?: string;
+  subpath?: string;
+  failure?: string;
+  verified_at?: string | null;
 }
 export interface SkillTranslation {
   state?: string;
@@ -50,6 +63,7 @@ export interface SkillItem {
   inspection?: SkillInspection;
   review?: SkillReview;
   integrity?: SkillIntegrity;
+  upstream?: SkillUpstream;
   duplicate?: SkillDuplicate | null;
   translations?: { en?: SkillTranslation | null; zh?: SkillTranslation | null };
   korean?: {
