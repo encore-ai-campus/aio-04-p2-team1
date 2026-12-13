@@ -1169,3 +1169,15 @@ def test_collector_read_skill_doc_tolerates_multibyte_cut_only_at_cap(tmp_path, 
         {"id": "op7", "op": "read_skill_doc", "payload": {"source_id": "claude", "name": "demo"}}
     )
     assert status == "failed" and "utf-8" in error
+
+
+def test_stored_reason_lists_are_read_as_lists() -> None:
+    """저장된 검증 사유 목록을 모델 응답용 decode(최상위 객체만)로 읽어 빈 목록까지 모두
+    stored_validation_invalid_json이 됐다(2026-12-13 배포). 목록은 목록으로 읽는다."""
+    assert kg._loads_list("[]") == []
+    assert kg._loads_list(None) == []
+    stored = ["source_truncated", "한국어"]
+    assert kg._loads_list(json.dumps(stored)) == stored
+    # 목록이 아니거나 깨진 값은 계속 표시한다(약화 아님)
+    assert kg._loads_list('{"a": 1}') == ["stored_validation_invalid_json"]
+    assert kg._loads_list("not json") == ["stored_validation_invalid_json"]

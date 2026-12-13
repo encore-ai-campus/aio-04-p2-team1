@@ -18,6 +18,7 @@ from .skill_cards import INSTALL_STATE_TEXT
 
 STATUS_TOOL = "skill_install_status_own"
 CATEGORY = "server_status"
+EVIDENCE_LINE = f"근거: 조회 {STATUS_TOOL}"
 _KST = ZoneInfo("Asia/Seoul")
 _INSTALL_CLAIM = re.compile(
     r"(설치|install)[^\n.!?]{0,20}?"
@@ -129,4 +130,7 @@ def summary(
         lines.append("함께 조회한 다른 결과도 아래 카드에 있습니다.")
     if other_evidence:
         lines.append("함께 물으신 다른 내용은 따로 다시 질문해 주세요.")
+    # 서버 작성 답에도 출처를 밝힌다 — 근거 없는 한 줄 답이 루브릭 G1에서 실패했다
+    # (2026-12-13 배포 #7 "동의한 개인 설치 요청이 없습니다.").
+    lines.append(EVIDENCE_LINE)
     return "\n".join(lines)

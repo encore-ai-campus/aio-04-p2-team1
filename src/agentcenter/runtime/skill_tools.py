@@ -208,6 +208,20 @@ def _terms(query: str) -> list[str]:
     return list(dict.fromkeys(terms))[:8]
 
 
+_ASCII_TERM = re.compile(r"[a-z0-9+#.]+")
+
+
+def _term_in(term: str, text: str) -> bool:
+    """검색어가 본문에 있는가. 영문·숫자 검색어는 단어 단위로만 맞춘다 — 글자 조각으로 맞추면
+    "ui"가 build·guide·quick에 걸려 무관한 저장소가 섞였다(2026-12-13 배포 확인). 복수형(s·es)은
+    같은 단어로 본다. 한글 등은 조사가 붙으므로 포함 여부로 맞춘다. 대소문자는 구분하지 않는다."""
+    term, text = term.casefold(), text.casefold()
+    if _ASCII_TERM.fullmatch(term):
+        pattern = rf"(?<![a-z0-9]){re.escape(term)}(?:s|es)?(?![a-z0-9])"
+        return re.search(pattern, text) is not None
+    return term in text
+
+
 def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
     from datetime import UTC, datetime, timedelta
 
@@ -234,8 +248,8 @@ def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
                 str(row.get(k) or "") for k in ("summary_ko", "summary_en")
             ).lower(),
         }
-        matched = {f for f, text in fields.items() for t in terms if t in text}
-        hits = sum(1 for t in terms if any(t in text for text in fields.values()))
+        matched = {f for f, text in fields.items() for t in terms if _term_in(t, text)}
+        hits = sum(1 for t in terms if any(_term_in(t, text) for text in fields.values()))
         if not hits:
             continue
         scored.append((-hits, -int(row.get("stars") or 0), repo, row, sorted(matched)))
@@ -392,16 +406,60 @@ def _blocker(code: str, detail: str = "") -> dict[str, str]:
     return {"code": code, "detail": detail}
 
 
+def _default_target(
+    store: Any, org: str, user_id: str, machine_id: str, source_id: str
+) -> tuple[str, str, dict[str, Any] | None]:
+    """기기·소스를 말하지 않았을 때 본인 기기가 1대·설치 가능 소스가 1개면 그것을 쓴다.
+
+    여럿이면 고를 수 있는 본인 목록만 돌려준다(2026-12-13 배포 #9: 기기 1대인데 되물음).
+    다른 사람·소유자 없는 기기는 후보에 넣지 않는다."""
+    if not machine_id:
+        own = [
+            m for m in store.list_machines(org, limit=1000)
+            if str(m.get("owner_user_id") or "") == user_id
+        ]  # fmt: skip
+        if len(own) != 1:
+            return "", "", {
+                "status": "machine_required",
+                "machines": [{"machine_id": m["id"], "name": m.get("name")} for m in own],
+                "note": "본인 기기가 여러 대이거나 없다. 설치할 기기를 사용자에게 물어본다.",
+            }
+        machine_id = str(own[0]["id"])
+    elif _owned_machine(store, org, machine_id, user_id) is None:
+        # 넘겨받은 기기를 먼저 확인한다 — 남의 기기에 소스부터 채우려 하면 machine_not_found
+        # 대신 source_required가 나왔다(Freebuff 2026-12-13 관찰).
+        return machine_id, source_id, {"status": "machine_not_found"}
+    if not source_id:
+        usable = [
+            str(s.get("source_id") or "")
+            for s in store.list_skill_sources(org, machine_id=machine_id, owner_user_id=user_id)
+            if int(s.get("reachable") or 0)
+            and s.get("source_id") in personal_install.ALLOWED_SOURCES
+        ]  # fmt: skip
+        if len(usable) != 1:
+            return machine_id, "", {
+                "status": "source_required",
+                "machine_id": machine_id,
+                "sources": usable,
+                "note": "설치할 소스가 여럿이거나 없다. 사용자에게 소스를 물어본다.",
+            }
+        source_id = usable[0]
+    return machine_id, source_id, None
+
+
 def skill_install_target_own(
     store: Any, org: str, actor: str, args: dict[str, Any]
 ) -> dict[str, Any]:
     user_id = _user_id(store, org, actor)
     repo = _text(args, "repo", required=True, limit=200)
     skill_path = _text(args, "skill_path", required=True, limit=300)
-    machine_id = _text(args, "machine_id", required=True, limit=128)
-    source_id = _text(args, "source_id", required=True, limit=64)
+    machine_id = _text(args, "machine_id", limit=128)
+    source_id = _text(args, "source_id", limit=64)
     if repo.count("/") != 1 or not all(repo.split("/")):
         raise ToolInputError("repo must be owner/name")
+    machine_id, source_id, pending = _default_target(store, org, user_id, machine_id, source_id)
+    if pending is not None:
+        return pending
     machine = _owned_machine(store, org, machine_id, user_id)
     if machine is None:
         return {"status": "machine_not_found"}

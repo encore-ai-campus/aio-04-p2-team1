@@ -94,6 +94,21 @@ def decode(raw):
     return value
 
 
+def decode_list(raw):
+    """서버가 저장한 JSON 목록(검증 사유 등)을 읽는다. decode는 모델 응답용이라 최상위 객체만
+    받는다 — 저장 목록에 쓰면 빈 목록 "[]"까지 모두 잘못된 JSON으로 판정됐다(2026-12-13 배포:
+    모든 한국어 설명이 content_state partial·stored_validation_invalid_json)."""
+    require(type(raw) is str, "response_type")
+    require(len(raw.encode("utf-8")) <= MAX_RESPONSE_BYTES, "response_bytes")
+    bounded_depth(raw)
+    try:
+        value = json.loads(raw)
+    except (json.JSONDecodeError, RecursionError):
+        raise Violation("invalid_json") from None
+    require(type(value) is list, "top_level_array")
+    return value
+
+
 def validate_content(source, payload):
     keys(payload, FIELDS)
     require(text(payload["usage_ko"]), "usage_text")

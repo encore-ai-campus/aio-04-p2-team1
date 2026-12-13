@@ -343,10 +343,11 @@ _SKILL_INSTALL_TARGET_SCHEMA = {
         "skill_path": {
             "type": "string", "maxLength": 300, "description": "저장소 안 Skill 폴더 경로"
         },  # fmt: skip
+        # 본인 기기 1대·설치 가능 소스 1개면 서버가 채운다 — 비워 두면 된다(배포 #9).
         "machine_id": _SKILL_MACHINE,
         "source_id": _SKILL_SOURCE,
     },
-    "required": ["repo", "skill_path", "machine_id", "source_id"],
+    "required": ["repo", "skill_path"],
     "additionalProperties": False,
 }
 _SKILL_INSTALL_STATUS_SCHEMA = {
