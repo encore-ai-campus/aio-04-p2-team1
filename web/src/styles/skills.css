@@ -20,15 +20,19 @@
 .skills-kpi-value { font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .skills-filter-group { display: inline-flex; gap: 4px; }
 
-/* 필터 행 — 검색·선택·버튼의 높이와 간격을 44px 기준으로 통일 */
+/* 필터 행 — 검색·선택·버튼의 높이를 플랫폼 표준 30px로 통일. select는 WebKit이 min-height를 무시하므로 height를 명시해야 실제 렌더 높이가 맞는다 */
 .skills-panel form.work-controls { align-items: center; gap: 8px; }
-.skills-panel form.work-controls > :is(button, select, .search, .usage-since, .skills-filter-group) { min-height: 44px; }
-.skills-panel form.work-controls select { min-height: 44px; padding-block: 8px; font-size: 13px; line-height: 1.4; max-width: 100%; }
+.skills-panel form.work-controls > :is(button, select, .search, .usage-since, .skills-filter-group) { min-height: 30px; }
+.skills-panel form.work-controls select { height: 30px; min-height: 30px; padding-block: 0; font-size: 13px; line-height: 1.4; max-width: 100%; }
 .skills-panel form.work-controls .usage-since { margin-left: 0; gap: 6px; font-size: 12px; }
 .skills-panel form.work-controls .usage-since select { min-width: 180px !important; }
 .skills-panel form.work-controls .search { padding: 0 10px; flex: 1 1 320px; max-width: none; }
 /* 입력창은 래퍼를 가득 채운다 — 래퍼가 남은 폭을 흡수해 필터 행이 윗 KPI 행과 같은 폭이 된다 */
-.skills-panel form.work-controls .search input { width: 100%; min-height: 42px; padding: 0 12px; border: 0; background: transparent; font-size: 13px; }
+.skills-panel form.work-controls .search input { width: 100%; min-height: 28px; padding: 0 12px; border: 0; background: transparent; font-size: 13px; }
+/* 행 안 버튼도 30px로 — .skill-ui 규칙(0,3,1)의 44px·padding 8px를 덮으려면 우선순위 (0,3,2)가 필요하다 */
+.skills-panel form.work-controls :is(button[type="submit"], .skills-filter-group button) { min-height: 30px; padding-block: 4px; }
+/* 검색 버튼은 primary 배경으로 구분 — .skill-ui 버튼 규칙(0,3,1)보다 우선순위가 높아야 한다 */
+.skills-panel form.work-controls button[type="submit"]:not(:disabled) { background: var(--primary); color: var(--on-primary); border-color: var(--primary); font-weight: 600; }
 .skills-panel form.work-controls .skills-filter-group { align-items: center; gap: 8px; }
 
 /* Stitch 카드 그리드 — 설치 스킬 목록 */
