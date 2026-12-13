@@ -112,3 +112,24 @@ RUSTC=$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc \
 ```
 
 산출물: `target/x86_64-pc-windows-gnu/release/agentcenter-collector.exe`
+
+## 릴리스 절차 (collector-vX.Y.Z)
+
+새 수집기 릴리스는 아래 순서를 따른다 — 순서가 어긋나면 인스톨러가 구 버전을
+설치하는 회귀가 생긴다(서버 `installer.py`가 에셋 sha256을 고정하기 때문).
+
+1. `Cargo.toml`의 `[workspace.package] version`을 범프한다.
+2. 전 플랫폼 빌드 — Homebrew rustc가 아니라 rustup shim(`$HOME/.cargo/bin` 우선 PATH)을 쓴다:
+   - macOS: `aarch64-apple-darwin` + `x86_64-apple-darwin` 빌드 후 `lipo -create`로 universal 결합
+   - Windows: `x86_64-pc-windows-gnu`
+   - Linux x86_64: `docker run --rm --platform linux/amd64 -v $PWD:/work -w /work rust:alpine` 안에서 musl 타깃 빌드
+   - Linux aarch64: 같은 이미지를 `--platform linux/arm64`로 — musl 정적 타깃(`aarch64-unknown-linux-musl`)
+3. `gh release create collector-vX.Y.Z`에 에셋과 SHA256SUMS를 올린다.
+4. 릴리스 API의 에셋 digest와 대조해 `src/agentcenter/services/installer.py`의
+   `_PINNED_RELEASE`·`_ASSET_SHA256`을 갱신한다 — 실제 올린 파일의 sha와 다르면 안 된다.
+5. `tests/unit/test_installer.py`의 고정 sha도 같은 값으로 갱신한다.
+6. 두 커밋(버전 범프, 인스톨러 핀)을 푸시한다 — 서버 배포 후 생성되는 설치 스크립트에 반영된다.
+
+주의: 에셋이 릴리스에 없으면 설치 스크립트의 다운로드가 404로 죽는다. 플랫폼을
+빼야 하면 `_ASSETS`·`_ASSET_SHA256` 양쪽에서 제거해 "미등록 에셋 거부"로
+동작하게 해야 한다(404보다 낫다).
