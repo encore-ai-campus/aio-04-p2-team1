@@ -236,11 +236,13 @@ def register(app: FastAPI, ctx: Any) -> None:
     async def collector_installer(request: Request) -> Any:
         """원클릭 설치 스크립트 — device-code enrollment용으로 발급.
 
-        operator+(session/api_key) 전용. 스크립트에는 install key를 넣지
-        않는다 — 실행한 머신이 user code를 출력하고 운영자 승인 후 등록된다.
+        멤버(viewer+) 세션 전용 — 스크립트에는 어떤 credential도 넣지
+        않는다. 실행한 머신이 user code를 출력하고 조직 멤버가 UI에서
+        승인해야 등록이 완료되므로 다운로드 자체는 무해하며, device verify
+        승인과 같은 멤버십 기준을 적용한다(skill-ops-authz-v2 정합).
         body: {os: "macos"|"windows"|"linux", arch?: "x64"|"arm"}."""
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="operator")
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
         if denied is not None:
             return denied
         assert scope is not None

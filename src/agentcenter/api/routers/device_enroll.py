@@ -128,7 +128,7 @@ def register(app: FastAPI, ctx: Any) -> None:
 
     @app.get("/api/v1/collector/device/verify")
     async def device_verify_lookup(request: Request, code: str = "") -> Any:
-        """운영자 코드 확인 — 존재하지 않으면 404."""
+        """멤버 코드 확인 — 존재하지 않으면 404."""
         store = request.app.state.store
         scope, denied = require_org(request, ctx, store, min_role="")
         if denied is not None:
@@ -140,6 +140,7 @@ def register(app: FastAPI, ctx: Any) -> None:
             store,
             scope,
             request.query_params.get("organization_id"),
+            min_role="viewer",
         )
         if target_err is not None:
             return target_err
@@ -164,12 +165,21 @@ def register(app: FastAPI, ctx: Any) -> None:
 
     @app.post("/api/v1/collector/device/verify")
     async def device_verify_approve(request: Request) -> Any:
-        """운영자 승인 — 요청자 조직·principal에 결합한다."""
+        """멤버 승인 — 요청자 조직·principal에 결합한다.
+
+        팀 신뢰 모델(skill-ops-authz-v2)에서 멤버는 자기 머신 수집기를
+        스스로 등록할 수 있다."""
         store = request.app.state.store
         scope, denied = require_org(request, ctx, store, min_role="")
         if denied is not None:
             return denied
         assert scope is not None
+        # 승인 시도 자체를 스로틀 — 성공 승인은 머신·커넥터를 실제로 만들므로
+        # 무제한이면 멤버가 인벤토리를 오염시킬 수 있다(리뷰 F-2). 조회 실패와는
+        # 별도 버킷 — 유효 승인이 조회 실패 누적으로 막히면 안 된다.
+        limited = _throttled(ctx, request, "device_verify_approve", 30)
+        if limited is not None:
+            return limited
         body = await request.body()
         payload, err = _parse_json_object(request, body, ctx)
         if err is not None:
@@ -181,6 +191,7 @@ def register(app: FastAPI, ctx: Any) -> None:
             store,
             scope,
             payload.get("organization_id"),
+            min_role="viewer",
         )
         if target_err is not None:
             return target_err

@@ -23,7 +23,8 @@ describe("EnrollmentOrgPicker", () => {
     ).toBe("");
   });
 
-  it("renders all active memberships for multi-org users and disables non-operator targets", () => {
+  it("renders all active memberships for multi-org users with every target selectable", () => {
+    // device verify가 멤버 개방이므로 viewer 조직도 선택 가능해야 한다(v2 정합).
     const html = renderToStaticMarkup(
       <EnrollmentOrgPicker organizations={orgs} value="org-current" onChange={() => undefined} />,
     );
@@ -32,7 +33,7 @@ describe("EnrollmentOrgPicker", () => {
     expect(html).toContain("Personal");
     expect(html).toContain("Shared");
     expect(html).toContain("Viewer only");
-    expect(html).toContain('value="org-viewer" disabled=""');
+    expect(html).not.toContain("disabled");
   });
 });
 
