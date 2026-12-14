@@ -936,14 +936,33 @@ class IdentityStoreMixin:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def revoke_install_key_cascade(self, key_id: str) -> tuple[bool, int]:
+        """설치 키와 그 파생 connector credential을 같은 트랜잭션에서 폐기한다.
+
+        반환은 (키 행이 이번 호출에서 새로 폐기됐는지, 이번 호출에서 폐기된
+        connector 수). 키가 이미 폐기돼 있어도 파생 connector 정리는 다시
+        실행한다 — cascade 도입 전 DB나 부분 운영 조작으로 남은 credential을
+        폐기 호출의 멱등 재시도로 회수할 수 있게 하기 위함이다."""
+        now = cast(str, _iso(_now()))
+        with self.tx() as c:
+            key_cur = c.execute(
+                "UPDATE install_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+                (now, key_id),
+            )
+            connector_cur = c.execute(
+                "UPDATE connectors SET revoked_at=?, updated_at=?"
+                " WHERE install_key_id=? AND install_key_id<>'' AND revoked_at IS NULL",
+                (now, now, key_id),
+            )
+            return (
+                int(getattr(key_cur, "rowcount", 0) or 0) > 0,
+                int(getattr(connector_cur, "rowcount", 0) or 0),
+            )
+
     def revoke_install_key(self, key_id: str) -> bool:
         """설치 키 폐기 — revoked_at IS NULL 조건으로 한 번만 갱신."""
-        with self.tx() as c:
-            cur = c.execute(
-                "UPDATE install_keys SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
-                (_iso(_now()), key_id),
-            )
-            return int(getattr(cur, "rowcount", 0) or 0) > 0
+        revoked, _cascaded = self.revoke_install_key_cascade(key_id)
+        return revoked
 
     # ---------- device_enrollments (디바이스 코드 등록) ----------
 

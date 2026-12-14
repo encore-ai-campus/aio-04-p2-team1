@@ -910,18 +910,26 @@ def list_install_keys(store: Store, organization_id: str) -> list[dict[str, Any]
     return [{k: v for k, v in r.items() if k != "key_hash"} for r in rows]
 
 
-def revoke_install_key(store: Store, organization_id: str, key_id: str) -> dict[str, Any] | None:
-    """조직 스코프 설치 키 폐기 — revoke_connector와 같은 404 의미."""
+def revoke_install_key_with_cascade(
+    store: Store, organization_id: str, key_id: str
+) -> tuple[dict[str, Any] | None, int]:
+    """조직 스코프 설치 키 폐기 + 파생 credential 회수 수 반환."""
     rows = {str(r.get("id")): r for r in store.list_install_keys(organization_id)}
     row = rows.get(str(key_id))
     if row is None:
-        return None
-    store.revoke_install_key(str(key_id))
+        return None, 0
+    _revoked, cascaded = store.revoke_install_key_cascade(str(key_id))
     updated = next(
         (r for r in store.list_install_keys(organization_id) if str(r.get("id")) == str(key_id)),
         row,
     )
-    return {k: v for k, v in updated.items() if k != "key_hash"}
+    return {k: v for k, v in updated.items() if k != "key_hash"}, cascaded
+
+
+def revoke_install_key(store: Store, organization_id: str, key_id: str) -> dict[str, Any] | None:
+    """조직 스코프 설치 키 폐기 — revoke_connector와 같은 404 의미."""
+    row, _cascaded = revoke_install_key_with_cascade(store, organization_id, key_id)
+    return row
 
 
 def revoke_connector(

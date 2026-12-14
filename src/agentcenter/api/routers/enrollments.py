@@ -31,7 +31,7 @@ from ...services.connectors import (
     issue_install_key,
     list_install_keys,
     live_cross_org_fingerprint_matches,
-    revoke_install_key,
+    revoke_install_key_with_cascade,
 )
 from ...services.installer import build_installer, validate_base_url
 from ..deps import org_resource, principal_id, require_org, resolve_explicit_org_target
@@ -219,7 +219,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         if denied is not None:
             return denied
         assert scope is not None
-        row = revoke_install_key(store, scope.org_id, key_id)
+        row, cascaded = revoke_install_key_with_cascade(store, scope.org_id, key_id)
         if row is None:
             return ctx.err(404, "not_found", "install key not found", request)
         ctx._audit(
@@ -228,7 +228,7 @@ def register(app: FastAPI, ctx: Any) -> None:
             organization_id=scope.org_id,
             actor_type=scope.kind,
             actor_id=principal_id(scope),
-            details={"install_key_id": key_id},
+            details={"install_key_id": key_id, "cascaded_connectors": cascaded},
         )
         return {"install_key": row}
 
