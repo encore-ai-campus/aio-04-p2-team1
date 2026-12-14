@@ -3,8 +3,9 @@
 [한국어](README.md) · [English](README.en.md) · [中文](README.zh-CN.md)
 
 **AI agent control center (Agent Office)**. A self-hostable tool that monitors and
-controls the runs, skills, costs, approvals, and audit events of Claude Code, Codex,
-Gemini, Devin, and OpenCode across multiple machines.
+controls the runs, conversation content, skills, costs, approvals, and audit events of
+Claude Code, Codex, Gemini, Antigravity, Devin, OpenCode, omp, Goose, and Crush across
+multiple machines.
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
@@ -27,18 +28,19 @@ The current design and verification status live in [`docs/v1.0.5/`](docs/v1.0.5/
 | Area | What it does |
 |---|---|
 | Monitoring | Machine, connector, agent, session, and run state; SSE event stream; latency and health panels |
-| Skill management | Installed skill list with versions and sources; enable, install, and upload; skill radar collection and analysis |
+| Conversation viewing | Session conversation content uploaded by collectors — recent-conversations panel on the dashboard (previews) and the full thread in session detail. Operators see the whole org; regular members only turns from machines they own |
+| Skill management | Installed skill list with versions and sources; enable/disable/install/delete/upload — any org member can act on every machine in the org regardless of role or ownership; skill radar collection and analysis |
 | Approvals and operations | Approval requests, command runs, write grants, conflict checks, and merge proposals |
 | Usage | Token and cost totals per LLM model, usage share, 30-day summary, provider account state |
 | Audit and operations | Access, auth, and admin audit logs; backup and restore; release and recovery epochs |
-| Multi-tenancy | Organization isolation, roles ordered `viewer < approver < operator`, idempotency-key based writes |
+| Multi-tenancy | Organization isolation, roles ordered `viewer < approver < operator` — audit logs and org-wide conversation access stay operator-only, but skill changes, collector install, and device approval are open to every org member (membership-based flat model); idempotency-key based writes |
 | Collector install | One-click installer in the web UI (any org member); the script starts device-code enrollment and registration finishes after approval in the control center. SHA-256 verification, launchd/systemd/Windows Startup folder registration. Unattended manual rollout can use an enrollment token or org install key |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  C[Rust collector<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
+  C[Rust collector<br/>macOS · Windows · Linux] -->|events · usage · conversations · skills| API[FastAPI]
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: analysis · radar]
@@ -97,6 +99,14 @@ curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
 - It registers a logon service with macOS launchd, Linux systemd (user), or the Windows Startup folder.
 - The script writes or updates the server `base_url` in the collector's `collector.toml`. Without it, a collector started as a login service cannot connect to the server.
 - For unattended rollout without interactive approval, use a separately issued enrollment token or org install key with `enroll --token`.
+
+### What the collector sends (v0.3.0)
+
+- Events, session and run state, usage metrics, skill inventory, host health
+- **Conversation content** — user/agent turns from six clients: claude, codex, antigravity, devin, opencode, omp.
+  On by default; set `AGENTCENTER_CONV_UPLOAD=0` to opt out.
+- Conversation text is masked locally on the collector before upload (passwords, tokens,
+  private keys, JWTs, cloud keys), retained server-side for 30 days, then purged.
 
 ## Verification
 

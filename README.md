@@ -3,8 +3,8 @@
 [한국어](README.md) · [English](README.en.md) · [中文](README.zh-CN.md)
 
 **AI 에이전트 관제센터(Agent Office)** — 여러 머신에서 도는 Claude Code·Codex·Gemini·
-Devin·OpenCode의 실행 흐름, 스킬, 비용, 승인, 감사 이벤트를 한 화면에서 모니터링하고
-제어하는 셀프호스트 도구다.
+Antigravity·Devin·OpenCode·omp·Goose·Crush의 실행 흐름과 대화 내용, 스킬, 비용, 승인,
+감사 이벤트를 한 화면에서 모니터링하고 제어하는 셀프호스트 도구다.
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
@@ -27,18 +27,19 @@ Devin·OpenCode의 실행 흐름, 스킬, 비용, 승인, 감사 이벤트를 �
 | 영역 | 내용 |
 |---|---|
 | 관제 | 머신·커넥터·에이전트·세션·실행(run) 현황, SSE 이벤트 스트림, 지연·상태 패널 |
-| 스킬 관리 | 설치된 스킬 목록·버전·소스, 활성화/설치/업로드, 스킬 레이더 수집·분석 |
+| 대화 열람 | 수집기가 올린 세션 대화 본문 — 관제센터 최근 대화 패널(미리보기)과 세션 상세 대화 스레드. 열람 범위는 operator 조직 전체·일반 멤버는 본인 소유 기기 |
+| 스킬 관리 | 설치된 스킬 목록·버전·소스, 활성화/비활성화/설치/삭제/업로드 — 조직 멤버면 역할·소유권 무관하게 조직 내 전 머신에 가능, 스킬 레이더 수집·분석 |
 | 승인·작업 | 승인 요청, 명령 실행, 쓰기 grant, 충돌 검사·병합 제안 |
 | 사용량 | LLM 모델별 토큰·비용·사용 비중, 30일 요약, 공급자 계정 상태 |
 | 감사·운영 | 접근/인증/관리자 감사 로그, 백업·복구, 릴리스·복구 epoch |
-| 멀티테넌시 | 조직 격리, 역할 `viewer < approver < operator`, 멱등 키 기반 상태 변경 |
+| 멀티테넌시 | 조직 격리, 역할 `viewer < approver < operator` — 감사 로그·조직 전체 대화 열람 등은 operator 전용이나, 스킬 변경·수집기 설치·기기 승인은 조직 멤버면 역할 무관(멤버십 기반 flat 모델), 멱등 키 기반 상태 변경 |
 | 수집기 설치 | 웹에서 원클릭 설치(조직 멤버 누구나), 실행 화면의 기기 코드를 관제센터에서 승인, SHA-256 검증, launchd/systemd/Windows Startup 폴더 등록. 수동 무인 배포는 enrollment token/install key 지원 |
 
 ## 구조
 
 ```mermaid
 flowchart LR
-  C[Rust 수집기<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
+  C[Rust 수집기<br/>macOS · Windows · Linux] -->|events · usage · conversations · skills| API[FastAPI]
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: 분석 · 레이더]
@@ -96,6 +97,14 @@ curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
 - macOS launchd, Linux systemd user, Windows Startup 폴더에 로그온 서비스를 등록한다.
 - 스크립트는 수집기 `collector.toml`에 서버 `base_url`을 기록하거나 기존 값을 갱신한다. 이 값이 없으면 로그인 서비스로 실행된 수집기는 서버에 연결하지 못한다.
 - 승인 없이 자동 등록해야 하는 무인 배포는 별도로 발급한 enrollment token 또는 조직 install key를 `enroll --token`에 사용한다.
+
+### 수집기가 보내는 데이터 (v0.3.0 기준)
+
+- 이벤트·세션·실행 상태, 사용량, 스킬 인벤토리, 호스트 헬스
+- **대화 본문** — claude·codex·antigravity·devin·opencode·omp 6종 클라이언트의 사용자/에이전트 턴.
+  기본 ON이며 끄려면 환경변수 `AGENTCENTER_CONV_UPLOAD=0`을 설정한다.
+- 대화 원문은 업로드 전 수집기 로컬에서 비밀번호·토큰·개인키·JWT·클라우드 키 패턴을 마스킹하고,
+  서버에서는 30일 보존 후 자동 파기한다.
 
 ## 검증
 
