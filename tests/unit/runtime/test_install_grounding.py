@@ -207,7 +207,9 @@ def test_a_policy_notice_cannot_carry_a_completion_claim(store: Store, monkeypat
     _p, _r, _e, msgs = _run(
         store, d, monkeypatch, who="viewer", task="이 스킬 설치해줘", responses=[notice]
     )
-    assert msgs[-1]["content"] == notice
+    # 12-14(1213-LG29): 설치 실행 요청은 서버가 AI 없이 정해진 안내로 답한다 — 같은 안내로 시작하고
+    # 완료 주장이 없으면 된다.
+    assert msgs[-1]["content"].startswith(notice) and "완료" not in msgs[-1]["content"]
 
 
 def test_stored_status_answers_are_not_reused_as_evidence(store: Store, monkeypatch) -> None:

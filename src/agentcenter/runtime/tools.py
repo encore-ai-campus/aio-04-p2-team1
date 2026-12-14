@@ -755,6 +755,20 @@ class ToolRegistry:
 
     # ---- builtin executors ----
 
+    def _resolve_session_title(self, value: str) -> str:
+        """session_id 자리에 세션 제목이 오면 이미 찾은 후보 중 그 제목의 세션 id로 바꾼다.
+
+        모델이 앞 답에 나온 제목("261212_벡터DB작업")을 id로 넣어 헛호출을 반복했다(2026-12-14
+        스모크 51번 2회 모두). 허용된 후보 안에서만 바꾸므로 권한 범위는 같다. 후보 id이거나
+        제목이 하나로 정해지지 않으면 그대로 둔다(id 형식은 수집 클라이언트마다 다를 수 있다)."""
+        rows = list(self._conversation_candidates.values())
+        if any(r["session_id"] == value for r in rows):
+            return value
+        title = " ".join(value.split())
+        ids = {r["session_id"] for r in rows
+               if " ".join(str(r.get("session_title") or "").split()) == title}  # fmt: skip
+        return ids.pop() if len(ids) == 1 else value
+
     def _dispatch(
         self,
         executor: str,
@@ -767,7 +781,7 @@ class ToolRegistry:
         if executor in {"builtin:conversation_read_own", "builtin:conversation_read_admin"}:
             from .conversation.queries import read_conversation
 
-            session_id = str(args.get("session_id") or "")
+            session_id = self._resolve_session_title(str(args.get("session_id") or ""))
             turn_ids = args.get("turn_ids")
             rows = [
                 r for r in self._conversation_candidates.values() if r["session_id"] == session_id
@@ -798,6 +812,16 @@ class ToolRegistry:
                     admin=executor.endswith("_admin"),
                     turn_ids=turn_ids,
                 )
+            # 검색 결과에만 걸던 근거 걸러내기를 원문 읽기에도 건다 — 목록·읽기 경로로 들어온 평가
+            # 보고 턴을 근거로 썼다(2026-12-14 스모크 50번, 2fede55f). 기준은 검색과 같다:
+            # 질문 원문을 담은 턴은 항상, 평가 보고·질문 목록 턴은 다른 턴이 남을 때만 뺀다.
+            from .conversation.evidence_filter import filter_sources
+
+            diag: dict[str, Any] = {}
+            turns = list(result.get("turns") or [])
+            result["turns"] = filter_sources(turns, str(run_ctx.get("question") or ""), diag)
+            if diag:
+                result["excluded_turns"] = {**diag, "reason": "질문 원문·평가 보고·질문 목록 턴"}
             self._attach_quote_refs(result)
             self._conversation_sources.extend(
                 {**turn, "session_id": result["session_id"]} for turn in result.get("turns", [])

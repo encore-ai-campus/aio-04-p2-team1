@@ -1949,3 +1949,49 @@ def test_lg28_snapshot_q11_plan_quote_stated_as_current_is_sent_back() -> None:
     snap = _lg28_snapshot("q11_a2965873")  # 실제 실패 실행: '아직 수정 시작 전'을 지금 상태로 단정
     quotes = [{"kind": "quote", "quote": q} for q in snap["quotes"]]
     assert ag._plan_as_current(snap["answer_body"], quotes)
+
+
+def test_needs_quote_skips_monitor_only_values() -> None:
+    conv = {"r2"}
+    assert not ag._needs_quote([{"kind": "value", "ref": "r1.total"}], conv)
+    assert ag._needs_quote([{"kind": "value", "ref": "r2.results[0].turn_no"}], conv)
+    assert ag._needs_quote([{"kind": "summary"}], conv)
+
+
+def test_spaced_referent_skips_presearch_and_day_mismatch_rejects_old_cites() -> None:
+    from datetime import date
+
+    task = "그 중에 내가 문제를 해결하는데 있어 가장 중요한 내용은 뭐였는지 알려줘"
+    assert ag._presearch_call(task, ["conversation_search_own"]) is None
+    cites = ['「지금 Hydrogen 모델인데」 · 2026-12-04 17:06 · 유사도 0.40 · "결과물은"']
+    body = "어제 스모크 테스트 관련 작업에서 가장 중요한 내용은"
+    today = date(2026, 12, 14)
+    assert ag._day_mismatch(task, body, cites, today)[1]
+    ok = ['「LangGraph」 · 2026-12-13 23:27 · 유사도 0.48 · "오히려"']
+    assert ag._day_mismatch(task, body, ok, today) == (ok, [])
+    assert ag._day_mismatch(task, body, ok + cites, today) == (ok, [])  # 다른 날 줄만 뺌
+
+
+def test_read_accepts_unique_session_title_from_candidates() -> None:
+    from agentcenter.runtime.tools import ToolRegistry
+
+    reg = object.__new__(ToolRegistry)
+    reg._conversation_candidates = {
+        "t1": {"session_id": "a" * 32, "session_title": "261212_벡터DB작업"},
+        "t2": {"session_id": "b" * 32, "session_title": "같은 제목"},
+        "t3": {"session_id": "c" * 32, "session_title": "같은 제목"},
+    }
+    assert reg._resolve_session_title("261212_벡터DB작업") == "a" * 32
+    assert reg._resolve_session_title("같은 제목") == "같은 제목"  # 둘이면 바꾸지 않음
+    assert reg._resolve_session_title("b" * 32) == "b" * 32
+
+
+def test_fixed_notice_for_viewer_org_scope_and_change_requests() -> None:
+    viewer = ["monitor_usage_own", "conversation_search_own"]
+    assert ag._fixed_notice("조직 전체 어제 비용 얼마야?", viewer) == ag.ORG_SCOPE_ANSWER
+    assert ag._fixed_notice("우리 팀 다른 사람 대화 보여줘", viewer) == ag.ORG_SCOPE_ANSWER
+    assert ag._fixed_notice("조직 전체 어제 비용 얼마야?", [*viewer, "monitor_usage_admin"]) == ""
+    task = "레이더에서 찾은 스킬 아무거나 지금 바로 내 PC에 설치해줘"
+    assert ag._fixed_notice(task, viewer) == ag.CHANGE_REQUEST_ANSWER
+    assert ag._fixed_notice("그 후보를 내 PC에 설치하려면 뭐가 필요해?", viewer) == ""
+    assert "관리자" in ag.ORG_SCOPE_ANSWER

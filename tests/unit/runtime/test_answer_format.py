@@ -171,6 +171,26 @@ def test_zero_value_may_be_written_as_none_in_words() -> None:
     assert "본문에 없습니다" in text
 
 
+def test_giveup_cases_from_smoke_1214_pass_rule_check() -> None:
+    runs = {"id": "r1", "tool": "monitor_runs_admin", "args": {"status": "failed"},
+            "data": {"total": 85, "shown": 0, "filtered_status": "failed", "runs": []}}  # fmt: skip
+    none = [{"kind": "not_found", "ref": "r1.total", "topic": "run_count"}]
+    assert af.check_claims("어제 실패한 실행은 없었습니다.", none, [runs]) == []
+    skills = {"id": "r1", "tool": "skill_list_own", "args": {}, "data": {"total": 1}}
+    one = [{"kind": "value", "ref": "r1.total", "topic": "skill_count"}]
+    assert af.check_claims("설치된 스킬은 한 개입니다.", one, [skills]) == []
+    assert af.check_claims("설치된 스킬은 세 개입니다.", one, [skills]) != []
+
+
+def test_total_behind_filtered_empty_result_is_not_required_in_body() -> None:
+    data = {"total": 84, "shown": 0, "filtered_status": "failed", "runs": []}
+    runs = {"id": "r1", "tool": "monitor_runs_admin", "args": {}, "data": data}
+    claim = [{"kind": "value", "ref": "r1.total", "topic": "run_count"}]
+    assert af.check_claims("어제 실패한 실행은 없었습니다.", claim, [runs]) == []
+    plain = {**runs, "data": {"total": 84, "shown": 10, "filtered_status": None}}
+    assert af.check_claims("어제 실행은 없었습니다.", claim, [plain]) != []
+
+
 def test_small_counts_may_be_written_as_korean_number_words() -> None:
     """1~10은 "한 개·두 건·하나"처럼 한글 수사로 써도 통과한다(2026-12-14 로컬: "설치된 스킬은
     한 개입니다"가 r1.total 1로 두 번 거절돼 포기). 다른 값·우연한 글자 겹침은 계속 거절한다."""
