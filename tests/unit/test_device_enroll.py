@@ -560,7 +560,11 @@ def test_wrong_org_approval_binds_approver_org(store: Store, tmp_path) -> None:
         assert r.json()["status"] == "consumed"
 
 
-def test_verify_requires_operator(store: Store, tmp_path) -> None:
+def test_verify_allows_member_viewer(store: Store, tmp_path) -> None:
+    """v2 — 조직 멤버는 역할 무관하게 device verify를 쓸 수 있다.
+
+    멤버가 자기 머신 수집기를 스스로 등록하는 플로우의 핵심 경로다.
+    무세션은 여전히 401이다."""
     _org, _user, sess = _operator(store, org_name="OrgViewer", sub="op-viewer", role="viewer")
     app = _make_app(store, tmp_path)
     with TestClient(app) as c:
@@ -570,9 +574,9 @@ def test_verify_requires_operator(store: Store, tmp_path) -> None:
             "/api/v1/collector/device/verify",
             params={"code": started["user_code"]},
         )
-        assert r.status_code == 403
+        assert r.status_code == 200, r.text
         r = c.post(_VERIFY_PATH, json={"user_code": started["user_code"]})
-        assert r.status_code == 403
+        assert r.status_code == 200, r.text
         # 무세션은 401
         c.cookies.clear()
         r = c.post(_VERIFY_PATH, json={"user_code": started["user_code"]})

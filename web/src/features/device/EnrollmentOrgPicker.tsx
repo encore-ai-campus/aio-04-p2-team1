@@ -29,8 +29,10 @@ export default function EnrollmentOrgPicker({
         onChange={(event) => onChange(event.target.value)}
       >
         {organizations.map((org) => (
-          <option key={org.id} value={org.id} disabled={org.role !== "operator"}>
-            {org.name}{org.role === "operator" ? "" : ` — ${t("enrollmentOrg.unavailable")}`}
+          // 멤버십이 확인된 조직은 역할 무관하게 선택 가능 — device verify가
+          // 멤버 개방이므로 picker도 같은 기준을 따른다(skill-ops-authz-v2 정합).
+          <option key={org.id} value={org.id}>
+            {org.name}
           </option>
         ))}
       </select>

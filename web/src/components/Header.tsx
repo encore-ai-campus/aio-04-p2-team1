@@ -198,12 +198,13 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
       window.location.assign("/");
     }
   };
-  // 설치 스크립트 다운로드는 로그인+operator만 허용한다. 실제 머신 등록은 실행 후 device code 승인으로 완료된다.
+  // 설치 스크립트 다운로드는 조직 멤버(viewer+)면 허용한다 — 스크립트에 credential이
+  // 없고 실제 등록은 device code 승인(멤버 개방)으로 완결된다(skill-ops-authz-v2 정합).
   // /api/v1/me는 세션 전용 — 비로그인·API 키 컨텍스트에서는 버튼을 숨긴다.
   const installRole = account.data?.organizations.find(
     (o) => o.id === account.data?.current_org_id
   )?.role;
-  const canInstall = installRole === "operator";
+  const canInstall = !!installRole;
   const online = !health.error && health.data?.status === "ok";
   const healthLabel = online
     ? t("header.online")
@@ -217,7 +218,7 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
       <button
         className="header-chip install-btn"
         type="button"
-        title={canInstall ? t("header.installHint") : t("header.installOperatorOnly")}
+        title={canInstall ? t("header.installHint") : t("header.installMemberOnly")}
         disabled={!canInstall}
         onClick={() => setInstallOpen(true)}
       >

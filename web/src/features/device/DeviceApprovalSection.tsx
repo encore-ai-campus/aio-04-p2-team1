@@ -47,7 +47,7 @@ function LoginNotice({ kind, code }: { kind: "auth" | "forbidden"; code: string 
  * 인프라 페이지의 섹션으로 렌더링된다(독립 메뉴 없음).
  *
  * 코드는 `#infra?code=...`(또는 구형 `#device?code=...`) 해시 쿼리로 들어오거나
- * 입력 필드로 받는다. 조회는 세션(operator+)이 필요하고, 승인은 요청 org 스코프에
+ * 입력 필드로 받는다. 조회·승인은 조직 멤버 세션이 필요하고, 승인은 요청 org 스코프에
  * 귀속된다. 승인 후 기기는 /device/token으로 커넥터를 만들며 이 화면은 상태만 갱신한다.
  */
 export default function DeviceApprovalSection() {
