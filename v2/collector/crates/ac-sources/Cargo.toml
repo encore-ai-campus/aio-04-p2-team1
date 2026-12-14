@@ -1,0 +1,29 @@
+[package]
+name = "ac-sources"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ac-core = { path = "../ac-core" }
+ac-platform = { path = "../ac-platform" }
+ac-state = { path = "../ac-state" }
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
+thiserror.workspace = true
+regex = "1"
+tracing.workspace = true
+
+# Unix 전용 — O_NOFOLLOW로 심볼릭 링크 파일 열기를 원자적으로 차단.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Windows 전용 — Win32 API로 프로세스·호스트 지표 수집(PowerShell spawn 제거).
+[target.'cfg(windows)'.dependencies]
+sysinfo = "0.33"
+
+[dev-dependencies]
+tempfile.workspace = true

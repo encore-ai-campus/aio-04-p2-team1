@@ -1,0 +1,122 @@
+{
+  "contract_version": "radar-install-v1",
+  "status": "approved_by_user_2026-12-10 (r2); r5 2026-12-11: stages 1, 4-7 implemented (implemented_unverified); approval replacement = approval row recorded from consent (user decision 2026-12-11); team alignment needed before production (R4)",
+  "scope": "A device user picks a Skill from Radar and installs it on any machine in their organization without administrator approval. Flow: pick -> pinned import -> automatic static scan -> user confirmation (personal consent) -> install operation -> collector install -> inventory confirmation in Skill Manager. One Skill folder per request.",
+  "model": {
+    "personal_install": "Self-service install onto any machine in the member's organization (skill-ops-authz-v2: membership, not ownership). Replaces administrator approval with: pinned source, automatic static scan with a block threshold, license display, explicit personal consent, exact digest delivery and post-install inventory confirmation.",
+    "catalog_publication_unchanged": "Service catalog publication (v2 evidence + approver + AGENTCENTER_SKILL_PUBLICATION_V2) stays as is. A personal install never makes a version service_catalog_eligible and never auto-propagates beyond the explicitly consented target machine.",
+    "team_alignment": "Guideline §14 leaves the choice of path and mandatory controls to team agreement; this personal-install policy must be shared with the team before production (R4)."
+  },
+  "principles": [
+    "Self-service removes the administrator, not the checks: pinned commit, static scan, license display, explicit consent, digest verification and post-install re-check stay mandatory",
+    "Any member of the target machine's organization can personally install there (P1) — skill-ops-authz-v2 membership model supersedes the ownership rule",
+    "The legacy Radar skill-action install (unpinned git clone) stays permanently blocked (403)",
+    "Every stage is an explicit user action; nothing advances from a page render; no automatic retry",
+    "Complete only when the next inventory shows the exact consented package digest at the planned folder",
+    "No Skill code is executed during import, scan or install"
+  ],
+  "stages": {
+    "1_pick": {
+      "status": "IMPLEMENTED r3 (implemented_unverified)",
+      "api": "POST /api/v1/radar/install-candidates {repo} (operator+) -> 202 {created, request, status_url} with a job, or 200 with the active request / one completed in the last 10 min (request-level dedupe instead of Idempotency-Key; repo in body because owner/name contains '/'); GET /api/v1/radar/install-candidates?repo= (viewer+, read-only, no GitHub call) -> {request_id, status queued|running|completed|failed, commit_sha, candidates:[{skill_path ('.' for root), folder_name}], truncated, failure_reason, cache_reused}",
+      "impl": "radar/github.py get_head_commit (repo default_branch -> commits/{branch}, 40 hex) + get_tree (git/trees recursive); services/radar_install.py (SKILL.md blobs only, single safe folder segment, no '.'/'..' parents, <= 200, cache by (repo, commit_sha)); store radar_install_candidates (SCHEMA table, no migration number)",
+      "errors": "POST: 404 not_found repo not in Radar, 422 validation_failed; job result: failed + failure_reason github_unavailable (never guessed, no automatic retry) | no_skill_md"
+    },
+    "2_import": {
+      "status": "EXISTS (POST /api/v1/asset-imports, pinned archive + ref=commit_sha + skill_path + radar_repo)",
+      "change": "import job also records the Radar link (skill_review.link_radar_version) for Skill versions"
+    },
+    "3_scan": {
+      "status": "EXISTS (POST /api/v1/scans) — triggered by the flow right after import (explicit step in UI)",
+      "block": "P2 threshold; scan failed/timed_out => blocked (fail closed); completeness partial => shown, allowed only with consent"
+    },
+    "4_personal_consent": {
+      "status": "IMPLEMENTED r4 (implemented_unverified)",
+      "api": "POST /api/v1/skills/personal-installs {asset_version_id, machine_id, skill_source_id, consent:{scan_report_id, risk, license_state, acknowledged:true, license_acknowledged (required when license_state=unknown)}} (viewer+ user session in the machine's organization) -> 201 consent {id, state valid|used|expired, package_sha256, ..., basis personal_install, service_catalog_eligible false}; GET /api/v1/skills/personal-installs/{id} (viewer+, same org, read-only)",
+      "checks": "requester is a member user session of the machine's organization (P1); scan report is the latest completed one for this version and still matches content_hash + RULE_SET_VERSION; risk below P2 threshold; license shown — unknown license needs explicit acknowledgment (P3); request values must equal current server values (CAS, 409 consent_stale)",
+      "record": "table personal_install_consents: id, org, user_id, machine_id, skill_source_id, asset_version_id, package_sha256, scan_report_id, risk, completeness, license_state, acknowledged_at, expires_at (24h, single use), operation_id; audit personal_install_consented",
+      "not": "no skill_evidence rows, no approval ledger entry, no catalog publication",
+      "errors": "403 personal_install_disabled (switch off) | user_session_required | machine_out_of_scope; 404 not_found (machine/version); 409 source_unavailable | not_a_skill | package_unavailable | scan_required | scan_failed (failed/timed_out) | scan_pending | scan_stale | risk_blocked (high/critical/unknown) | consent_stale {current}; 422 validation_failed | consent_required | source_not_allowed (not codex/claude/agents) | license_ack_required",
+      "impl": "services/personal_install.py; table personal_install_consents created by SCHEMA (additive, no migration number); store consume_personal_install_consent(id, operation_id) = single-use CAS for stage 5; config personal_skill_install (AGENTCENTER_PERSONAL_SKILL_INSTALL, default off); risk 'unknown' treated as blocked (fail closed)"
+    },
+    "5_plan_install": {
+      "status": "IMPLEMENTED r5 (implemented_unverified)",
+      "changes": [
+        "install authorization accepts EITHER catalog approval (existing v2) OR a valid unused personal consent bound to (user, machine, source, version digest) — enforced at apply (dispatch.py), command authorize-write (verify_install_authorization) and package delivery (install_package)",
+        "personal path: operation must target exactly one machine (the consent's) and one skill_source_id; created_by must be the consenting user",
+        "targets[] gains skill_source_id (reachable source of that machine, in the collector install allowlist); part of plan_hash",
+        "server returns planned_folder_name (basename of the version's selected_skill_path, single safe segment)",
+        "pre-check: 409 target_exists when the latest inventory already has that name in the source (active or .disabled) — Decision A"
+      ],
+      "api": "POST /api/v1/skills/personal-installs/{consent_id}/operation (operator+, consenting user only) -> 201 {operation_id, operation_status awaiting_approval, plan_hash, expected_version, approval_id, apply_url}; then the user calls the existing POST /api/v1/operations/{id}/apply {expected_version, approval_id}",
+      "impl_r5": [
+        "start_install re-checks owner, scan (latest report = consented one, rules/content match, P2), digest, license, planned_folder_name, reachable source, capability verified_auto, latest machine inventory snapshot; 409 target_exists when the inventory has the folder name in that source (active or disabled)",
+        "one tx: create_operation(install, one target {machine, scope user}, created_by user:<id>) + consume consent (single use CAS) + planned->scanning->awaiting_approval + approval row purpose=apply bound to plan_hash/version, decision approved, decided_by user:<id>, expires_at = consent expiry, scope_snapshot + basis personal_install, consent_id, skill_source_id, planned_folder_name",
+        "the operation_scan job is not used on this path: P2 (medium allowed after consent) is evaluated by the consent re-check instead of is_auto_apply_safe (low only); capability deny-by-default kept",
+        "authorization: consent_for_operation (consent bound to this operation, created_by = consenting user, version, one target = consent machine, not expired, owner/scan/digest re-derived) accepted where catalog eligibility is missing: dispatch apply, verify_install_authorization (claim + authorize-write; package hash check unchanged), install_package",
+        "deviation: skill_source_id and planned_folder_name live on the consent row (1:1 with the operation) instead of operation_targets columns and plan_hash -> no migration number needed; the approval scope_snapshot records them"
+      ]
+    },
+    "6_execute": {
+      "status": "IMPLEMENTED r5 (implemented_unverified)",
+      "changes": [
+        "command carries skill_source_id; collector installs only into AGENTCENTER_SKILL_INSTALL_SOURCES (allowlist of AGENTCENTER_SKILL_DIRS keys; R3 default codex,claude,agents); old single-source env kept as fallback",
+        "R2: installed active (<source>/<name>)",
+        "machine-readable targets[].result.reason (target_exists | source_not_allowed | package_mismatch | write_failed) + result_refs ['skill:<name>']",
+        "one forced inventory sync right after a successful write"
+      ],
+      "impl_r5": [
+        "GET /commands/{id}/package returns skill_source_id for a personal install (absent on the catalog path)",
+        "connector runner: source_dirs allowlist from AGENTCENTER_SKILL_INSTALL_SOURCES (default codex,claude,agents) ∩ AGENTCENTER_SKILL_DIRS keys; a package naming another source -> source_not_allowed (skipped, no write); packages without a source use the legacy AGENTCENTER_SKILL_INSTALL_SOURCE dir (or source_not_allowed when unset)",
+        "after a successful write: one forced inventory sync (sync_once(force=True)) before results",
+        "reason codes target_exists | source_not_allowed | stage_failed | install_failed | authorize refusal code are in the runner outcome and result detail; no new results field (server schema unchanged)",
+        "executor still opt-in: AGENTCENTER_SKILL_INSTALL_SECONDS>0; now also enabled when only the sources allowlist matches"
+      ]
+    },
+    "7_confirm": {
+      "status": "IMPLEMENTED r5 (implemented_unverified)",
+      "what": "verified_installed only when the inventory row (machine, source, planned_folder_name) exists with package_sha256 == consented digest and enabled=true",
+      "states": "awaiting_inventory | verified_installed | inventory_mismatch (manual review, no auto-retry)",
+      "publication_criteria_r7": "2026-12-11 (implemented_unverified): Radar lists Skills whose current scan is completed + complete with risk low OR medium (was low only); high, critical, unknown, partial/uninspected stay hidden; integrity must be verified. Medium is shown as caution and still needs the personal consent (P2). Rules rules-0.3.0: generic_secret ignores placeholders / env references / separator identifiers and is lowered one level in documentation files; private_endpoint in documentation is low; critical secret formats unchanged. License stays informational (F-5). Korean descriptions are a separate job (radar_korean_describe) and never block scanning or publication.",
+      "skill_manager_license": "r6 2026-12-11 (implemented_unverified): GET /api/v1/skills items[].asset_matches[] gains license_state (declared license of the exact-digest matched version, or 'unknown' when undeclared). Display only: not an approval, not a gate; unmatched local Skills have no matches and therefore no license (UI keeps 'not provided').",
+      "skill_manager": "Installed Skill appears with its exact-digest link to the imported version (existing asset_matches), its static inspection (skill-inspection-v1) and 'personal install' basis",
+      "api_r5": "GET /api/v1/skills/personal-installs/{id} and GET /api/v1/skills/personal-installs (own consents) carry install:{state not_started | <operation status> | awaiting_inventory | verified_installed | inventory_mismatch, operation_id, operation_status}; verified only when an inventory row (machine, source, planned_folder_name) has package_sha256 == consented digest and enabled"
+    }
+  },
+  "status_api": "r5: replaced by the consent-based reads above (the stepper keeps consent_id; list endpoint for resume). GET /api/v1/radar/install-status not implemented.",
+  "rollout": {
+    "switch": "AGENTCENTER_PERSONAL_SKILL_INSTALL=1 (server, default off) + collector install executor enabled with AGENTCENTER_SKILL_INSTALL_SOURCES",
+    "R4": "Enable in production only after Freebuff verification and team approval; catalog gate AGENTCENTER_SKILL_PUBLICATION_V2 unchanged"
+  },
+  "unchanged": [
+    "Legacy Radar skill-actions install 403; local ops install_git/upload 403",
+    "Decision A: target_exists refusal; update = new commit -> new import/scan/consent -> delete + install",
+    "Catalog publication rules and service_catalog_eligible semantics"
+  ],
+  "ui_handoff_codex": [
+    "Radar detail 'Install' opens a stepper: pick folder -> import -> scan -> review summary + consent -> choose own device + source -> install -> confirm",
+    "Consent screen shows commit, folder, scan risk/findings, completeness, license (unknown highlighted), install path and that no administrator reviewed it",
+    "Only machines owned by the user are selectable; others show the reason",
+    "Completion only on verified_installed; awaiting_inventory is pending; no POST on render, no auto-retry"
+  ],
+  "storage": "radar_install_candidates (implemented r3: created by SCHEMA, additive, no migration number); personal_install_consents; operation_targets + skill_source_id, planned_folder_name (additive; migration number after 22, coordinate with origin/khj)",
+  "tests_planned": [
+    "candidates pinned sha + SKILL.md dirs only; github failure not guessed",
+    "consent: non-owner 403; stale scan/rules 409; P2 threshold; P3 unknown license ack; single use; expiry",
+    "authorization: personal consent accepted at apply/authorize-write/package only for its own user+machine+source+digest; other machines refused; catalog path unchanged",
+    "plan: source allowlist, target_exists pre-check, planned_folder_name",
+    "executor: reason codes, no overwrite, active install, one post-install sync",
+    "confirm: verified only on exact digest; mismatch -> manual review",
+    "legacy radar install still 403; service_catalog_eligible stays false after personal install"
+  ],
+  "decisions": {
+    "R1": "Self-service personal install by the device user, no administrator approval (user, 2026-12-10)",
+    "R2": "Install active",
+    "R3": "User picks among allowed sources codex, claude, agents",
+    "R4": "Production enablement only after Freebuff verification + team approval",
+    "P1": "Machine owner only (machines.owner_user_id == requester); machines without an owner must be assigned one first",
+    "P2": "Block risk high and critical; medium/low shown and installable after consent; scan failed/timed_out always blocked",
+    "P3": "Unknown license allowed only with explicit acknowledgment (highlighted)",
+    "decided": "user, 2026-12-10"
+  }
+}

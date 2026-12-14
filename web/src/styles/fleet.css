@@ -1,0 +1,33 @@
+/* 머신 태그·OS 배지·플릿 스트립 */
+.machine-tag { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.machine-tag .os-badge { flex: none; }
+.os-badge { display: inline-block; padding: 0 6px; border: 1px solid #3a5568; border-radius: 9px; font-size: 10px; font-style: normal; line-height: 15px; color: #9fb8c8; background: rgba(255,255,255,0.03); }
+.os-badge.macos { color: #c8d5df; border-color: #526a77; }
+.os-badge.windows { color: #9fd0ff; border-color: #2b5f8a; }
+.os-badge.linux { color: #ffd9a0; border-color: #8a5a1e; }
+.machine-filter select,
+.org-filter select { background: transparent; border: 0; color: inherit; font: inherit; max-width: 140px; }
+.machine-filter select:focus,
+.org-filter select:focus { outline: 1px solid var(--cyan); border-radius: 4px; }
+.fleet-strip { display: flex; gap: 10px; overflow-x: auto; padding: 10px 14px; scrollbar-width: thin; }
+.fleet-card { flex: 0 0 180px; display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--outline-variant); border-radius: 10px; background: var(--surface-container); font-size: 12px; }
+.fleet-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fleet-card-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.fleet-card-meta { display: flex; align-items: center; gap: 8px; }
+.fleet-card-meta .pill { padding: 0 7px; font-size: 11px; line-height: 15px; }
+.fleet-card small { color: var(--muted); }
+
+/* 넓은 데이터 표는 중간 폭에서 열을 구겨 넣지 않는다 — 헤더는 한 줄,
+   표는 최소 폭을 유지하고 패널 본문이 가로 스크롤한다. */
+.usage-table th { white-space: nowrap; }
+.panel-body:has(.usage-table) { scrollbar-width: thin; }
+@media (min-width: 761px) {
+  .panel-body:has(.usage-table) { overflow-x: auto; }
+  /* 2열 상세 FieldTable까지 강제 스크롤되지 않도록, 헤더가 5개 이상인
+     다열 표에만 최소 폭을 준다. */
+  .panel-body:has(.usage-table th:nth-child(5)) .usage-table { min-width: 640px; }
+}
+@media (max-width: 760px) {
+  .usage-table th { white-space: normal; }
+  .panel-body:has(.usage-table) .usage-table { min-width: 0; }
+}

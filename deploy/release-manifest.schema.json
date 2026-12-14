@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentcenter.local/schemas/release-manifest.schema.json",
+  "title": "agentcenter release manifest",
+  "description": "이미지 digest·schema 호환성·어댑터 버전을 하나로 묶는 릴리스 manifest (16 §3, FR-OPS-005)",
+  "type": "object",
+  "required": ["release_id", "created_at", "git_commit", "images", "schema_revision", "config_schema"],
+  "properties": {
+    "release_id": {"type": "string", "description": "semver 또는 릴리스 태그"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "git_commit": {"type": "string", "description": "빌드 커밋 SHA"},
+    "built_by": {"type": "string", "description": "빌드·검수자 식별자"},
+    "images": {
+      "type": "object",
+      "required": ["api", "worker"],
+      "properties": {
+        "api": {"$ref": "#/$defs/image"},
+        "worker": {"$ref": "#/$defs/image"}
+      },
+      "additionalProperties": false
+    },
+    "schema_revision": {
+      "type": "string",
+      "description": "migration 완료 후 schema_migrations 최신 name (ops/migrate.py 출력)"
+    },
+    "config_schema": {
+      "type": "integer",
+      "description": "ops/secrets.py·config 계약 버전 — ops/backup.py CONFIG_SCHEMA_VERSION과 동일 체계"
+    },
+    "adapter_versions": {
+      "type": "object",
+      "description": "capability 어댑터별 계약 버전",
+      "additionalProperties": {"type": "string"}
+    },
+    "verification": {
+      "type": "object",
+      "description": "검수 증거 참조 — UT/IT/UI 결과 문서 경로·판정",
+      "properties": {
+        "unit": {"type": "string"},
+        "integration": {"type": "string"},
+        "ui": {"type": "string"},
+        "it023": {"type": "string"}
+      }
+    }
+  },
+  "$defs": {
+    "image": {
+      "type": "object",
+      "required": ["ref", "digest"],
+      "properties": {
+        "ref": {"type": "string", "description": "레지스트리 태그"},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "불변 이미지 digest — 태그 재지정으로 내용이 바뀌지 않게 한다"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,31 @@
+{
+  "contract_version": "skill-registration-v1",
+  "scope": "Backend only; inspection intake is not service publication",
+  "identity": {
+    "content_hash": "Existing archive-bytes SHA-256; unchanged scanner binding",
+    "manifest.skill_package": "Track A skill-package-content-v1; ordered relative path, size and file SHA-256 inventory",
+    "package_root": "Remove only a common archive wrapper; require root SKILL.md; hash every remaining file",
+    "manifest.provenance": ["source_url", "final_url", "source_ref", "archive_sha256"],
+    "source_ref": "Full 40-hex commit required for future publication; an intake label is not verified provenance",
+    "exact_duplicates": "Organization-scoped version references; policy, hash and entire inventory must match",
+    "semantic_similarity": "Candidate retrieval only; never exact duplication"
+  },
+  "publication": {
+    "service_catalog_eligible": false,
+    "registration_state": "blocked",
+    "required_future_evidence": ["Verified source commit and package hash", "Complete current security reports bound to package", "Approved license decision", "Durable service approval"],
+    "promotion_endpoint": null,
+    "upstream_flags_are_authority": false,
+    "mock_or_replay_can_authorize": false
+  },
+  "api": {
+    "GET /api/v1/assets": "Inspection inventory; Skill responses include server-derived registration status",
+    "GET /api/v1/assets/{id}": "Skill version inspection history and organization-scoped exact duplicate references; hash matches do not grant approval",
+    "GET /api/v1/assets?service_catalog=true": "Published catalog only; currently empty",
+    "POST /api/v1/radar/repos/{repo}/skill-actions": "Install denied with 403 skill_registration_blocked; scan/delete contracts retained",
+    "POST /api/v1/skills/ops": "install_git/upload denied with 403; other existing operations retained",
+    "claim": "Previously queued installs are also denied",
+    "POST /api/v1/operations/{id}/apply": "Skill install denied before command/outbox creation even with operation approval"
+  },
+  "limits": ["No DB migration or backfill", "No live collection/scanner/model validation", "No physical cross-origin package deduplication", "No approved publication path yet"]
+}

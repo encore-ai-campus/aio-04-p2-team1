@@ -1,0 +1,45 @@
+run_id = "20261203T081354Z-8f00cfca"
+timestamp = "2026-12-03T08:13:54+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-low"
+source = "Antigravity CLI 1.5.22 (headless stream-json, --continue)"
+model = "gemini-4-hydrogen-low"
+state = "completed"
+reply_ok = true
+detail = "Same conversation_id bbe51451-a6b5-4d58-a2c8-a0c688aeb946 across 3 invocations. result.usage is per-invocation, not session-cumulative: input_tokens grows with context (10919->13202->15496) rather than summing prior turns. cache_read_tokens grows (0->8870->17974). Summing per-turn usage does not double-count billed tokens, but each turn re-sends full context so input stays large."
+tokens = null
+turns = [
+  {
+    "num_turns": 1,
+    "input_tokens": 10919,
+    "output_tokens": 18,
+    "thinking_tokens": 16,
+    "cache_read_tokens": 0,
+    "total_tokens": 10937
+  },
+  {
+    "num_turns": 2,
+    "input_tokens": 13202,
+    "output_tokens": 57,
+    "thinking_tokens": 53,
+    "cache_read_tokens": 8870,
+    "total_tokens": 13259
+  },
+  {
+    "num_turns": 3,
+    "input_tokens": 15496,
+    "output_tokens": 73,
+    "thinking_tokens": 67,
+    "cache_read_tokens": 17974,
+    "total_tokens": 15569
+  }
+]
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

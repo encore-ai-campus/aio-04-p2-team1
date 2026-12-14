@@ -1,0 +1,208 @@
+run_id = "20261203T102834Z-a6d876b9"
+timestamp = "2026-12-03T10:28:34+00:00"
+provider = "chatgpt"
+requested_model = "undisclosed-model"
+source = "ChatGPT web (logged-in, backend-api)"
+model = "gpt-6-2-thinking"
+resolved_model_slug = "gpt-6-2-thinking"
+state = "completed"
+reply_ok = true
+reply_text = "OK"
+finish_details = {
+  "type": "stop",
+  "stop_tokens": [
+    200002
+  ]
+}
+request_id = "10d5f41a-2ccf-4b3d-bad5-d6017433a632"
+turn_id = "8d059edb-ae0f-4c40-b8da-691142ba232a"
+conversation_id = "6b114340-c278-83ee-add8-db3ce7cc6866"
+plan_type = "team"
+tokens = {
+  "input": null,
+  "uncached_input": null,
+  "output": null,
+  "thinking": null,
+  "cached_input": null,
+  "cache_write": null,
+  "total": null
+}
+tokens_note = "backend-api conversation metadata exposes no per-request token usage fields."
+quota = {
+  "rate_limit": {
+    "allowed": true,
+    "limit_reached": false,
+    "primary_window": {
+      "used_percent": 26,
+      "limit_window_seconds": 18000,
+      "reset_after_seconds": 9599,
+      "reset_at": 1796303140
+    },
+    "secondary_window": {
+      "used_percent": 4,
+      "limit_window_seconds": 604800,
+      "reset_after_seconds": 596399,
+      "reset_at": 1796889940
+    }
+  },
+  "credits": {
+    "has_credits": false,
+    "unlimited": false,
+    "overage_limit_reached": false,
+    "balance": null,
+    "approx_local_messages": null,
+    "approx_cloud_messages": null
+  },
+  "model_usage": {
+    "gpt-6-astra": {
+      "available": true,
+      "available_at": null,
+      "credits_would_enable": false
+    }
+  }
+}
+detail = "Fresh logged-in web collection via backend-api conversation + wham/usage."
+status = "passed"
+schema_version = "1.0"
+http_status = null
+finish_reason = null
+response_id = null
+request_trace_id = null
+request_trace_source = null
+quota_before = null
+quota_after = null
+raw_response_file = "C:\\TeamProject_2\\agentcenter\\verification_logs\\chatgpt\\undisclosed-model\\2026-12-03\\20261203T102834Z-a6d876b9-raw.json"
+execution_environment = {
+  "collector_machine": null,
+  "collector_os": null,
+  "surface": null,
+  "client": null,
+  "mode": null,
+  "browser": null,
+  "client_version": null
+}
+model_info = {
+  "requested": "undisclosed-model",
+  "observed": "gpt-6-2-thinking",
+  "display_name": null,
+  "reasoning_level": null,
+  "observation_source": null
+}
+usage_info = {
+  "scope": "unknown",
+  "source": "ChatGPT web (logged-in, backend-api)",
+  "input_includes_cache": null,
+  "output_includes_thinking": null,
+  "note": "backend-api conversation metadata exposes no per-request token usage fields."
+}
+quota_info = {
+  "scope": null,
+  "note": null
+}
+error_info = {
+  "message": null,
+  "provider_status": null,
+  "http_status": null,
+  "retryable": null
+}
+cost_info = {
+  "estimated_usd": null,
+  "billed_usd": null,
+  "pricing_basis": null
+}
+identifiers = {
+  "run_id": "20261203T102834Z-a6d876b9",
+  "batch_id": null,
+  "conversation_id": "6b114340-c278-83ee-add8-db3ce7cc6866",
+  "response_id": null,
+  "request_id": "10d5f41a-2ccf-4b3d-bad5-d6017433a632",
+  "request_trace_id": null
+}
+timing = {
+  "recorded_at": "2026-12-03T10:28:34+00:00",
+  "started_at": null,
+  "completed_at": null,
+  "duration_seconds": null
+}
+reply_info = {
+  "matches_expected": true,
+  "text": "OK",
+  "finish_reason": null
+}
+evidence = {
+  "url": null,
+  "raw_response_file": "C:\\TeamProject_2\\agentcenter\\verification_logs\\chatgpt\\undisclosed-model\\2026-12-03\\20261203T102834Z-a6d876b9-raw.json",
+  "scope": null
+}
+checks = {
+  "state_completed": true,
+  "reply_ok": true,
+  "model_observed": true,
+  "tokens_collected": false,
+  "quota_collected": true
+}
+collection_results = {
+  "model": {
+    "status": "observed",
+    "value": "gpt-6-2-thinking",
+    "source": "ChatGPT web (logged-in, backend-api)",
+    "reason": null
+  },
+  "client": {
+    "status": "not_observed",
+    "value": null,
+    "source": "ChatGPT web (logged-in, backend-api)",
+    "reason": "No value was supplied by this collector."
+  },
+  "state": {
+    "status": "observed",
+    "value": "completed",
+    "source": "ChatGPT web (logged-in, backend-api)",
+    "reason": null
+  },
+  "tokens": {
+    "status": "not_observed",
+    "value": null,
+    "source": "ChatGPT web (logged-in, backend-api)",
+    "reason": "No value was supplied by this collector."
+  },
+  "remaining_quota": {
+    "status": "partial",
+    "value": {
+      "rate_limit": {
+        "allowed": true,
+        "limit_reached": false,
+        "primary_window": {
+          "used_percent": 26,
+          "limit_window_seconds": 18000,
+          "reset_after_seconds": 9599,
+          "reset_at": 1796303140
+        },
+        "secondary_window": {
+          "used_percent": 4,
+          "limit_window_seconds": 604800,
+          "reset_after_seconds": 596399,
+          "reset_at": 1796889940
+        }
+      },
+      "credits": {
+        "has_credits": false,
+        "unlimited": false,
+        "overage_limit_reached": false,
+        "balance": null,
+        "approx_local_messages": null,
+        "approx_cloud_messages": null
+      },
+      "model_usage": {
+        "gpt-6-astra": {
+          "available": true,
+          "available_at": null,
+          "credits_would_enable": false
+        }
+      }
+    },
+    "source": "ChatGPT web (logged-in, backend-api)",
+    "reason": "Quota data was supplied; its scope and remaining units require interpretation."
+  }
+}
+

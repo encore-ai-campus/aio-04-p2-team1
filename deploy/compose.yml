@@ -1,0 +1,285 @@
+# agentcenter 중앙 배포 compose — 16_배포_설치_가이드 §3 제안 구조의 구현.
+#
+# 서비스: api / worker / postgres / migration(일회) / ops(일회, profile) / proxy(TLS).
+# Redis·Celery·Langfuse는 필수 의존성이 아니다(FR-OPS-001).
+#
+# 사용:
+#   cp deploy/.env.example deploy/.env   # 값 채우기 — 비밀 원문 금지, _FILE 참조 사용
+#   docker compose -f deploy/compose.yml --env-file deploy/.env config   # 구조 검증
+#   docker compose -f deploy/compose.yml --env-file deploy/.env up -d postgres
+#   docker compose -f deploy/compose.yml --env-file deploy/.env run --rm migration
+#   docker compose -f deploy/compose.yml --env-file deploy/.env up -d proxy api worker
+#   # 백업/복원 일회 작업은 ops 프로필 서비스로 — 앱과 동일 env·비밀·볼륨:
+#   docker compose -f deploy/compose.yml --env-file deploy/.env --profile ops \
+#     run --rm ops python -m agentcenter.ops.backup /backups/<dir> --encrypt
+#
+# 비밀 주입: *_FILE 변수는 호스트의 제한 파일 경로를 가리킨다. 컨테이너는
+# /run/secrets/* 또는 배포 전용 볼륨을 통해 읽는다(scripts/deploy.sh 참조).
+#
+# env 계약: x-app-env에는 "비밀 아닌" 공통 변수만 둔다. *_FILE 비밀 참조는
+# 각 서비스가 실제로 사용하는 것만 environment에 추가한다 — 마운트되지
+# 않은 시크릿 파일을 가리키는 _FILE 변수는 apply_contract_env()가
+# fail-closed로 기동을 막는다(ops/secrets.py).
+
+name: agentcenter
+
+x-app-env: &app-env
+  # ---- 설정 계약 (16 §4) — 비밀은 전부 _FILE 참조 ----
+  AGENTCENTER_MODE: release            # 운영 필수 — debug 경로 차단
+  AGENTCENTER_ENV: production          # 환경 구분 계약 변수
+  AGENTCENTER_PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL required}
+  AGENTCENTER_PUBLIC_HOSTS: ${PUBLIC_HOSTS:-}
+  AGENTCENTER_ARTIFACT_ROOT: /data/artifacts
+  # 복구 제어 저장소 — DB와 분리된 공유 rw 마운트(./control 호스트 디렉터리).
+  # api/worker/ops가 같은 파일을 읽고, restore 절차가 bump한다. 재기동 없이
+  # 체크 시점에 재읽으므로 복원 후 epoch 전환이 즉시 전파된다(15 §7).
+  AGENTCENTER_RECOVERY_EPOCH_FILE: /data/control/recovery_epoch
+  # 삭제표식 저장소 — artifact 볼륨과 분리된 같은 제어 마운트(15 §5).
+  AGENTCENTER_DELETION_MARKER_PATH: /data/control/deletion_markers.jsonl
+  # XFF 신뢰 대역 — edge 네트워크(proxy) 출발지만 forwarded 헤더를 신뢰한다.
+  AGENTCENTER_FORWARDED_ALLOW_IPS: 10.42.0.0/24
+  OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?OIDC_ISSUER_URL required}
+  OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?OIDC_CLIENT_ID required}
+  SECRET_KEY_REFERENCE: ${SECRET_KEY_REFERENCE:?SECRET_KEY_REFERENCE required}
+  ALLOWED_SOURCE_HOSTS: ${ALLOWED_SOURCE_HOSTS:-}
+  # 분석 한도 (16 §4) — 파일럿 전 필수 수치. 초과 시 명시적 제한.
+  ANALYSIS_MAX_BYTES: ${ANALYSIS_MAX_BYTES:-4194304}
+  ANALYSIS_MAX_FILES: ${ANALYSIS_MAX_FILES:-2000}
+  ANALYSIS_TIMEOUT_SECONDS: ${ANALYSIS_TIMEOUT_SECONDS:-300}
+  MODEL_CALL_LIMIT: ${MODEL_CALL_LIMIT:-20}
+  MODEL_COST_BUDGET: ${MODEL_COST_BUDGET:-1.0}
+
+x-app-image: &app-image
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.api
+
+services:
+  postgres:
+    # pgvector 포함 PostgreSQL 16 — 대화 임베딩 검색용(1209-SV02/SV05).
+    # 기존 pgdata 볼륨과 호환(같은 16 메이저). 교체 전 백업 필수.
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-agentcenter}
+      POSTGRES_USER: ${POSTGRES_USER:-agentcenter_migrate}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    # 외부 포트 차단 — 같은 compose 네트워크에서만 접근한다(16 §3).
+    # Docker socket·호스트 루트·사용자 홈은 마운트하지 않는다.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  migration:
+    <<: *app-image
+    # 배포 시 일회 실행 — 성공해야 api/worker가 기동한다(16 §6-4).
+    # Store 접속 시 스키마+멱등 마이그레이션이 자동 적용된다.
+    # depends_on(service_completed_successfully) 덕분에 `up -d api worker`도
+    # migration 완료를 자동으로 기다린다 — 명시 실행은 deploy.sh가 담당.
+    # 필요 비밀은 migration DB 역할뿐 — 앱/OIDC/암호화 비밀은 주입하지 않는다.
+    command: ["python", "-m", "agentcenter.ops.migrate"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      # migration 전용 DB 역할 — 앱 DSN과 분리(16 §4)
+      DATABASE_URL_MIGRATE_FILE: /run/secrets/database_url_migrate
+    secrets:
+      - database_url_migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    restart: "no"
+
+  api:
+    <<: *app-image
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      # 이 서비스가 실제로 쓰는 비밀만 _FILE 참조로 주입한다.
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
+      SESSION_SIGNING_KEY_FILE: /run/secrets/session_signing_key
+      # MODEL_API_KEY는 선택 — 파일이 비어 있으면 미설정으로 취급된다
+      # (ops/secrets.py _OPTIONAL_FILE_LOGICALS). 시크릿 파일은 존재해야
+      # 하므로 미사용 시 빈 파일을 둔다(scripts/deploy.sh가 보장).
+      MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      # 프로덕션 암호화 키 — enforce_production_secrets 계약(AGENTCENTER_
+      # ENCRYPTION_KEY로 해석). 평문 키 env는 주입하지 않는다.
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+    secrets:
+      - database_url_app
+      - oidc_client_secret
+      - session_signing_key
+      - model_api_key
+      - encryption_key
+    volumes:
+      # artifact blob — 익명 임시 볼륨 금지, 재생성 시 제거 금지(16 §3)
+      - artifacts:/data/artifacts
+      # recovery_epoch·deletion_markers 제어 저장소 — DB와 분리된 공유 마운트
+      - ${CONTROL_DIR:-./control}:/data/control
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      - edge
+    # 외부 직접 노출 금지 — proxy만 edge에 연결한다.
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health/live',timeout=4).status==200 else 1)\"",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.worker
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      # 분석 격리 임시영역 — 컨테이너 로컬, 호스트 마운트 없음
+      AGENTCENTER_WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-5}
+      # worker가 쓰는 비밀만 — OIDC·세션 서명 키는 api 전용.
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      MODEL_API_KEY_FILE: /run/secrets/model_api_key
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+    secrets:
+      - database_url_app
+      - model_api_key
+      - encryption_key
+    volumes:
+      - artifacts:/data/artifacts:ro   # 결과 참조는 읽기 전용 — 쓰기는 analysis 임시영역
+      # recovery_epoch·deletion_markers 제어 저장소 — api와 동일 파일
+      - ${CONTROL_DIR:-./control}:/data/control
+    deploy:
+      resources:
+        limits:
+          cpus: "${WORKER_CPU_LIMIT:-2.0}"
+          memory: ${WORKER_MEMORY_LIMIT:-2G}
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      # egress — 모델 API 등 외부 엔드포인트 전용 경로. internal은
+      # internal:true라 외부 도달이 불가하므로 worker만 여기에 연결한다.
+      # DB(postgres)·artifact는 internal에만 존재해 egress 경로로 새지
+      # 않는다. 이 경로의 목적지는 모델 엔드포인트로 제한하는 것이
+      # 운영 방화벽 정책이다(네트워크 분리 수준의 최소 격리).
+      - egress
+
+  # ops — 백업·복원·epoch 관리 일회 작업. `up` 대상이 아니라
+  # `compose --profile ops run --rm ops ...`로만 실행한다(16 §4-5).
+  # 앱과 동일한 env·비밀·볼륨을 공유해 호스트/컨테이너 간 env 불일치를
+  # 없앤다 — DATABASE_URL_MIGRATE는 백업의 DB 읽기 전용 역할.
+  ops:
+    <<: *app-image
+    profiles: ["ops"]
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *app-env
+      DATABASE_URL_FILE: /run/secrets/database_url_app
+      DATABASE_URL_MIGRATE_FILE: /run/secrets/database_url_migrate
+      ENCRYPTION_KEY_FILE: /run/secrets/encryption_key
+      # 백업 집합 암호화 키 (--encrypt 사용 시 필수, 선택 비밀 계약)
+      BACKUP_ENCRYPTION_KEY_FILE: /run/secrets/backup_encryption_key
+      AGENTCENTER_BACKUP_ENCRYPTION_KEY_REF: ${BACKUP_ENCRYPTION_KEY_REF:-}
+    secrets:
+      - database_url_app
+      - database_url_migrate
+      - encryption_key
+      - backup_encryption_key
+    volumes:
+      - artifacts:/data/artifacts
+      - ${CONTROL_DIR:-./control}:/data/control
+      # 백업 산출물 — 호스트 backups/ 디렉터리와 동일 위치
+      - ${BACKUP_HOST_DIR:-./backups}:/backups
+    networks:
+      - internal
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?PUBLIC_DOMAIN required}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL required}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - edge
+
+networks:
+  internal:
+    internal: true   # 외부 egress 차단 — DB·artifact·비밀은 내부 전용
+  edge:
+    # proxy↔api만 연결. postgres/worker는 internal에만 존재.
+    # XFF 신뢰 대역(AGENTCENTER_FORWARDED_ALLOW_IPS)과 일치시킨다.
+    ipam:
+      config:
+        - subnet: 10.42.0.0/24
+  egress:
+    # worker의 외부 엔드포인트 전용 경로 — internal과 분리된 일반 브리지.
+    # 목적지 제한(모델 API)은 호스트 방화벽/egress 프록시 정책으로 적용한다.
+
+volumes:
+  pgdata:
+  artifacts:          # 재생성 시 제거 금지 — 백업 대상
+  caddy_data:
+  caddy_config:
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:-./secrets}/postgres_password
+  database_url_migrate:
+    file: ${SECRETS_DIR:-./secrets}/database_url_migrate
+  database_url_app:
+    file: ${SECRETS_DIR:-./secrets}/database_url_app
+  oidc_client_secret:
+    file: ${SECRETS_DIR:-./secrets}/oidc_client_secret
+  session_signing_key:
+    file: ${SECRETS_DIR:-./secrets}/session_signing_key
+  model_api_key:
+    file: ${SECRETS_DIR:-./secrets}/model_api_key
+  encryption_key:
+    file: ${SECRETS_DIR:-./secrets}/encryption_key
+  backup_encryption_key:
+    file: ${SECRETS_DIR:-./secrets}/backup_encryption_key

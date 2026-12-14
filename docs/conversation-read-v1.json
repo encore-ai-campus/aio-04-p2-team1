@@ -1,0 +1,61 @@
+{
+  "contract_version": "conversation-read-v1",
+  "status": "r1 2026-12-14 implemented (server-enforced, unit-tested: tests/unit/api/test_conversation_read.py)",
+  "scope": "Read-only exposure of collected conversation content (conversation_turns, ingested via POST /api/v1/conversations/turns) to the web UI: session history (세션내역) detail and the monitoring center (관제센터) recent-conversation panel. Ingestion is unchanged.",
+  "rule": {
+    "who": "Organization endpoint principals via require_org(min_role=viewer): session users and API keys (operator-equivalent). Unauthenticated requests are 401 by the auth middleware; connector credentials are rejected (403).",
+    "org_boundary": "Every query is bound to the caller's current organization. A session_id from another organization returns 404 not_found (existence is never distinguished). Recent mode never includes other organizations' turns.",
+    "content_visibility": "Conversation text is content, not metadata — skill-ops-authz-v2 read_privacy_unchanged applies. Same rule as the assistant conversation tools (runtime/conversation/queries.py): operator role (incl. promoted users.role=admin, API keys) reads all turns in the organization; other members (viewer, approver) read only turns collected from machines they own (machines.owner_user_id == user, resolved via the turn's connector).",
+    "foreign_session": "A non-operator requesting a same-org session whose agent's machine they do not own gets 200 {items: [], next_cursor: null, restricted: true}. Session metadata stays org-wide via GET /api/v1/sessions.",
+    "retention": "Turns with expires_at <= now are never returned (30-day retention from last session update, settings.conversation_retention_days; physical purge by purge_expired_conversation_turns is unchanged).",
+    "redaction": "Text is returned as stored — already secret-redacted at ingestion (redaction.redact_secrets). Tool execution results are never stored, so never returned.",
+    "audit": "Each allowed read writes one conversation_turns_read audit row (decision allowed|restricted, details: session_id, count). Conversation text is never written to audit or access logs."
+  },
+  "endpoints": {
+    "GET /api/v1/conversations/turns": {
+      "query": {
+        "session_id": "optional internal agent_sessions.id (max 128). Present → session mode; absent → recent mode.",
+        "limit": "integer >= 1, clamped to 50. Default 50 (session) / 20 (recent). Non-integer or < 1 → 422 invalid_limit.",
+        "cursor": "opaque next_cursor from the previous page. Malformed → 422 invalid_cursor."
+      },
+      "session_mode": "Turns of one session ordered (turn_no, id) ASC, full text.",
+      "recent_mode": "Organization's latest turns ordered (updated_at, id) DESC; each text field truncated to a 300-char preview + '…'.",
+      "response_200": {
+        "items": "array of turn objects",
+        "next_cursor": "string | null",
+        "restricted": "boolean (true only in session mode when content is withheld)"
+      },
+      "errors": {
+        "401": "unauthenticated",
+        "403": "no organization context / connector credential",
+        "404": "session_id not found in the caller's organization",
+        "422": "invalid_limit | invalid_cursor"
+      }
+    }
+  },
+  "turn_object": {
+    "id": "string",
+    "agent_session_id": "string (internal session id)",
+    "turn_no": "integer",
+    "status": "complete | aborted | no_final | incomplete_tool | no_final_incomplete_tool | in_progress",
+    "occurred_at": "string (collector-reported, may be empty)",
+    "updated_at": "string (server ISO time)",
+    "session_title": "string",
+    "client_name": "string",
+    "machine_id": "string",
+    "user_text": "string",
+    "commentary_text": "string",
+    "final_answer_text": "string"
+  },
+  "ui_acceptance": {
+    "session_detail": "web/src/features/sessions/ConversationTurns.tsx SessionConversation in the SessionsPage detail panel: user bubble (right), progress note, agent bubble (left); empty state; restricted notice; cursor pager.",
+    "monitoring_center": "RecentConversations panel on the dashboard (App.tsx) below the work table, 10 latest previews, 60s polling, hidden on 401/403.",
+    "xss": "Text is rendered only as React text nodes (no dangerouslySetInnerHTML, no markdown HTML); white-space: pre-wrap.",
+    "i18n": "conv.* keys in web/src/i18n/ko.ts and en.ts."
+  },
+  "unchanged_policy": [
+    "POST /api/v1/conversations/turns ingestion, idempotency and redaction",
+    "30-day retention and purge job",
+    "skill-ops-authz-v2 team-trust mutation model (this contract is read-only content access)"
+  ]
+}

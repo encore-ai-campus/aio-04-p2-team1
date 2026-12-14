@@ -1,0 +1,1125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentCenter · 모델 검증 결과</title>
+<style>
+:root {color-scheme: dark; --bg:#071019; --panel:#101e2c; --line:#274857; --text:#e7f4fb;
+         --muted:#a1b8c5; --cyan:#56e2ec; --green:#70ebbd; --yellow:#ffd181; --red:#ffa9b0;}
+* {box-sizing:border-box}
+body {margin:0;color:var(--text);font:15px/1.5 "Malgun Gothic", "Segoe UI", sans-serif;
+      background: radial-gradient(ellipse at 80% 0%, #133444 0, transparent 34%), var(--bg)}
+main {width:min(1320px, 100% - 48px);margin:0 auto;padding:32px 0 48px}
+header {display:flex;justify-content:space-between;align-items:flex-end;gap:20px;
+         border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px}
+h1,h2,h3,p {margin:0} h1 {font-size:clamp(24px,4vw,38px);line-height:1.15}
+h2 {font-size:20px} h3 {margin-top:14px;font-size:15px} header strong {color:var(--cyan)}
+.meta {color:var(--muted);text-align:right;font-size:13px;overflow-wrap:anywhere}
+.actions {margin-top:6px} a {color:var(--cyan)} a:focus-visible,summary:focus-visible {outline:2px solid var(--cyan)}
+.overview {display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+.metric,.panel {background:linear-gradient(150deg,#142635,var(--panel));border:1px solid var(--line);border-radius:12px}
+.metric {padding:13px 16px;border-top-color:#3c9ca8} .metric span {color:var(--muted)}
+.metric strong {display:block;color:var(--cyan);font-size:29px;font-variant-numeric:tabular-nums}
+.results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr));gap:16px;align-items:start}
+.panel {padding:17px;min-width:0}
+.panel-head {display:flex;align-items:center;justify-content:space-between;gap:10px;
+              padding-bottom:10px;border-bottom:1px solid var(--line)}
+.badge {border:1px solid currentColor;border-radius:999px;padding:3px 10px;font-size:12px;white-space:nowrap}
+.pass {color:var(--green)} .fail {color:var(--red)} .skip {color:var(--yellow)} .unknown {color:#b7b5ff}
+.note,.muted {color:var(--muted);font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+.note {border-left:2px solid #49818f;padding-left:9px}
+table {width:100%;border-collapse:collapse;font-size:13px}
+th,td {padding:7px 5px;border-bottom:1px solid #263c4b;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.fields th {width:42%;color:var(--muted);font-weight:500}
+.quota-table th {color:var(--cyan);font-weight:600} .table-wrap {overflow-x:auto}
+details {margin-top:15px;border-top:1px solid var(--line);padding-top:9px}
+summary {color:var(--cyan);cursor:pointer;font-size:13px} pre {margin:10px 0 0;background:#08131d;padding:10px;
+       border-radius:8px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px) {main {width:calc(100% - 24px);padding-top:18px} header {display:block}
+ .meta {margin-top:10px;text-align:left} .overview {grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body><main>
+<header><div><strong>AgentCenter</strong><h1>모델 검증 결과</h1></div>
+<div class="meta"><div>실행 ID <code>20261203T064034Z-5b03bdc1-b4ad</code></div><div>2026-12-03T06:40:34+00:00</div>
+<div class="actions"><a href="20261203T064034Z-5b03bdc1-b4ad.txt">텍스트 로그 열기</a></div></div></header>
+<section class="overview" aria-label="검증 요약"><div class='metric'><span>검증 대상</span><strong>29</strong></div><div class='metric'><span>통과</span><strong>22</strong></div><div class='metric'><span>실패</span><strong>3</strong></div><div class='metric'><span>건너뜀</span><strong>0</strong></div><div class='metric'><span>미확인</span><strong>4</strong></div></section>
+<div class="results"><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6.2-sol</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6.2-sol</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:40:34+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>19202</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>15488</td></tr><tr><th scope='row'>합계 토큰</th><td>19207</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>50</td><td>50</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>51</td><td>49</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-b4ad&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:40:34+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6.2-sol&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6.2-sol&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 19202,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 15488,
+    &quot;total&quot;: 19207
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 50,
+        &quot;remaining_percent&quot;: 50,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 51,
+        &quot;remaining_percent&quot;: 49,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6.2-astra</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6.2-astra</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:40:40+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>19154</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>15360</td></tr><tr><th scope='row'>합계 토큰</th><td>19159</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>51</td><td>49</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>52</td><td>48</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-2287&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:40:40+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6.2-astra&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6.2-astra&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 19154,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 15360,
+    &quot;total&quot;: 19159
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 51,
+        &quot;remaining_percent&quot;: 49,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 52,
+        &quot;remaining_percent&quot;: 48,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6.1-terra</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6.1-terra</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:40:46+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17723</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>합계 토큰</th><td>17728</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>52</td><td>48</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>52</td><td>48</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-c8dc&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:40:46+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6.1-terra&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6.1-terra&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17723,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 0,
+    &quot;total&quot;: 17728
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 52,
+        &quot;remaining_percent&quot;: 48,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 52,
+        &quot;remaining_percent&quot;: 48,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6.1-sol</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6.1-sol</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:40:52+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17791</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>13824</td></tr><tr><th scope='row'>합계 토큰</th><td>17796</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>53</td><td>47</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>53</td><td>47</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-e4ba&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:40:52+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6.1-sol&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6.1-sol&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17791,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 13824,
+    &quot;total&quot;: 17796
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 53,
+        &quot;remaining_percent&quot;: 47,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 53,
+        &quot;remaining_percent&quot;: 47,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6-astra</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6-astra</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:00+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17718</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>13824</td></tr><tr><th scope='row'>합계 토큰</th><td>17723</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>53</td><td>47</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>54</td><td>46</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-7c83&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:00+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6-astra&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6-astra&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17718,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 13824,
+    &quot;total&quot;: 17723
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 53,
+        &quot;remaining_percent&quot;: 47,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 54,
+        &quot;remaining_percent&quot;: 46,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6-sol</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6-sol</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:06+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17277</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>13312</td></tr><tr><th scope='row'>합계 토큰</th><td>17282</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>54</td><td>46</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-3839&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:06+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6-sol&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6-sol&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17277,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 13312,
+    &quot;total&quot;: 17282
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 54,
+        &quot;remaining_percent&quot;: 46,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6-luna</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6-luna</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:12+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17096</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>7168</td></tr><tr><th scope='row'>합계 토큰</th><td>17101</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-b681&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:12+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6-luna&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6-luna&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17096,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 7168,
+    &quot;total&quot;: 17101
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-5.6-luna</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-5.6-luna</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:17+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>15261</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>6784</td></tr><tr><th scope='row'>합계 토큰</th><td>15266</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-f66f&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:17+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-5.6-luna&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-5.6-luna&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 15261,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 6784,
+    &quot;total&quot;: 15266
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Antigravity</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-4-hydrogen-low</td></tr><tr><th scope='row'>관측 모델</th><td>gemini-4-hydrogen-low</td></tr><tr><th scope='row'>실행 경로</th><td>CLI</td></tr><tr><th scope='row'>클라이언트</th><td>Antigravity CLI</td></tr><tr><th scope='row'>실행 모드</th><td>비대화형</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Antigravity CLI 1.5.22 (headless stream-json)</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:23+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>9926</td></tr><tr><th scope='row'>출력 토큰</th><td>26</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>추론 토큰</th><td>24</td></tr><tr><th scope='row'>합계 토큰</th><td>9952</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-18cb&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:23+00:00&quot;,
+  &quot;provider&quot;: &quot;antigravity&quot;,
+  &quot;requested_model&quot;: &quot;gemini-4-hydrogen-low&quot;,
+  &quot;source&quot;: &quot;Antigravity CLI 1.5.22 (headless stream-json)&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;model&quot;: &quot;gemini-4-hydrogen-low&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 9926,
+    &quot;output&quot;: 26,
+    &quot;thinking&quot;: 24,
+    &quot;cached_input&quot;: 0,
+    &quot;total&quot;: 9952
+  },
+  &quot;cli_status&quot;: &quot;SUCCESS&quot;,
+  &quot;extra_ai_credits_enabled&quot;: false,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;CLI&quot;,
+    &quot;client&quot;: &quot;Antigravity CLI&quot;,
+    &quot;mode&quot;: &quot;비대화형&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Antigravity</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-4-hydrogen-medium</td></tr><tr><th scope='row'>관측 모델</th><td>gemini-4-hydrogen-medium</td></tr><tr><th scope='row'>실행 경로</th><td>CLI</td></tr><tr><th scope='row'>클라이언트</th><td>Antigravity CLI</td></tr><tr><th scope='row'>실행 모드</th><td>비대화형</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Antigravity CLI 1.5.22 (headless stream-json)</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:31+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>9929</td></tr><tr><th scope='row'>출력 토큰</th><td>26</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>추론 토큰</th><td>24</td></tr><tr><th scope='row'>합계 토큰</th><td>9955</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-c4d2&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:31+00:00&quot;,
+  &quot;provider&quot;: &quot;antigravity&quot;,
+  &quot;requested_model&quot;: &quot;gemini-4-hydrogen-medium&quot;,
+  &quot;source&quot;: &quot;Antigravity CLI 1.5.22 (headless stream-json)&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;model&quot;: &quot;gemini-4-hydrogen-medium&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 9929,
+    &quot;output&quot;: 26,
+    &quot;thinking&quot;: 24,
+    &quot;cached_input&quot;: 0,
+    &quot;total&quot;: 9955
+  },
+  &quot;cli_status&quot;: &quot;SUCCESS&quot;,
+  &quot;extra_ai_credits_enabled&quot;: false,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;CLI&quot;,
+    &quot;client&quot;: &quot;Antigravity CLI&quot;,
+    &quot;mode&quot;: &quot;비대화형&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Antigravity</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-4-hydrogen-high</td></tr><tr><th scope='row'>관측 모델</th><td>gemini-4-hydrogen-high</td></tr><tr><th scope='row'>실행 경로</th><td>CLI</td></tr><tr><th scope='row'>클라이언트</th><td>Antigravity CLI</td></tr><tr><th scope='row'>실행 모드</th><td>비대화형</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Antigravity CLI 1.5.22 (headless stream-json)</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:39+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>9925</td></tr><tr><th scope='row'>출력 토큰</th><td>29</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>추론 토큰</th><td>27</td></tr><tr><th scope='row'>합계 토큰</th><td>9954</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-55e7&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:39+00:00&quot;,
+  &quot;provider&quot;: &quot;antigravity&quot;,
+  &quot;requested_model&quot;: &quot;gemini-4-hydrogen-high&quot;,
+  &quot;source&quot;: &quot;Antigravity CLI 1.5.22 (headless stream-json)&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;model&quot;: &quot;gemini-4-hydrogen-high&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 9925,
+    &quot;output&quot;: 29,
+    &quot;thinking&quot;: 27,
+    &quot;cached_input&quot;: 0,
+    &quot;total&quot;: 9954
+  },
+  &quot;cli_status&quot;: &quot;SUCCESS&quot;,
+  &quot;extra_ai_credits_enabled&quot;: false,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;CLI&quot;,
+    &quot;client&quot;: &quot;Antigravity CLI&quot;,
+    &quot;mode&quot;: &quot;비대화형&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Antigravity</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-4-hydrogen-xhigh</td></tr><tr><th scope='row'>관측 모델</th><td>gemini-4-hydrogen-xhigh</td></tr><tr><th scope='row'>실행 경로</th><td>CLI</td></tr><tr><th scope='row'>클라이언트</th><td>Antigravity CLI</td></tr><tr><th scope='row'>실행 모드</th><td>비대화형</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Antigravity CLI 1.5.22 (headless stream-json)</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:05+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>9917</td></tr><tr><th scope='row'>출력 토큰</th><td>32</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>추론 토큰</th><td>30</td></tr><tr><th scope='row'>합계 토큰</th><td>9949</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-d5da&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:05+00:00&quot;,
+  &quot;provider&quot;: &quot;antigravity&quot;,
+  &quot;requested_model&quot;: &quot;gemini-4-hydrogen-xhigh&quot;,
+  &quot;source&quot;: &quot;Antigravity CLI 1.5.22 (headless stream-json)&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;model&quot;: &quot;gemini-4-hydrogen-xhigh&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 9917,
+    &quot;output&quot;: 32,
+    &quot;thinking&quot;: 30,
+    &quot;cached_input&quot;: 0,
+    &quot;total&quot;: 9949
+  },
+  &quot;cli_status&quot;: &quot;SUCCESS&quot;,
+  &quot;extra_ai_credits_enabled&quot;: false,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;CLI&quot;,
+    &quot;client&quot;: &quot;Antigravity CLI&quot;,
+    &quot;mode&quot;: &quot;비대화형&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Gemini API</h2><span class="badge fail">실패</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-4-hydrogen</td></tr><tr><th scope='row'>관측 모델</th><td>미수집</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Gemini Developer API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>failed</td></tr><tr><th scope='row'>OK 응답</th><td>미수집</td></tr><tr><th scope='row'>수집 출처</th><td>Gemini generateContent</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:18+00:00</td></tr><tr><th scope='row'>HTTP 상태</th><td>503</td></tr><tr><th scope='row'>공급자 오류 메시지</th><td>This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.</td></tr><tr><th scope='row'>토큰 사용량</th><td>미수집</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-7c8a&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:18+00:00&quot;,
+  &quot;provider&quot;: &quot;gemini&quot;,
+  &quot;requested_model&quot;: &quot;gemini-4-hydrogen&quot;,
+  &quot;source&quot;: &quot;Gemini generateContent&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;status&quot;: &quot;failed&quot;,
+  &quot;state&quot;: &quot;failed&quot;,
+  &quot;http_status&quot;: 503,
+  &quot;error_message&quot;: &quot;This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Gemini Developer API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Gemini API</h2><span class="badge fail">실패</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-3.8-flash</td></tr><tr><th scope='row'>관측 모델</th><td>미수집</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Gemini Developer API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>failed</td></tr><tr><th scope='row'>OK 응답</th><td>미수집</td></tr><tr><th scope='row'>수집 출처</th><td>Gemini generateContent</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:19+00:00</td></tr><tr><th scope='row'>HTTP 상태</th><td>503</td></tr><tr><th scope='row'>공급자 오류 메시지</th><td>This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.</td></tr><tr><th scope='row'>토큰 사용량</th><td>미수집</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-852a&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:19+00:00&quot;,
+  &quot;provider&quot;: &quot;gemini&quot;,
+  &quot;requested_model&quot;: &quot;gemini-3.8-flash&quot;,
+  &quot;source&quot;: &quot;Gemini generateContent&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;status&quot;: &quot;failed&quot;,
+  &quot;state&quot;: &quot;failed&quot;,
+  &quot;http_status&quot;: 503,
+  &quot;error_message&quot;: &quot;This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Gemini Developer API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Gemini API</h2><span class="badge fail">실패</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-3.6-flash</td></tr><tr><th scope='row'>관측 모델</th><td>미수집</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Gemini Developer API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>failed</td></tr><tr><th scope='row'>OK 응답</th><td>미수집</td></tr><tr><th scope='row'>수집 출처</th><td>Gemini generateContent</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:21+00:00</td></tr><tr><th scope='row'>HTTP 상태</th><td>503</td></tr><tr><th scope='row'>공급자 오류 메시지</th><td>This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.</td></tr><tr><th scope='row'>토큰 사용량</th><td>미수집</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-dfbd&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:21+00:00&quot;,
+  &quot;provider&quot;: &quot;gemini&quot;,
+  &quot;requested_model&quot;: &quot;gemini-3.6-flash&quot;,
+  &quot;source&quot;: &quot;Gemini generateContent&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;status&quot;: &quot;failed&quot;,
+  &quot;state&quot;: &quot;failed&quot;,
+  &quot;http_status&quot;: 503,
+  &quot;error_message&quot;: &quot;This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Gemini Developer API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Gemini API</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gemini-3.5-flash-lite</td></tr><tr><th scope='row'>관측 모델</th><td>gemini-3.5-flash-lite</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Gemini Developer API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Gemini generateContent</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:22+00:00</td></tr><tr><th scope='row'>HTTP 상태</th><td>200</td></tr><tr><th scope='row'>입력 토큰</th><td>5</td></tr><tr><th scope='row'>출력 토큰</th><td>1</td></tr><tr><th scope='row'>추론 토큰</th><td>미수집</td></tr><tr><th scope='row'>합계 토큰</th><td>6</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-dd06&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:22+00:00&quot;,
+  &quot;provider&quot;: &quot;gemini&quot;,
+  &quot;requested_model&quot;: &quot;gemini-3.5-flash-lite&quot;,
+  &quot;source&quot;: &quot;Gemini generateContent&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;gemini-3.5-flash-lite&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 5,
+    &quot;output&quot;: 1,
+    &quot;thinking&quot;: null,
+    &quot;total&quot;: 6
+  },
+  &quot;finish_reason&quot;: &quot;STOP&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Gemini Developer API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge unknown">미확인</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-fable-5-2</td></tr><tr><th scope='row'>관측 모델</th><td>claude-fable-5-2</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>아니오</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:23+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>18</td></tr><tr><th scope='row'>출력 토큰</th><td>8</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-b942&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:23+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-fable-5-2&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-fable-5-2&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 18,
+    &quot;output&quot;: 8,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;max_tokens&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: false,
+  &quot;status&quot;: &quot;unverified&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-haiku-5-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-haiku-5-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:25+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>18</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-5d64&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:25+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-haiku-5-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-haiku-5-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 18,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-sonnet-5-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-sonnet-5-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:25+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>18</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-b7f4&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:25+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-sonnet-5-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-sonnet-5-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 18,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-opus-5-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-opus-5-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:27+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>18</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-1a65&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:27+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-opus-5-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-opus-5-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 18,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-fable-5-1</td></tr><tr><th scope='row'>관측 모델</th><td>claude-fable-5-1</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:28+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>18</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-4296&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:28+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-fable-5-1&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-fable-5-1&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 18,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge unknown">미확인</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-opus-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-opus-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>아니오</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:29+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>16</td></tr><tr><th scope='row'>출력 토큰</th><td>8</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-75be&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:29+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-opus-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-opus-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 16,
+    &quot;output&quot;: 8,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;max_tokens&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: false,
+  &quot;status&quot;: &quot;unverified&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-sonnet-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-sonnet-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:30+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>16</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-2799&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:30+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-sonnet-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-sonnet-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 16,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge unknown">미확인</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-fable-5</td></tr><tr><th scope='row'>관측 모델</th><td>claude-fable-5</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>아니오</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:31+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>16</td></tr><tr><th scope='row'>출력 토큰</th><td>8</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-adc8&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:31+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-fable-5&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-fable-5&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 16,
+    &quot;output&quot;: 8,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;max_tokens&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: false,
+  &quot;status&quot;: &quot;unverified&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-opus-4-8</td></tr><tr><th scope='row'>관측 모델</th><td>claude-opus-4-8</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:33+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>16</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-e399&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:33+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-opus-4-8&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-opus-4-8&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 16,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-opus-4-7</td></tr><tr><th scope='row'>관측 모델</th><td>claude-opus-4-7</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:35+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>21</td></tr><tr><th scope='row'>출력 토큰</th><td>6</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-56ac&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:35+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-opus-4-7&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-opus-4-7&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 21,
+    &quot;output&quot;: 6,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge unknown">미확인</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-sonnet-4-6</td></tr><tr><th scope='row'>관측 모델</th><td>claude-sonnet-4-6</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>아니오</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:35+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>12</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-9ddf&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:35+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-sonnet-4-6&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-sonnet-4-6&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 12,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: false,
+  &quot;status&quot;: &quot;unverified&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-opus-4-6</td></tr><tr><th scope='row'>관측 모델</th><td>claude-opus-4-6</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:36+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>12</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-b22b&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:36+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-opus-4-6&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-opus-4-6&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 12,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section><section class="panel">
+            <div class="panel-head"><h2>Claude</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>claude-haiku-4-5-20251001</td></tr><tr><th scope='row'>관측 모델</th><td>claude-haiku-4-5-20251001</td></tr><tr><th scope='row'>실행 경로</th><td>직접 API</td></tr><tr><th scope='row'>클라이언트</th><td>Anthropic API</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Anthropic Messages API</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:42:38+00:00</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>12</td></tr><tr><th scope='row'>출력 토큰</th><td>4</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>0</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>0</td></tr></tbody></table><p class='muted'>한도 데이터 미수집</p>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-e3f6&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:42:38+00:00&quot;,
+  &quot;provider&quot;: &quot;claude&quot;,
+  &quot;requested_model&quot;: &quot;claude-haiku-4-5-20251001&quot;,
+  &quot;source&quot;: &quot;Anthropic Messages API&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;http_status&quot;: 200,
+  &quot;model&quot;: &quot;claude-haiku-4-5-20251001&quot;,
+  &quot;tokens&quot;: {
+    &quot;uncached_input&quot;: 12,
+    &quot;output&quot;: 4,
+    &quot;cached_input&quot;: 0,
+    &quot;cache_write&quot;: 0
+  },
+  &quot;finish_reason&quot;: &quot;end_turn&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;API&quot;,
+    &quot;client&quot;: &quot;Anthropic API&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section></div>
+</main></body></html>

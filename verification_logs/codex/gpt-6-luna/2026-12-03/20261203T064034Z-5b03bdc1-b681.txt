@@ -1,0 +1,58 @@
+run_id = "20261203T064034Z-5b03bdc1-b681"
+timestamp = "2026-12-03T06:41:12+00:00"
+provider = "codex"
+requested_model = "gpt-6-luna"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6-luna"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17096,
+  "output": 5,
+  "cached_input": 7168,
+  "total": 17101
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

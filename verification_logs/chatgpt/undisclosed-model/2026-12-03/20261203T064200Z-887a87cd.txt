@@ -1,0 +1,20 @@
+run_id = "20261203T064200Z-887a87cd"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "chatgpt"
+requested_model = "undisclosed-model"
+model = null
+source = "ChatGPT desktop inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "Inventory entry labelled ChatGPT resolves to OpenAI.Codex application identity. A separate consumer ChatGPT Desktop client was not verified."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "ChatGPT Desktop",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+

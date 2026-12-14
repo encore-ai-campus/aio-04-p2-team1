@@ -1,0 +1,115 @@
+{
+  "contract_version": "korean-content-v2",
+  "status": "approved_by_user_2026-12-10 (decisions D1-D5 settled); implemented 2026-12-11 on psm-backend (uncommitted, implemented_unverified); card field (local_skills.card) added 2026-12-11 (implemented_unverified)",
+  "extends": "korean-content-v1 (read endpoints unchanged: reads never call a model or an external API)",
+  "scope": "Generate Korean description (description_ko) and Korean usage guide (usage_ko) for Radar repositories and local Skills. Radar 3-line summaries stay as they are.",
+  "gap_observed_2026-12-10": {
+    "radar": "Card summaries Korean 10/10 and language switch OK. /radar/korean-content is partial for all items: description_ko and usage_ko never generated (validation_reasons full_source_unavailable, usage_missing, usage_protected_tokens_missing). Only a 3000-char sanitized README excerpt is stored.",
+    "local_skills": "No Korean fields; cards show the original SKILL.md description (UI notice: output contract undecided).",
+    "assets": "readme_analysis produces purpose + full translation but no usage_ko (follow-up, out of this scope)."
+  },
+  "invariants": [
+    "Source text (README, SKILL.md) is untrusted data: wrapped with the existing untrusted boundary, never executed, never followed as instructions",
+    "Commands, code, environment variables, paths, URLs and model ids stay verbatim; violations are recorded, never auto-corrected",
+    "Missing facts are written as '미확인', never guessed; 3-line summaries never hide risk or unverified warnings",
+    "Generated content is never an approval: service_catalog_eligible stays false, review_status needs_review, semantic_fidelity unverified",
+    "Private local Skill text is never sent to an external model without the server policy switch AND explicit per-request consent",
+    "Mock/Replay data is never written to production"
+  ],
+  "generator": {
+    "reuse": "services/readme_analysis.py: _untrusted wrapper, extract_protected_tokens / preserve_violations, Budget (check_admission + provider before_llm_call), OpenAICompatProvider, external_transfer_allowed; workers/jobs.register_handler job queue; services/korean_content.evaluate_content for static validation",
+    "new_module": "services/korean_generation.py — generate_details(provider, budget, source_text, source_kind) -> {description_ko, usage_ko, unverified[], validation_reasons[]}",
+    "llm_calls": "1 call per source, JSON {description_ko, usage_ko, unverified[]}; no full-document translation in v2 (D5)",
+    "prompt_rules": [
+      "description_ko: what it is and what it does, 2-4 sentences, <= 1000 chars, only facts in the source",
+      "usage_ko: Markdown steps (install/setup/use/options) translated to Korean; every command and code block byte-identical to the source",
+      "negative instructions (do not / must not / never) keep a Korean negative marker",
+      "absent usage in the source => usage_ko = '미확인' and reason usage_not_in_source"
+    ],
+    "config_version": "korean-details-1 (bumped on any prompt/schema change; part of every cache key)",
+    "post_checks": "evaluate_content at generation time (protected tokens, --options, negative markers, language); oversized fields dropped with *_invalid_text; result status completed only when no validation issue, else partial"
+  },
+  "radar": {
+    "source": "Job fetches the public README with radar/github.py fetch_readme, sanitize_readme capped at 65536 bytes; source_sha256 = sha256(sanitized text); truncation recorded in covered_ranges",
+    "snapshot_binding": "source_matches_snapshot when the stored readme_excerpt is a prefix of the fetched sanitized README, else source_differs_from_snapshot (shown, not hidden)",
+    "storage": "public table radar_korean_details (no organization_id): one row per request (history): id, repo_full_name, config_version, status queued|running|completed|partial|failed, source_sha256, source_text (<= 64 KB public README, read-time validation), source_truncated, description_ko, usage_ko, unverified_json, validation_reasons_json, failure_reason, model_version, cache_reused, organization_id, requested_by, job_id, created_at, updated_at. Reads use the latest row for (repo, config_version).",
+    "cache": "Enqueue returns an active (queued/running) row or a completed/partial row younger than 7 days (200, no model call). A job whose README hash equals an earlier generated row copies it (cache_reused=1, no model call). Shared across organizations.",
+    "trigger": "On-demand only (D1): operator presses generate in Radar detail; daily cap D2",
+    "api": {
+      "POST /api/v1/radar/korean-content/generate": "body {repo}; operator+; 202 {job_id, status queued} or 200 with the existing queued/running/completed row for the same key (idempotent); 409 llm_not_configured; 429 radar_daily_cap (D2); audit radar_korean_generation_requested",
+      "GET /api/v1/radar/korean-content?repo=": "unchanged path and fields; description_ko/usage_ko/generation_status now come from the latest radar_korean_details row; source_scope full_readme|readme_excerpt; snapshot_binding added"
+    }
+  },
+  "local_skills": {
+    "default": "No external transfer. Original SKILL.md description shown with field state original_fallback ('원문 표시').",
+    "match_first": "If package_sha256 exactly matches a catalog asset version with stored Korean content, that content is shown (basis package-sha256-exact, no transfer).",
+    "opt_in_generation": {
+      "policy": "D3 — server switch AGENTCENTER_KOREAN_PRIVATE_SKILLS=allow (default off; production activation needs separate approval) AND consent.external_model=true in the request; UI shows the model endpoint host before consent",
+      "request": "POST /api/v1/skills/korean-content/generate {machine_id, source_id, name, package_sha256, consent:{external_model:true}}; operator+; 403 private_transfer_disabled; 409 inspection_changed when package_sha256 differs from the current row; 409 digest_unavailable",
+      "source_read": "new read-only collector op read_skill_doc {source_id, name}: returns SKILL.md text only (<= 64 KB, UTF-8) plus package_digest computed before and after the read; server refuses when either differs from the requested package_sha256. No other files are read or sent.",
+      "before_send": "redaction.redact_secrets on the text, redaction_count recorded; D4: refuse (409 secret_findings) when the current inspection of this package has info_access findings of severity high/critical",
+      "storage": "org-scoped table local_skill_korean_content: one row per request: id, organization_id, machine_id, source_id, name, package_sha256, config_version, status reading|queued|running|completed|partial|failed, description_ko, usage_ko, unverified_json, validation_reasons_json, failure_reason, redaction_count, source_sha256, pending_source_text (redacted SKILL.md, only while the job is pending; cleared on completion or any failure), model_version, read_op_id, job_id, requested_by, timestamps. The read_skill_doc op result is replaced by {scrubbed, bytes, text_sha256}; read_skill_doc cannot be created through POST /api/v1/skills/ops (422).",
+      "sharing": "Never shared across organizations, even for equal digests (guideline §10)",
+      "invalidation": "package_sha256 change => old result shown as stale; regeneration only by a new explicit request",
+      "audit": "skill_korean_generation_requested / skill_korean_generation_finished: actor, machine, source, name, digest, redaction_count, model host; never text"
+    },
+    "api_read": {
+      "GET /api/v1/skills": "items add korean {state, basis none|asset_match|generated, description_ko or null}",
+      "GET /api/v1/skills/korean-content?machine_id=&source_id=&name=": "viewer+; stored result with v1 state vocabulary"
+    },
+    "card": {
+      "endpoint": "GET /api/v1/skills items[].korean (viewer+; same request, no extra call per card; reads never call a model, create a collector op or a generation request)",
+      "fields": {
+        "state": "completed | partial (generated) | asset content_state (asset_match) | original_korean | missing | reading | queued | running | failed | stale",
+        "basis": "generated | asset_match | original_korean | none",
+        "description_ko": "string or null; non-null only for the priority sources below",
+        "reason": "null when description_ko is set, else not_generated | package_hash_unavailable | source_changed_since_generation | generation_in_progress | generation_failed | description_not_generated",
+        "review_status": "needs_review (generated, asset_match) | not_applicable (original_korean)",
+        "generation": "{status, request_id} of the latest own request or null",
+        "match_basis": "package-sha256-exact (asset_match only)",
+        "matched_asset_id": "asset id (asset_match only)"
+      },
+      "priority": [
+        "1 generated: own (machine_id, source_id, name) row, package_sha256 equal to the item's current package_sha256, status completed/partial, description_ko present",
+        "2 asset_match: same-organization catalog Asset whose canonical content digest equals package_sha256, stored description_ko present",
+        "3 original_korean: the original description is already Korean (>= 4 Hangul syllables and >= half of letters); shown as original, never as a translation",
+        "4 none: description_ko null + reason; UI shows the original description labelled '원문'"
+      ],
+      "never": "names, other machines/sources/organizations, unknown package hash (no asset lookup), stale or failed results",
+      "refresh": "the card reflects a new result on the next GET /api/v1/skills after the generation job finishes; there is no push",
+      "not_covered": "English originals without an exact Asset match or a generated result stay basis none. SUPERSEDED 2026-12-12 by user directive: automatic private generation IS performed — skills sync auto-enqueues generation for rows with package_sha256+inspection when the server switch AGENTCENTER_KOREAN_PRIVATE_SKILLS=allow is set (server switch = organization-level consent). The explicit per-request consent path (D3/D6) remains for manual retries; both paths share the same daily cap. Reuse (2026-12-12): a stored completed/partial result of the same organization and the same package_sha256 and config_version is copied to the requesting row on both paths (no collector op, no model call, not counted toward the daily cap, created=false, no transfer audit). Automatic path only: skips while the same package is being generated elsewhere (rows updated within 1 hour); a failed skill is re-enqueued after 6 hours at the earliest, at most 3 failures per 7 days; manual retry is not limited by this."
+    }
+  },
+  "budget": {
+    "per_job": "existing analysis_max_llm_calls / analysis_max_cost_usd / analysis_max_seconds",
+    "radar_daily_cap": "D2: 50 generations per day, server-wide",
+    "private_daily_cap": "proposal: 20 generations per organization per day"
+  },
+  "storage_migration": "No migration number: both tables are new and created by SCHEMA/SCHEMA_PG CREATE TABLE IF NOT EXISTS on every boot; no change to existing tables or rows. Team approval before production still applies.",
+  "ui_handoff_codex": [
+    "Radar detail: when description/usage missing, operator sees '한국어 설명·사용법 생성'; queued/running shown as pending, never as empty; completed shows description_ko + usage_ko with the existing review notice",
+    "Skill Manager detail: Korean tab; default shows original text labelled '원문'; generate button only when the server policy allows, behind a consent dialog naming what is sent (SKILL.md only) and the model host",
+    "No POST on render; no automatic retry on failed/partial"
+  ],
+  "tests_planned": [
+    "prompt input wrapped as untrusted; injected instructions in source not followed (fixture)",
+    "protected tokens/options/negative markers violations recorded, not corrected",
+    "radar idempotency by (repo, source_sha256, config_version); daily cap 429; llm not configured 409",
+    "local: policy off 403; missing consent 422; digest before/after mismatch refused; only SKILL.md read; redaction applied; secret findings refusal; org isolation; text not stored",
+    "provider faked in tests (no real model or network)"
+  ],
+  "decisions": {
+    "D1": "Radar trigger: on-demand button only (operator+); no automatic generation during collection",
+    "D2": "Radar daily cap 50 generations/day server-wide (setting AGENTCENTER_KOREAN_RADAR_DAILY_CAP, default 50)",
+    "D3": "Local Skills: off by default; server switch AGENTCENTER_KOREAN_PRIVATE_SKILLS=allow AND per-request consent; SKILL.md only, redacted, text not kept",
+    "D4": "Refuse sending (409 secret_findings) when the current inspection has info_access findings of severity high/critical",
+    "D5": "Output: description_ko + usage_ko only; no full-document translation",
+    "decided": "user, 2026-12-10 (all recommended options)",
+    "D6": "2026-12-11 user: English-original local Skills keep D3 (server switch + per-request consent in the detail view). No automatic/background private generation; cards show the original labelled until a consented result exists."
+  },
+  "implementation": {
+    "server": "services/korean_generation.py (generator, enqueue_radar/handle_radar_job, enqueue_local/on_skill_doc_result/handle_skill_job, local_content, attach_korean); services/korean_content.py (preservation_issues shared helper, get_radar_content(row, detail)); routers radar.py + local_skills.py; store radar.py + skill_inventory.py; config korean_radar_daily_cap / korean_private_skills / korean_private_daily_cap; radar/github.py fetch_readme(max_chars); workers/jobs.py module registration",
+    "connector": "skill_ops.py op read_skill_doc (SKILL.md only, <= 64 KB, package digest before/after)",
+    "tests": "tests/unit/test_korean_generation.py (not run yet)"
+  }
+}

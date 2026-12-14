@@ -1,0 +1,257 @@
+/* ---------- Skill Radar ---------- */
+.radar-detail-modal { width: min(880px, calc(100vw - 32px)); height: min(760px, 85dvh); max-height: 85dvh; overflow: hidden; }
+.radar-detail-modal .dialog-content { display: flex; flex-direction: column; height: 100%; max-height: 100%; }
+.radar-detail-modal .dialog-content > .panel-head { flex: none; }
+.radar-detail-modal .dialog-content > .panel-body { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+.radar-repo-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.radar-detail-toolbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px 0; border-bottom: 1px solid var(--outline-variant); }
+.radar-detail-modal .skill-tabs { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.radar-detail-modal .skill-tabs button { min-height: 44px; padding: 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--on-surface-variant); font-size: 13px; }
+.radar-detail-modal .skill-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.radar-detail-toolbar > a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px; }
+.radar-detail-modal .dialog-close { min-width: 44px; min-height: 44px; }
+.radar-detail-pane { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 20px; font-size: 14px; overflow-wrap: anywhere; }
+.radar-detail-pane .radar-summary { margin: 0; padding-left: 20px; font-size: 14px; }
+.radar-detail-state { padding: 24px; }
+.radar-detail-sections { display: grid; gap: 24px; }
+.radar-overview { gap: 16px; }
+.radar-overview > .radar-detail-section, .radar-overview > .radar-detail-disclosure {
+  padding: 16px; border: 1px solid var(--outline-variant); border-radius: 10px; background: var(--surface-container);
+}
+.radar-overview > .radar-detail-disclosure > summary { font-weight: 600; color: var(--on-surface); }
+.radar-detail-section h3, .radar-detail-pane > .radar-detail-sections > .skill-review-form > h3, .radar-history h3 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.radar-detail-pane p, .radar-detail-pane li { line-height: 1.65; }
+.radar-detail-pane li + li { margin-top: 6px; }
+.radar-detail-pane > .radar-detail-sections > .skill-review-form { margin: 0; padding: 0; border: 0; border-radius: 0; }
+.radar-detail-disclosure { padding-top: 12px; border-top: 1px solid var(--outline-variant); }
+.radar-detail-disclosure summary, .radar-content-note summary, .radar-history-list summary { cursor: pointer; min-height: 44px; align-content: center; font-size: 13px; color: var(--on-surface-variant); }
+.radar-summary-languages { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.radar-summary-languages button { min-height: 44px; padding: 8px 12px; }
+.radar-summary-languages button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
+.radar-detail-modal .radar-content-empty { padding: 20px; margin: 16px 0; background: var(--surface-container); border: 1px solid var(--outline-variant); border-radius: 8px; color: var(--on-surface-variant); }
+.radar-history-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.radar-history-list > li { padding: 16px 0; border-bottom: 1px solid var(--outline-variant); }
+.radar-history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.radar-history-row time { margin-left: auto; font-size: 12px; color: var(--on-surface-variant); }
+/* 검색창은 플랫폼 표준(work-controls)과 같은 30px — 나머지 필터 입력은 터치 최소 44px 유지 */
+.radar-field input[type="search"] { min-height: 30px; width: 100%; min-width: 0; border: 1px solid var(--outline-variant); border-radius: 8px; padding: 4px 10px; background: var(--surface-container); font-size: 13px; }
+@media (max-width: 767px) {
+  .radar-detail-modal { width: calc(100vw - 16px); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+  .radar-detail-toolbar { padding: 8px 12px 0; }
+  .radar-detail-pane { padding: 16px; }
+  .radar-detail-modal .skill-tabs { flex-basis: 100%; order: 1; }
+  .radar-detail-toolbar > a { margin-left: auto; }
+  .radar-history-row time { flex-basis: 100%; margin-left: 0; }
+}
+.radar-controls { margin-bottom: 10px; flex-wrap: wrap; gap: 8px; }
+.radar-controls > * { display: flex; align-items: center; gap: 6px; }
+.work-controls.radar-controls button, .work-controls.radar-controls select { min-height: 40px; border-radius: 6px; font-size: 13px; }
+.work-controls.radar-controls > .work-controls button { padding-inline: 14px; }
+.work-controls.radar-controls select { padding-inline: 10px; }
+.radar-layout { display: flex; flex-direction: column; gap: 12px; }
+
+/* 필터 그리드 — Stitch 레이아웃(라벨 + 44px 입력) */
+.radar-filters {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px; margin-bottom: 12px;
+}
+.radar-field-search { grid-column: span 2; }
+.radar-field-machine[hidden] { display: none; }
+.radar-field-stars { grid-column: span 4; }
+.radar-target-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 12px; overflow-wrap: anywhere; }
+.radar-target-status p { margin: 4px 0; }
+.radar-selected-machine { font-size: 13px; }
+.radar-field { display: grid; gap: 4px; min-width: 0; }
+.radar-field > span { font-size: 11px; color: var(--on-surface-variant); }
+.radar-field select, .radar-field button {
+  min-height: 44px; width: 100%; padding: 0 12px;
+  border: 1px solid var(--outline-variant); border-radius: 8px;
+  background: var(--surface-container); color: var(--on-surface); font-size: 13px;
+}
+.radar-field input[type="range"] { width: 100%; min-height: 44px; }
+.radar-field-action button {
+  background: var(--primary); color: var(--on-primary); border-color: var(--primary); font-weight: 600;
+}
+.radar-field-action button:hover:not(:disabled) { background: var(--primary); color: var(--on-primary); }
+
+/* 관심 주제 — 가로 칩 스트립 */
+.radar-topics-bar {
+  position: relative; min-width: 0;
+  padding: 12px 14px; border: 1px solid var(--outline-variant); border-radius: 10px;
+  background: var(--surface-container);
+}
+.radar-topics-label { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--on-surface-variant); margin: 0; }
+.radar-topics-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-right: 96px; margin-bottom: 6px; }
+.radar-topics-note { margin: 0 96px 12px 0; }
+.radar-topics-more[open] { margin-top: 8px; }
+.radar-topics-preview { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.radar-topics-more > summary { position: absolute; right: 14px; top: 12px; width: 80px; min-height: 44px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 8px; cursor: pointer; color: var(--primary); font-size: 13px; border: 1px solid var(--outline-variant); border-radius: 8px; list-style: none; }
+.radar-topics-more > summary::-webkit-details-marker { display: none; }
+.radar-topics-more > summary::marker { content: ""; }
+.radar-topics-collapse, .radar-topics-more[open] > summary .radar-topics-expand { display: none; }
+.radar-topics-more[open] > summary .radar-topics-collapse { display: inline; }
+.radar-topics-bar .topic-item {
+  min-height: 44px; max-width: 100%; padding: 6px 12px; border: 1px solid var(--outline-variant); border-radius: 999px; font-size: 12px;
+}
+.radar-topics-bar .topic-item.selected { border-color: var(--primary); background: var(--primary-container); color: var(--on-primary-container); }
+.radar-topics .panel-body { display: flex; flex-direction: column; gap: 2px; }
+.topic-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.topic-item:hover { background: rgba(0, 229, 255, 0.07); }
+.topic-item.selected { background: rgba(0, 229, 255, 0.14); color: var(--cyan); }
+.topic-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic-count { color: var(--muted); font-size: 11px; }
+.topic-chip { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--cyan); font-size: 11px; cursor: pointer; }
+.topic-chip:hover { border-color: var(--cyan); }
+.radar-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.radar-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px; }
+.radar-card {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 18px 18px 14px; border-radius: 10px; min-width: 0;
+}
+.radar-card-excerpt { margin: 0; font-size: 14px; line-height: 1.6; color: var(--on-surface); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.radar-card .topic-chip { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; font-size: 12px; }
+.radar-card .skills-card-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-card .skills-card-chips .pill { white-space: normal; }
+.radar-card [class="pill"] { color: var(--on-surface-variant); background: var(--surface-container); border-color: var(--outline-variant); }
+.radar-card .radar-repo-name { margin: 0; min-width: 0; font-size: 16px; font-weight: 600; line-height: 24px; }
+.radar-card .radar-stars { margin-left: auto; font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; }
+.radar-meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.radar-card-topics { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-detail-btn {
+  min-height: 44px; padding: 0 14px; border: 1px solid var(--outline-variant); border-radius: 8px;
+  background: var(--surface-high); color: var(--on-surface); font-size: 13px; font-weight: 600;
+}
+.radar-detail-btn:hover { border-color: var(--primary); }
+.radar-card-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.radar-card > .work-controls { padding: 4px 0; }
+.radar-card-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.radar-card-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: auto; padding-top: 12px; border-top: 1px solid var(--outline-variant);
+}
+.radar-card-foot button, .radar-card-foot a { min-height: 44px; display: inline-flex; align-items: center; padding-inline: 12px; border-radius: 6px; }
+/* 카드 푸터: 1행 [상세보기][설치][검사][삭제] … GitHub, 2행 안내 문구 */
+.radar-card-foot { justify-content: flex-start; }
+.radar-card-foot .radar-card-actions, .radar-card-foot .skill-actions { display: contents; }
+.radar-card-foot .radar-detail-btn { order: 1; }
+.radar-card-foot .skill-actions > button { order: 2; }
+.radar-card-foot .radar-card-actions > a { order: 3; margin-left: auto; }
+.radar-card-foot .skill-actions > :not(button) { order: 4; flex-basis: 100%; }
+.radar-action-context { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.radar-action-context .panel-sub { display: block; margin-top: 6px; }
+.radar-detail-modal .skill-actions button { min-height: 44px; }
+@media (max-width: 1100px) { .radar-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .radar-field-stars { grid-column: span 1; } }
+@media (max-width: 600px) {
+  .radar-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .radar-field-stars { grid-column: span 1; }
+  .radar-card-head { flex-wrap: wrap; }
+  .radar-card .radar-stars { margin-left: 0; }
+}
+.radar-card-foot .work-controls, .radar-card-foot .skill-actions { padding: 0; }
+.radar-card .skill-actions { padding: 0; min-width: 0; }
+.radar-card-head { display: flex; align-items: baseline; gap: 8px; }
+.radar-rank { color: var(--muted); font-size: 13px; min-width: 20px; }
+.radar-repo { border: 0; background: none; padding: 0; color: var(--on-surface); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; overflow-wrap: anywhere; min-width: 0; }
+.radar-repo:hover { text-decoration: underline; }
+.radar-desc { margin: 0; font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.radar-summary { margin: 4px 0; padding-left: 16px; font-size: 12px; color: var(--ink-2, #c9d6e2); }
+.radar-h { margin: 12px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+.radar-readme summary { cursor: pointer; font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+.radar-readme pre { margin-top: 8px; max-height: 280px; overflow: auto; padding: 10px; border-radius: 8px; background: rgba(255,255,255,0.04); font-size: 11px; white-space: pre-wrap; }
+.usage-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.usage-since { margin-left: auto; font-size: 12px; color: var(--muted); }
+.page-head .usage-since { display: block; margin: 6px 0 12px; margin-left: 0; }
+.usage-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-bottom: 14px; }
+.usage-donut-wrap { display: flex; align-items: center; gap: 14px; padding: 8px; }
+.usage-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; flex: 1; }
+.usage-legend li { display: flex; align-items: center; gap: 8px; }
+.usage-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.usage-legend b { margin-left: auto; font-variant-numeric: tabular-nums; }
+.usage-legend small { color: var(--muted); }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.usage-table th { text-align: left; color: var(--on-surface-variant); background: var(--surface-container); font-size: 11px; font-weight: 500; padding: 10px 12px; border-bottom: 1px solid var(--outline-variant); }
+.usage-table td { padding: 10px 12px; border-bottom: 1px solid var(--outline-variant); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.usage-table tbody tr:last-child td { border-bottom: 0; }
+.usage-table pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; max-height: 160px; overflow: auto; }
+.usage-table .num { text-align: right; }
+.usage-pace { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.usage-pace > div { display: grid; gap: 2px; }
+.usage-pace span { font-size: 12px; color: var(--muted); }
+.usage-pace strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.usage-provider { display: inline-flex; align-items: center; gap: 7px; }
+.usage-provider small { color: var(--muted); font-size: 11px; }
+.usage-share { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.usage-share-track { display: inline-block; width: 56px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.08); overflow: hidden; }
+.usage-share-track i { display: block; height: 100%; background: #099fff; }
+.usage-stack-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+@media (max-width: 900px) {
+  .radar-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.personal-install-flow { min-width: 0; overflow-wrap: anywhere; }
+.personal-install-steps { display: flex; flex-wrap: wrap; gap: 10px 22px; padding-left: 24px; }
+.personal-install-steps [aria-current="step"] { color: var(--accent, #58d5df); font-weight: 700; }
+.personal-install-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px; }
+.personal-install-choice code { display: block; overflow-wrap: anywhere; }
+.personal-install-flow .skills-card code { overflow-wrap: anywhere; }
+
+.personal-install-flow fieldset { min-width: 0; display: grid; gap: 12px; margin-top: 12px; }
+.personal-install-flow select { max-width: 100%; min-height: 44px; }
+.personal-install-flow button { min-height: 44px; }
+.personal-install-flow pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.personal-install-flow fieldset > label { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+.radar-skill-list { border-top: 1px solid var(--outline-variant); margin-top: 12px; padding-top: 12px; min-width: 0; }
+.radar-skill-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.radar-skill-rows { display: grid; min-width: 0; max-height: min(480px, 55dvh); overflow-y: auto; overscroll-behavior: auto; scrollbar-gutter: stable; padding-right: 8px; }
+.radar-skill-row { padding: 12px 0; border-bottom: 1px solid var(--outline-variant); min-width: 0; }
+.radar-skill-row small { display: block; overflow-wrap: anywhere; }
+.radar-skill-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.radar-skill-list button, .radar-install-review button, .radar-install-review select { min-height: 40px; }
+.radar-install-review { overflow-wrap: anywhere; display: grid; gap: 10px; }
+
+.radar-publication-status { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 16px; margin: 12px 0; border: 1px solid var(--outline-variant); border-radius: 10px; color: var(--on-surface-variant); }
+
+.radar-skill-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.radar-skill-pagination span { color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+.radar-skill-list-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.radar-skill-list-heading > button { flex-shrink: 0; }
+
+.radar-detail-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.radar-detail-scroll > .radar-detail-pane { flex: none; overflow: visible; }
+.radar-detail-scroll > .radar-skill-list { margin: 0 20px 20px; padding-top: 16px; }
+
+.radar-skill-access { margin: 12px 0; }
+.radar-skill-rows:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.radar-bulk-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:12px 0; }
+.radar-bulk-toolbar label, .radar-skill-select { display:flex; align-items:center; gap:10px; }
+.radar-bulk-toolbar input, .radar-skill-select input { width:18px; height:18px; flex-shrink:0; }
+.radar-bulk-toolbar span { color:var(--muted); }
+.radar-bulk-review { max-height:35dvh; overflow-y:auto; overflow-wrap:anywhere; }
+.radar-bulk-review > div { padding:10px 0; border-bottom:1px solid var(--outline-variant); }
+
+dialog.radar-skill-list-modal { position:fixed; inset:0; margin:auto; width:min(920px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); overflow:hidden; }
+dialog.radar-skill-list-modal > .dialog-content { display:flex; flex-direction:column; height:auto; max-height:calc(100dvh - 50px); }
+dialog.radar-skill-list-modal > .dialog-content > .panel-head { flex:none; }
+dialog.radar-skill-list-modal > .dialog-content > .panel-head h2 { overflow-wrap:anywhere; min-width:0; }
+dialog.radar-skill-list-modal > .dialog-content > .panel-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow-y:auto; padding:0 18px 16px; }
+.radar-skill-list-popup-body { display:flex; flex-direction:column; min-height:0; }
+.radar-skill-list-popup-body > .radar-skill-rows { min-height:100px; flex:1; overscroll-behavior:contain; }
+.radar-skill-list-popup-body > .radar-bulk-toolbar, .radar-skill-list-popup-body > .radar-skill-pagination { flex:none; }
+
+.radar-skill-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; }
+.radar-skill-info { min-width:0; }
+.radar-skill-select > div { min-width:0; overflow-wrap:anywhere; }
+.radar-skill-description { margin:8px 0 6px 28px; line-height:1.55; display:block; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.radar-skill-description.is-missing { color:var(--muted); font-size:12px; }
+.radar-skill-path { margin-left:28px; font-size:11px; }
+.radar-skill-row > .radar-skill-actions { margin:0; justify-content:flex-end; flex-shrink:0; }
+.radar-skill-actions button { min-width:76px; }
+@media (max-width:600px) {
+ .radar-skill-row { grid-template-columns:minmax(0,1fr); gap:8px; }
+ .radar-skill-row > .radar-skill-actions { justify-self:end; }
+}
+
+.radar-medium-badge { color: #ffd28a; background:rgba(181,117,19,.18); border:1px solid rgba(255,191,88,.45); }
+.radar-medium-caution { border-left:3px solid #d79b3e; padding-left:10px; }

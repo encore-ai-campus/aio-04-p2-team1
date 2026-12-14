@@ -1,0 +1,38 @@
+{
+  "model": "claude-fable-5",
+  "id": "msg_011CheRhHNN7TWg88p3Zkk6b",
+  "type": "message",
+  "role": "assistant",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "CAISvQMKwgIIFBgCKkBo8kgJGadubIiyq3BzoDkwCJJfdlGoMkY/aQguuryJa1hXhpZJ0sWBb+rjPtdYCB84+E48G6tWAQ9xt3Y9tY6MMg5jbGF1ZGUtZmFibGUtNTgBQgh0aGlua2luZ1okM2UyYTBhNjYtMTQwMS00NmI1LTkwNDYtZDRhNWRlMjZlYjNhmgEQCg5jbGF1ZGUtZmFibGUtNagBs77E2AbCAToIBBAAGgwC2ooDTzcFb5UEJq0gATIEEnHPJToEODMjikIEODMjikoEODMjilAAWgTZBeFWYAJoAXAA2gFgChZwcmVmaXhfYmVmb3JlX2Jsb2NrX3YxEiDM1vdx1lRv0dPGJW7QtavBbcjNvpai9Nzp0zvzIWebEiIAMiDCwBPIapyS4i+Wbz2GF3aPi3pEyQKtzAl7+h4JivtOH0gJEgyEuF0Ww8ZJK0++AkoaDP9GFuEAiX6O2KQ/GCIwihCo77ZNOuo5j/9x0NxYR+GeatKOIA3uNCjjCV86HPE+K0dGGl1bAZuNvqhKz0wHKijBSgzJJpN/8MGvzILodlH/T1WfNAHG3S3WOaAt+BxLRWGTiWiwT7JsGAE="
+    },
+    {
+      "type": "text",
+      "text": "OK"
+    }
+  ],
+  "container": null,
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 31,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation": {
+      "ephemeral_5m_input_tokens": 0,
+      "ephemeral_1h_input_tokens": 0
+    },
+    "output_tokens": 17,
+    "output_tokens_details": {
+      "thinking_tokens": 13
+    },
+    "service_tier": "standard",
+    "inference_geo": "global",
+    "speed": "standard"
+  },
+  "diagnostics": null
+}

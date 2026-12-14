@@ -1,0 +1,84 @@
+{
+  "date": "2026-12-10",
+  "target": "approval center menu removal",
+  "localPreview": "http://127.0.0.1:4173/#approvals",
+  "build": {
+    "command": "cd web && npm run build",
+    "result": "passed",
+    "indexAsset": "index-Cp1HLRpK.js",
+    "koAsset": "ko-DU_v8QkZ.js",
+    "enAsset": "en-2MXmlNws.js",
+    "approvalCenterTextInBundles": false,
+    "oldHashRouteInBundles": false,
+    "skillFlowAsset": "skillFlow-BdVpNySx.js",
+    "staleSeparateApprovalScreenTextInBundles": false,
+    "modelAsset": "model-BkPc6FD5.js"
+  },
+  "tests": {
+    "command": "cd web && npm test",
+    "filesPassed": 28,
+    "testsPassed": 361
+  },
+  "rendered": {
+    "hash": "#approvals",
+    "office": "관제센터",
+    "h1": "관제센터",
+    "navCount": 11,
+    "navTexts": [
+      "관제센터",
+      "세션 내역",
+      "런타임",
+      "실행 분석",
+      "기기 승인",
+      "변경 운영",
+      "인프라",
+      "활동 로그",
+      "토큰 사용량",
+      "스킬 매니저",
+      "스킬 레이더"
+    ],
+    "approvalLinks": 0,
+    "approvalTextInBody": false,
+    "desktop": {
+      "viewport": "1440x900",
+      "screenshot": "desktop-1440x900.png",
+      "overflowX": false,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "h1": "관제센터",
+      "approvalLinks": 0,
+      "bodyHasApprovalCenter": false
+    },
+    "mobile": {
+      "viewport": "390x844",
+      "screenshot": "mobile-390x844.png",
+      "overflowX": false,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "h1": "관제센터",
+      "approvalLinks": 0,
+      "bodyHasApprovalCenter": false,
+      "eval": "mobile-eval.json"
+    },
+    "verifiedAfterFinalBuild": "2026-12-10T14:12+09:00"
+  },
+  "console": "vite preview without the FastAPI backend produced repeated /api/v1/* 404 resource errors only; no application JavaScript exception was observed.",
+  "conflictReasonMapping": {
+    "codes": [
+      "approval_missing",
+      "approval_invalid",
+      "approval_expired",
+      "approval_decided",
+      "plan_hash_mismatch",
+      "configuration_drift",
+      "scope_changed",
+      "version_conflict",
+      "invalid_state",
+      "recovery_epoch_mismatch",
+      "connector_revoked",
+      "unsupported_capability",
+      "shared_dependency"
+    ],
+    "unitTest": "web/src/features/ops/model.test.ts maps invalid/expired/drift conflict codes to specific localized reasons"
+  }
+}

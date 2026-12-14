@@ -1,0 +1,17 @@
+run_id = "20261203T063735Z-299ebc7a"
+timestamp = "2026-12-03T06:37:35+00:00"
+provider = "gemini"
+requested_model = "gemini-3.6-flash"
+source = "Gemini generateContent"
+status = "failed"
+state = "failed"
+http_status = 503
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+provider_error_status = "UNAVAILABLE"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

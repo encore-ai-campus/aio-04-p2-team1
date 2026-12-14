@@ -1,0 +1,25 @@
+run_id = "20261203T064200Z-7d89c0b0"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "chatgpt"
+requested_model = "undisclosed-model"
+model = null
+source = "ChatGPT web"
+status = "passed"
+state = "completed"
+tokens = null
+quota = null
+detail = "Guest web prompt returned OK. Model ID, tokens and remaining quota were not exposed."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "ChatGPT Web",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+measurement_scope = "UI response verified; token collection not verified"
+evidence_url = "https://chatgpt.com/uc/6b110ee6-4e90-83ea-aa1d-dc31d190ac1b"
+

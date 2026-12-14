@@ -1,0 +1,22 @@
+[package]
+name = "ac-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+ac-config = { path = "../ac-config" }
+ac-conversations = { path = "../ac-conversations" }
+ac-core = { path = "../ac-core" }
+ac-net = { path = "../ac-net" }
+ac-platform = { path = "../ac-platform" }
+ac-sources = { path = "../ac-sources" }
+ac-state = { path = "../ac-state" }
+ac-skills = { path = "../ac-skills" }
+dirs.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

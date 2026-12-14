@@ -1,0 +1,27 @@
+run_id = "20261203T064034Z-5b03bdc1-d5da"
+timestamp = "2026-12-03T06:42:05+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-xhigh"
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+batch_id = "20261203T064034Z-5b03bdc1"
+state = "completed"
+reply_ok = true
+model = "gemini-4-hydrogen-xhigh"
+tokens = {
+  "input": 9917,
+  "output": 32,
+  "thinking": 30,
+  "cached_input": 0,
+  "total": 9949
+}
+cli_status = "SUCCESS"
+extra_ai_credits_enabled = false
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

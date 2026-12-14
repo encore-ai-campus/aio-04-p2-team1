@@ -1,0 +1,30 @@
+run_id = "20261203T073553Z-1307d302"
+timestamp = "2026-12-03T07:35:53+00:00"
+provider = "gemini"
+requested_model = "gemini-3.5-flash-lite"
+source = "Gemini generateContent"
+model = "gemini-3.5-flash-lite"
+state = "completed"
+http_status = 200
+finish_reason = "STOP"
+response_id = "2RsRa5jjLOnZ9tMPvajUkQc"
+request_trace_id = null
+request_trace_source = null
+reply_ok = true
+tokens = {
+  "input": 17,
+  "output": 1,
+  "cached_input": null,
+  "thinking": null,
+  "total": 18
+}
+quota = null
+quota_note = "GenerateContent returns per-request usage. Check project rate limits in Google AI Studio."
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

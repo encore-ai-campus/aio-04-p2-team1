@@ -1,0 +1,34 @@
+{
+  "contract_version": "skill-review-v1",
+  "scope": "Backend workflow connections only; no UI or external execution",
+  "radar_link": {
+    "POST /api/v1/assets/{id}/review-links": "Operator+, Idempotency-Key, exact version/repo/skill_path/full commit/package SHA; 8KB body cap",
+    "source_requirement": "Existing Radar row, stored canonical package inventory, matching ref/archive hash, pinned GitHub URL provenance",
+    "meaning": "Operator association, not live provenance or Skill subpath verification",
+    "storage": "Append-only skill_review_links; immutable AssetVersion and original reports unchanged",
+    "GET /api/v1/radar/review-assets?repo=owner/name": "Viewer+, own organization links only; bounded list and explicit version review URLs"
+  },
+  "version_review": {
+    "GET /api/v1/assets/{id}/review": "Viewer+, optional version_id, method and limit; shared version identity for reports, Korean content, candidates, links and registration checks",
+    "representative": "Only exact-content group recommendations are attached automatically; semantic review groups require explicit selection",
+    "unavailable_search": "Semantic/hybrid section stays unavailable without a keyword fallback; other read-only sections remain available"
+  },
+  "local_history": {
+    "GET /api/v1/skills/history": "Operator+, optional own machine_id, cursor, limit 1..50; newest first",
+    "privacy": "Payload file contents, read results and full backup inventories excluded",
+    "observation": "Stored operation results; does not read local files or enqueue work",
+    "recovery_hint": "Explicit request payload for existing POST /skills/ops; GET never auto-enqueues",
+    "recovery_status_op": "Configured source_id and operation_id/backup_id; reads receipt and verifies backup on connector; no writes or automatic restore",
+    "receipts": "Mutating operations report completed receipt or outcome_unknown; uncertain operations require manual reconciliation",
+    "restore": "Available only for verified backup with no active/disabled target conflict; explicit confirmation and disabled restore retained"
+  },
+  "registration": {
+    "contract": "skill-registration-v1",
+    "checks": ["package_integrity", "source_commit", "radar_link", "security", "license", "service_approval"],
+    "evidence_scope": "Stored metadata; matching low-risk static report is not professional inspection or service approval",
+    "service_catalog_eligible": false,
+    "registration_state": "blocked"
+  },
+  "deployment": "SQLite/PostgreSQL schema source adds link table; no production DB connection or migration executed. Matching server and connector upgrade requires separate authorization.",
+  "excluded": ["Model inference", "External API or collection", "Production DB", "Skill command/script execution", "Git", "UI", "Automatic approval/publication"]
+}

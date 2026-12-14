@@ -1,0 +1,10 @@
+{
+  "name": "skill-wrapper",
+  "dependencies": {
+    "left-pad": "*",
+    "request": "^2.88.2"
+  },
+  "scripts": {
+    "postinstall": "node ./install.js"
+  }
+}

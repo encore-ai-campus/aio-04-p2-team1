@@ -1,0 +1,178 @@
+[
+  {
+    "method": "turn/started",
+    "params": {
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turn": {
+        "id": "01a23b6d-f640-74c1-be32-5e4866da88af",
+        "rootTurnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+        "items": [],
+        "itemsView": "notLoaded",
+        "status": "inProgress",
+        "error": null,
+        "startedAt": 1796293391,
+        "completedAt": null,
+        "durationMs": null
+      }
+    },
+    "emittedAtMs": 1796293391969
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a23b6d-fd8c-71b1-904a-5ee1d47ee074",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Reply with exactly OK. Do not call tools, read files, or make changes.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1796293393804,
+        "completedAtMs": null
+      },
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "startedAtMs": 1796293393804
+    },
+    "emittedAtMs": 1796293393805
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "userMessage",
+        "id": "01a23b6d-fd8c-71b1-904a-5ee1d47ee074",
+        "clientId": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Reply with exactly OK. Do not call tools, read files, or make changes.",
+            "text_elements": []
+          }
+        ],
+        "startedAtMs": 1796293393804,
+        "completedAtMs": 1796293393804
+      },
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "contentTokenCount": null,
+      "completedAtMs": 1796293393804
+    },
+    "emittedAtMs": 1796293393805
+  },
+  {
+    "method": "item/started",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_08fb15fcf08166c7016b114313851c87d0bbe2acef51056744",
+        "text": "",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1796293395529,
+        "completedAtMs": null
+      },
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "startedAtMs": 1796293395529
+    },
+    "emittedAtMs": 1796293395529
+  },
+  {
+    "method": "item/agentMessage/delta",
+    "params": {
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "itemId": "msg_08fb15fcf08166c7016b114313851c87d0bbe2acef51056744",
+      "delta": "OK"
+    },
+    "emittedAtMs": 1796293395529
+  },
+  {
+    "method": "item/completed",
+    "params": {
+      "item": {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_08fb15fcf08166c7016b114313851c87d0bbe2acef51056744",
+        "text": "OK",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1796293395529,
+        "completedAtMs": 1796293395890
+      },
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "contentTokenCount": 2,
+      "completedAtMs": 1796293395890
+    },
+    "emittedAtMs": 1796293395891
+  },
+  {
+    "method": "thread/tokenUsage/updated",
+    "params": {
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+      "tokenUsage": {
+        "total": {
+          "totalTokens": 19013,
+          "inputTokens": 19008,
+          "cachedInputTokens": 15488,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 5,
+          "reasoningOutputTokens": 0
+        },
+        "last": {
+          "totalTokens": 19013,
+          "inputTokens": 19008,
+          "cachedInputTokens": 15488,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 5,
+          "reasoningOutputTokens": 0
+        },
+        "modelContextWindow": 475000
+      }
+    },
+    "emittedAtMs": 1796293395891
+  },
+  {
+    "method": "turn/completed",
+    "params": {
+      "threadId": "01a23b6d-f3cc-76b2-8d72-c53fb3b34b8a",
+      "turn": {
+        "id": "01a23b6d-f640-74c1-be32-5e4866da88af",
+        "rootTurnId": "01a23b6d-f640-74c1-be32-5e4866da88af",
+        "items": [
+          {
+            "type": "agentMessage",
+            "moderation": null,
+            "id": "msg_08fb15fcf08166c7016b114313851c87d0bbe2acef51056744",
+            "text": "OK",
+            "phase": "final_answer",
+            "memoryCitation": null,
+            "delivery": null,
+            "questions": null,
+            "startedAtMs": 1796293395529,
+            "completedAtMs": 1796293395890
+          }
+        ],
+        "itemsView": "summary",
+        "status": "completed",
+        "error": null,
+        "startedAt": 1796293391,
+        "completedAt": 1796293396,
+        "durationMs": 4055
+      }
+    },
+    "emittedAtMs": 1796293396020
+  }
+]

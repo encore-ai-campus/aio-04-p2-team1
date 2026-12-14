@@ -1,0 +1,49 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/ac-core",
+  "crates/ac-config",
+  "crates/ac-state",
+  "crates/ac-net",
+  "crates/ac-conversations",
+  "crates/ac-sources",
+  "crates/ac-rules",
+  "crates/ac-skills",
+  "crates/ac-platform",
+  "crates/ac-daemon",
+  "crates/agentcenter-collector",
+]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+toml = "0.8"
+clap = { version = "4.5", features = ["derive"] }
+fs2 = "0.4"
+dirs = "5"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "http2"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+anyhow = "1"
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

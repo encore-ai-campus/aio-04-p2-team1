@@ -8,7 +8,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Download and run the production installer
+      - uses: actions/checkout@v4
+      - name: Generate and run the Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -70,41 +71,109 @@ jobs:
               if (-not $ready) { throw "mock server did not start" }
 
               $installer = Join-Path $env:TEMP "install-agentcenter-collector.cmd"
-              Invoke-WebRequest -UseBasicParsing -Method Post `
-                  -Uri "https://agentcenter.tail9fdb3c.ts.net/api/v1/collector/installer" `
-                  -ContentType "application/json" -Body '{"os":"windows"}' -OutFile $installer
+              $env:PYTHONPATH = Join-Path $PWD "src"
+              python -c "import sys; from agentcenter.services.installer import build_installer; open(sys.argv[1], 'wb').write(build_installer('windows', 'http://127.0.0.1:8765')[2].encode('utf-8'))" $installer
+              if (-not (Test-Path $installer)) { throw "installer generation failed" }
               $text = Get-Content $installer -Raw
-              $text = $text -replace 'set "BASE=[^"]+"', 'set "BASE=http://127.0.0.1:8765"'
-              Set-Content -Path $installer -Value $text -NoNewline
+              if ($text -notmatch '(?m)^pause\r?$') { throw "pause marker missing" }
+              $text = $text -replace '(?m)^pause\r?$', 'rem pause'
+              [IO.File]::WriteAllText($installer, $text, [Text.UTF8Encoding]::new($false))
+              Get-Content $installer | Select-Object -First 12 | Out-Host
+
+              $collectorConfig = Join-Path $env:APPDATA "agentcenter\collector.toml"
+              New-Item -ItemType Directory -Force -Path (Split-Path $collectorConfig) | Out-Null
+              Set-Content -Path $collectorConfig -Value "[sources]`nclaude = false" -NoNewline
+              $taskQueryScript = @(
+                  '$ErrorActionPreference = ''Stop'''
+                  'try {'
+                  '    $service = New-Object -ComObject Schedule.Service'
+                  '    $service.Connect()'
+                  '    $folder = $service.GetFolder([string][char]92)'
+                  '    $found = $false'
+                  '    foreach ($task in @($folder.GetTasks(1))) {'
+                  '        if ($task.Name -eq ''AgentCenter Collector'') { $found = $true }'
+                  '    }'
+                  '    if ($found) { exit 0 }'
+                  '    exit 2'
+                  '} catch {'
+                  '    Write-Error $_'
+                  '    exit 1'
+                  '}'
+              ) -join "`n"
+              & powershell.exe -NoProfile -NonInteractive -Command $taskQueryScript
+              if ($LASTEXITCODE -ne 2) { throw "legacy task query should report absent before seeding: $LASTEXITCODE" }
+              schtasks /Create /TN "AgentCenter Collector" /SC ONLOGON /TR "cmd.exe /c exit" /F | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw "could not seed legacy scheduled task" }
+              $legacyStartup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\AgentCenter Collector.cmd"
+              New-Item -ItemType Directory -Force -Path (Split-Path $legacyStartup) | Out-Null
+              Set-Content -Path $legacyStartup -Value "@echo off`nexit /b 0`n"
 
               $psi = [System.Diagnostics.ProcessStartInfo]::new()
               $psi.FileName = "cmd.exe"
-              $psi.Arguments = "/d /c `"`"$installer`" < nul`""
               $psi.UseShellExecute = $false
               $psi.RedirectStandardInput = $true
-              $psi.RedirectStandardOutput = $true
-              $psi.RedirectStandardError = $true
+              $stdoutPath = Join-Path $env:TEMP "agentcenter-install.stdout.log"
+              $stderrPath = Join-Path $env:TEMP "agentcenter-install.stderr.log"
+              Remove-Item $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+              $psi.Arguments = "/d /c call `"$installer`" > `"$stdoutPath`" 2> `"$stderrPath`""
               $proc = [System.Diagnostics.Process]::Start($psi)
-              $proc.StandardInput.Close()
-              $stdout = $proc.StandardOutput.ReadToEnd()
-              $stderr = $proc.StandardError.ReadToEnd()
+              $proc.StandardInput.WriteLine("")
+              $proc.StandardInput.Flush()
               $proc.WaitForExit()
+              $stdout = if (Test-Path $stdoutPath) { Get-Content $stdoutPath -Raw } else { "" }
+              $stderr = if (Test-Path $stderrPath) { Get-Content $stderrPath -Raw } else { "" }
               Write-Host $stdout
               Write-Host $stderr
               if ($proc.ExitCode -ne 0) { throw "installer exited $($proc.ExitCode)" }
-              if ($stdout -notmatch "설치 완료") { throw "installer did not report completion" }
+              if ($stdout -notmatch "Install complete") { throw "installer did not report completion" }
 
               $exe = Join-Path $env:LOCALAPPDATA "agentcenter\bin\agentcenter-collector.exe"
               if (-not (Test-Path $exe)) { throw "collector exe missing" }
               $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
-              if ($hash -ne "ca94112d9aafcb853680c6f049e422ee0e5ddf5bd619afe4a55330d1a26d5501") {
+              if ($hash -ne "f481ec3c8ba13b96843c29e80fa3e05320ca16af83c2adf674ad97b18d1bf618") {
                   throw "unexpected collector hash: $hash"
               }
               & $exe --version
-              schtasks /Query /TN "AgentCenter Collector" | Out-Host
-              if ($LASTEXITCODE -ne 0) { throw "scheduled task not installed" }
+              $startup = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\AgentCenter Collector.vbs"
+              if (-not (Test-Path $startup)) { throw "startup entry not installed" }
+              $startupText = Get-Content $startup -Raw
+              Write-Host $startupText
+              if ($startupText -notmatch 'Win32_ProcessStartup') { throw "startup launcher is not the hidden WMI process launcher" }
+              if ($startupText -match '@echo off') { throw "startup launcher still uses a visible cmd batch file" }
+              if (Test-Path $legacyStartup) { throw "legacy cmd startup entry was not removed" }
+              & powershell.exe -NoProfile -NonInteractive -Command $taskQueryScript
+              if ($LASTEXITCODE -ne 2) { throw "legacy scheduled task was not removed: $LASTEXITCODE" }
+              Get-Process agentcenter-collector -ErrorAction SilentlyContinue | Stop-Process -Force
+              for ($i = 0; $i -lt 20 -and (Get-Process agentcenter-collector -ErrorAction SilentlyContinue); $i++) {
+                  Start-Sleep -Milliseconds 250
+              }
+              if (Get-Process agentcenter-collector -ErrorAction SilentlyContinue) { throw "could not stop pre-existing collector" }
+              & cscript.exe //nologo $startup
+              if ($LASTEXITCODE -ne 0) { throw "startup launcher failed to create collector process: $LASTEXITCODE" }
+              $startedCollector = $null
+              for ($i = 0; $i -lt 20; $i++) {
+                  $startedCollector = Get-Process agentcenter-collector -ErrorAction SilentlyContinue
+                  if ($startedCollector) { break }
+                  Start-Sleep -Milliseconds 250
+              }
+              if (-not $startedCollector) { throw "startup launcher did not start a collector" }
+              Start-Sleep -Seconds 2
+              if (-not (Get-Process agentcenter-collector -ErrorAction SilentlyContinue)) {
+                  throw "startup-launched collector exited immediately"
+              }
+              if (-not (Test-Path $collectorConfig)) { throw "collector config missing" }
+              $collectorConfigText = Get-Content $collectorConfig -Raw
+              if ($collectorConfigText -notmatch "(?m)^base_url = 'http://127\.0\.0\.1:8765'\r?\n\[sources\]") {
+                  throw "collector config root base_url mismatch: $collectorConfigText"
+              }
+              if ($collectorConfigText -notmatch "claude = false") {
+                  throw "collector config table setting was not preserved: $collectorConfigText"
+              }
           } finally {
+              Remove-Item (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\AgentCenter Collector.vbs") -Force -ErrorAction SilentlyContinue
+              Remove-Item (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Startup\AgentCenter Collector.cmd") -Force -ErrorAction SilentlyContinue
               schtasks /Delete /TN "AgentCenter Collector" /F 2>$null | Out-Null
               Get-Process agentcenter-collector -ErrorAction SilentlyContinue | Stop-Process -Force
               Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
           }
+          exit 0

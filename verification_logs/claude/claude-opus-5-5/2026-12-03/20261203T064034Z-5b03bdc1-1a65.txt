@@ -1,0 +1,25 @@
+run_id = "20261203T064034Z-5b03bdc1-1a65"
+timestamp = "2026-12-03T06:42:27+00:00"
+provider = "claude"
+requested_model = "claude-opus-5-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-5-5"
+tokens = {
+  "uncached_input": 18,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

@@ -1,0 +1,187 @@
+run_id = "20261203T102309Z-817dbb00"
+timestamp = "2026-12-03T10:23:09+00:00"
+provider = "codex"
+requested_model = "gpt-6.2-sol"
+source = "Codex App Server"
+model = "gpt-6.2-sol"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 19008,
+  "output": 5,
+  "cached_input": 15488,
+  "total": 19013,
+  "uncached_input": null,
+  "thinking": null,
+  "cache_write": null
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 26,
+      "remaining_percent": 74,
+      "window_minutes": 300,
+      "reset_unix": 1796303140
+    },
+    "secondary": {
+      "used_percent": 4,
+      "remaining_percent": 96,
+      "window_minutes": 10080,
+      "reset_unix": 1796889940
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 26,
+      "remaining_percent": 74,
+      "window_minutes": 300,
+      "reset_unix": 1796303140
+    },
+    "secondary": {
+      "used_percent": 4,
+      "remaining_percent": 96,
+      "window_minutes": 10080,
+      "reset_unix": 1796889940
+    }
+  }
+}
+status = "passed"
+quota = null
+checks = {
+  "state_completed": true,
+  "reply_ok": true,
+  "model_observed": true,
+  "tokens_collected": true,
+  "quota_collected": true
+}
+schema_version = "1.0"
+http_status = null
+finish_reason = null
+response_id = null
+request_trace_id = null
+request_trace_source = null
+detail = null
+raw_response_file = "C:\\TeamProject_2\\agentcenter\\verification_logs\\codex\\gpt-6.2-sol\\2026-12-03\\20261203T102309Z-817dbb00-raw.json"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": null,
+  "collector_os": null,
+  "mode": null,
+  "browser": null,
+  "client_version": null
+}
+model_info = {
+  "requested": "gpt-6.2-sol",
+  "observed": "gpt-6.2-sol",
+  "display_name": null,
+  "reasoning_level": null,
+  "observation_source": null
+}
+usage_info = {
+  "scope": "unknown",
+  "source": "Codex App Server",
+  "input_includes_cache": null,
+  "output_includes_thinking": null,
+  "note": null
+}
+quota_info = {
+  "scope": null,
+  "note": null
+}
+error_info = {
+  "message": null,
+  "provider_status": null,
+  "http_status": null,
+  "retryable": null
+}
+cost_info = {
+  "estimated_usd": null,
+  "billed_usd": null,
+  "pricing_basis": null
+}
+identifiers = {
+  "run_id": "20261203T102309Z-817dbb00",
+  "batch_id": null,
+  "conversation_id": null,
+  "response_id": null,
+  "request_id": null,
+  "request_trace_id": null
+}
+timing = {
+  "recorded_at": "2026-12-03T10:23:09+00:00",
+  "started_at": null,
+  "completed_at": null,
+  "duration_seconds": null
+}
+reply_info = {
+  "matches_expected": true,
+  "text": null,
+  "finish_reason": null
+}
+evidence = {
+  "url": null,
+  "raw_response_file": "C:\\TeamProject_2\\agentcenter\\verification_logs\\codex\\gpt-6.2-sol\\2026-12-03\\20261203T102309Z-817dbb00-raw.json",
+  "scope": null
+}
+collection_results = {
+  "model": {
+    "status": "observed",
+    "value": "gpt-6.2-sol",
+    "source": "Codex App Server",
+    "reason": null
+  },
+  "client": {
+    "status": "observed",
+    "value": "Codex App Server",
+    "source": "Codex App Server",
+    "reason": null
+  },
+  "state": {
+    "status": "observed",
+    "value": "completed",
+    "source": "Codex App Server",
+    "reason": null
+  },
+  "tokens": {
+    "status": "observed",
+    "value": {
+      "input": 19008,
+      "output": 5,
+      "cached_input": 15488,
+      "total": 19013,
+      "uncached_input": null,
+      "thinking": null,
+      "cache_write": null
+    },
+    "source": "Codex App Server",
+    "reason": null
+  },
+  "remaining_quota": {
+    "status": "partial",
+    "value": {
+      "codex": {
+        "primary": {
+          "used_percent": 26,
+          "remaining_percent": 74,
+          "window_minutes": 300,
+          "reset_unix": 1796303140
+        },
+        "secondary": {
+          "used_percent": 4,
+          "remaining_percent": 96,
+          "window_minutes": 10080,
+          "reset_unix": 1796889940
+        }
+      }
+    },
+    "source": "Codex App Server",
+    "reason": "Quota data was supplied; its scope and remaining units require interpretation."
+  }
+}
+

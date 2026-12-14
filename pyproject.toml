@@ -1,0 +1,61 @@
+[project]
+name = "agentcenter"
+version = "0.1.0"
+description = "agentcenter — AI 에이전트 자산 관리·관제 SaaS 백엔드 (foundation scaffold)"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "pydantic-settings",
+    "httpx",
+    "python-dotenv",
+    "psycopg[binary]",
+    "cryptography",
+    "joserfc",
+    # 도메인 에이전트 계층(LangChain/LangGraph 기반 분석·검사 워커)은
+    # 기능 구현 단계에서 추가한다 — foundation은 의존하지 않는다.
+    "tiktoken>=0.14.0",
+    "langgraph>=1.2.25",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+    "mypy",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentcenter"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "src"
+packages = ["agentcenter"]
+strict = false
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true

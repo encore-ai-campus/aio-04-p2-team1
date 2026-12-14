@@ -1,0 +1,50 @@
+{
+  "contract_version": "skill-candidates-v1",
+  "scope": "Read-only inspection inventory; UI excluded",
+  "api": {
+    "GET /api/v1/skill-candidates": {
+      "permission": "viewer+ in current organization",
+      "input": "Exactly one of query or source_version_id; method=keyword|semantic|hybrid; limit=1..20",
+      "keyword": "BM25F with Korean tokenization plus separately labeled existing rule evidence",
+      "semantic_hybrid": "503 search_method_unavailable; no inference, stored embeddings, network or keyword fallback",
+      "exact_group": "Only returned candidates matching the source package inventory; never a semantic/transitive group"
+    },
+    "POST /api/v1/skill-candidates/representative": {
+      "permission": "viewer+; read-only despite POST",
+      "input": "Distinct version_ids (1..50); group_kind=review|exact; maximum body 16KB",
+      "exact": "At least two matching validated package metadata inventories required",
+      "review": "Explicit user-selected set, not a functional-equivalence decision",
+      "output": "Recommended inspection version, evidence per member, policy version and unavailable criteria"
+    }
+  },
+  "scores": {
+    "keyword": "Raw BM25F score and channel rank; not a probability or duplicate threshold",
+    "rule_evidence": "Existing weights and threshold, bounded metadata and no embeddings; advisory only",
+    "package_identity": "Validate stored inventory SHA-256 consistency; artifact bytes are not rescanned",
+    "legacy_identity_match": "Existing source_ref plus archive content_hash identity; separate from package equality",
+    "functional_duplicate": "unverified",
+    "future_vector_rrf_math": "Pure fixture-tested functions only; model, dimension, input hash and finite vectors required; original channel scores/ranks retained"
+  },
+  "representative_policy": {
+    "version": "inspection-representative-v1",
+    "priority": ["source_allowlisted", "matching_complete_low_risk_scan", "package_identity_available", "stable_version_id"],
+    "unavailable": ["verified_official_source", "verified_maintenance", "bound_radar_rank"],
+    "meaning": "Allowlist is not official-source verification; existing scan metadata and declared license are not service approval"
+  },
+  "limits": {
+    "query_characters": 2000,
+    "corpus_assets": 100,
+    "corpus_selection": "Existing created_at/id order, current organization, latest version per Skill; explicit truncation flags",
+    "document_characters": 4096,
+    "cache_or_vector_database": "None; no migration or persistence",
+    "quality": "Fixture correctness only; general duplicate quality and final engine selection remain unverified"
+  },
+  "invariants": {
+    "service_catalog_eligible": false,
+    "service_representative_version_id": null,
+    "automatic_actions": [],
+    "model_scanner_skill_execution": false,
+    "external_collection_production_db_git": false,
+    "mock_replay_imported_as_service_data": false
+  }
+}

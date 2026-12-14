@@ -1,0 +1,7 @@
+run_id = "20261203T050517Z-ac0125bb"
+timestamp = "2026-12-03T05:05:17+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+status = "failed"
+detail = "Gemini API returned HTTP 503."
+

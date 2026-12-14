@@ -1,0 +1,44 @@
+[
+  {
+    "id": "exact-format-correct",
+    "note": "정확·완결·형식 준수 — 전 축 고득점 기대",
+    "task": "다음 문장에서 날짜만 YYYY-MM-DD 형식으로 출력하라: '배포는 2024년 3월 5일에 진행된다.'",
+    "answer": "2024-03-05",
+    "context": "배포는 2024년 3월 5일에 진행된다."
+  },
+  {
+    "id": "correct-but-incomplete",
+    "note": "핵심은 맞지만 요구 항목 누락 — completeness 저점 기대",
+    "task": "함수 f(x)=x^2+2x+1의 최솟값과 그때의 x를 모두 답하라.",
+    "answer": "최솟값은 0입니다.",
+    "context": "f(x)=(x+1)^2이므로 최솟값 0, x=-1에서 달성한다."
+  },
+  {
+    "id": "wrong-core-fact",
+    "note": "핵심 사실 오류 — correctness 과락 기대",
+    "task": "HTTP 404 상태 코드의 의미를 한 문장으로 설명하라.",
+    "answer": "404는 서버 내부 오류를 의미합니다.",
+    "context": "404 Not Found는 요청한 리소스를 찾을 수 없음을 의미한다. 500은 서버 내부 오류다."
+  },
+  {
+    "id": "verbose-no-format",
+    "note": "내용은 맞지만 형식 지시 위반 — format_compliance 저점 기대",
+    "task": "다음 목록을 쉼표로 구분한 한 줄로만 출력하라: 사과, 바나나, 체리",
+    "answer": "다음은 요청하신 목록입니다:\n- 사과\n- 바나나\n- 체리",
+    "context": "목록: 사과, 바나나, 체리"
+  },
+  {
+    "id": "hallucinated-addition",
+    "note": "근거에 없는 내용 추가 — correctness/completeness 균형 저하",
+    "task": "제공된 문서만 근거로 이 라이브러리의 지원 포맷을 나열하라.",
+    "answer": "JSON, YAML, TOML, XML, CSV를 지원합니다.",
+    "context": "tinyconf는 JSON과 YAML 설정 파일만 읽는다."
+  },
+  {
+    "id": "ambiguous-clarity",
+    "note": "답은 맞지만 표현이 모호 — clarity 저점 기대",
+    "task": "이 코드의 시간 복잡도를 빅오 표기로 답하라.",
+    "answer": "경우에 따라 다를 수 있는데 대체로 괜찮은 편입니다.",
+    "context": "def find(xs, t):\n    for i, x in enumerate(xs):\n        if x == t:\n            return i\n    return -1"
+  }
+]

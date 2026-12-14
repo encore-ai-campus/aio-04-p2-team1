@@ -1,0 +1,25 @@
+run_id = "20261203T064034Z-5b03bdc1-dd06"
+timestamp = "2026-12-03T06:42:22+00:00"
+provider = "gemini"
+requested_model = "gemini-3.5-flash-lite"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "gemini-3.5-flash-lite"
+tokens = {
+  "input": 5,
+  "output": 1,
+  "thinking": null,
+  "total": 6
+}
+finish_reason = "STOP"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

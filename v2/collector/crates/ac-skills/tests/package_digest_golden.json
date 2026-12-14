@@ -1,0 +1,400 @@
+{
+  "format": "package-digest-golden-v1",
+  "cases": [
+    {
+      "name": "minimal",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        }
+      ],
+      "expected": "5b9c673aac6d163ae311583770ba3c63ab61915e8ee2e773a1b1a6dbd7cee719"
+    },
+    {
+      "name": "nested_unicode_nfc",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "2d2d2d0a6e616d653a2064656d6f0a2d2d2d0a"
+        },
+        {
+          "op": "file",
+          "path": "scripts/run.sh",
+          "hex": "6563686f206e657665722065786563757465640a"
+        },
+        {
+          "op": "file",
+          "path": "docs/안내.md",
+          "hex": "6b6f7265616e206e616d650a"
+        },
+        {
+          "op": "file",
+          "path": "bin/blob.bin",
+          "hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
+        }
+      ],
+      "expected": "869f97f911014ed55ac7db68768e8ebd67607a3ac7976e0bad9fad1d885878d0"
+    },
+    {
+      "name": "utf8_byte_sort_order",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "z.txt",
+          "hex": "7a"
+        },
+        {
+          "op": "file",
+          "path": "a.txt",
+          "hex": "61"
+        },
+        {
+          "op": "file",
+          "path": "dir/B.txt",
+          "hex": "7570706572"
+        },
+        {
+          "op": "file",
+          "path": "dir/b2.txt",
+          "hex": "6c6f776572"
+        },
+        {
+          "op": "file",
+          "path": "é.txt",
+          "hex": "65206163757465"
+        }
+      ],
+      "expected": "9bdeacac4ebcc1ee852fa010271631ebb3795c9607264543d8ec13139575175a"
+    },
+    {
+      "name": "symlink_file_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "symlink",
+          "path": "link.md",
+          "target": "SKILL.md"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "symlink_dir_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "real/inside.txt",
+          "hex": "696e73696465"
+        },
+        {
+          "op": "symlink",
+          "path": "dir-link",
+          "target": "real"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "hardlink_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "hardlink",
+          "path": "copy.md",
+          "target": "SKILL.md"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "non_nfc_filename_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "docs/안내.md",
+          "hex": "6e6664"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "depth_over_32_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/too-deep.txt",
+          "hex": "64656570"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "too_many_files_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "repeat_file",
+          "pattern": "bulk/{i}.txt",
+          "count": 2000,
+          "hex": "78"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "total_size_over_limit_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "sparse_file",
+          "path": "big.bin",
+          "size": 67108865
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "missing_skill_md_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "README.md",
+          "hex": "6e6f20736b696c6c20726f6f74"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "dotgit_tree_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "run.sh",
+          "hex": "6563686f2068690a"
+        },
+        {
+          "op": "file",
+          "path": ".git/config",
+          "hex": "5b636f72655d0a0962617265203d2066616c73650a"
+        },
+        {
+          "op": "file",
+          "path": ".git/HEAD",
+          "hex": "7265663a20726566732f68656164732f6d61696e0a"
+        },
+        {
+          "op": "file",
+          "path": ".git/objects/ab/cafe",
+          "hex": "6f626a656374206279746573206d757374206e6f7420626520686173686564"
+        }
+      ],
+      "expected": "ef1661bbfc7fa5323802f51818e17ee013f5ec7534716c58a479b78150ce34ea"
+    },
+    {
+      "name": "dotgit_gitfile_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": ".git",
+          "hex": "6769746469723a202f656c736577686572650a"
+        }
+      ],
+      "expected": "5b9c673aac6d163ae311583770ba3c63ab61915e8ee2e773a1b1a6dbd7cee719"
+    },
+    {
+      "name": "dotgit_symlink_is_excluded",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "symlink",
+          "path": ".git",
+          "target": "elsewhere"
+        }
+      ],
+      "expected": "5b9c673aac6d163ae311583770ba3c63ab61915e8ee2e773a1b1a6dbd7cee719"
+    },
+    {
+      "name": "casefold_collision_is_unavailable",
+      "requires_case_sensitive": true,
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "straße.txt",
+          "hex": "6f6e65"
+        },
+        {
+          "op": "file",
+          "path": "strasse.txt",
+          "hex": "74776f"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "unicode17_casefold_collision_is_unavailable",
+      "requires_case_sensitive": true,
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "𖺠.txt",
+          "hex": "7570706572"
+        },
+        {
+          "op": "file",
+          "path": "𖺻.txt",
+          "hex": "6c6f776572"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "control_character_path_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "bad\nname.txt",
+          "hex": "636f6e74726f6c"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "trailing_dot_path_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "bad.",
+          "hex": "646f74"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "trailing_space_path_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "bad ",
+          "hex": "7370616365"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "colon_path_is_unavailable",
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "bad:name.txt",
+          "hex": "636f6c6f6e"
+        }
+      ],
+      "expected": null
+    },
+    {
+      "name": "file_directory_case_collision_is_unavailable",
+      "requires_case_sensitive": true,
+      "ops": [
+        {
+          "op": "file",
+          "path": "SKILL.md",
+          "hex": "78"
+        },
+        {
+          "op": "file",
+          "path": "a",
+          "hex": "66696c65"
+        },
+        {
+          "op": "file",
+          "path": "A/b",
+          "hex": "6368696c64"
+        }
+      ],
+      "expected": null
+    }
+  ]
+}

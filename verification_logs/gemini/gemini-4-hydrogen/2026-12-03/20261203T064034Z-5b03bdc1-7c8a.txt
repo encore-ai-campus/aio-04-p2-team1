@@ -1,0 +1,17 @@
+run_id = "20261203T064034Z-5b03bdc1-7c8a"
+timestamp = "2026-12-03T06:42:18+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+status = "failed"
+state = "failed"
+http_status = 503
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

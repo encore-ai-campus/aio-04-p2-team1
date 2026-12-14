@@ -1,0 +1,66 @@
+run_id = "20261203T071659Z-d4b5bee7"
+timestamp = "2026-12-03T07:16:59+00:00"
+provider = "chatgpt"
+requested_model = "undisclosed-model"
+model = null
+source = "ChatGPT Web UI"
+status = "passed"
+state = "completed"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+authenticated = false
+model_label_observed = "Default"
+tokens = null
+quota = null
+evidence_url = "https://chatgpt.com/uc/6b110ee6-4e90-83ea-aa1d-dc31d190ac1b"
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "ChatGPT Web",
+  "mode": "interactive",
+  "browser": "Codex in-app browser"
+}
+observed_states = [
+  "dispatched",
+  "assistant streaming=true complete=false",
+  "assistant streaming=false complete=true",
+  "composer action=send"
+]
+checked_surfaces = [
+  "Guest sidebar",
+  "Settings page: General and Data controls",
+  "Page-provided model listing and conversation lifecycle"
+]
+verification_scope = "One follow-up generation in an existing guest conversation. Response generation passed. Token and quota collection remain unverified."
+collection_results = {
+  "model": {
+    "status": "partial",
+    "value": "Default",
+    "reason": "Page-provided model listing returned selected.model=default, models=[Default]. The actual inference model ID was not disclosed."
+  },
+  "client": {
+    "status": "observed",
+    "value": "ChatGPT Web",
+    "reason": "Observed page origin and browser tab. Browser is the in-app browser."
+  },
+  "state": {
+    "status": "observed",
+    "value": "completed",
+    "reason": "Observed generation and the latest OK response, then completion controls."
+  },
+  "tokens": {
+    "status": "not_observed",
+    "value": null,
+    "reason": "Checked conversation and settings did not expose per-request input/output token counters. No count was inferred from response text."
+  },
+  "remaining_quota": {
+    "status": "not_observed",
+    "value": null,
+    "reason": "Checked guest settings had no numeric remaining allowance or reset value. Logged-in plan behavior was not tested."
+  }
+}
+detail = "기존 비로그인 대화에 후속 요청 1건을 보내 OK 완료 확인. 클라이언트와 생성 중·완료 상태 수집. 모델 조회는 Default만 반환. 실제 추론 모델 ID·요청별 토큰·숫자 잔여 한도는 확인한 화면에서 미제공. 로그인 계정의 동작은 이번 검증 범위 밖."
+quota_note = "Missing token or quota values represent unavailable observations, not zero usage or zero remaining allowance."
+

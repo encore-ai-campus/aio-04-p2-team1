@@ -1,0 +1,67 @@
+{
+  "contract_version": "radar-access-v1",
+  "status": "r1 2026-12-11 implemented_unverified (server-enforced; Freebuff verification pending)",
+  "scope": "Radar list and detail reads are served only while the signed-in user has a connected collector of their own in the current organization. Server collection/verification is independent of any collector; only serving the list is gated.",
+  "rule": {
+    "who": "session principal only (user_id required). API keys and connector credentials never qualify (permission_denied).",
+    "machine": "machines.owner_user_id == requester and organization_id == current organization. Unassigned owner never qualifies. Other users' or organizations' machines/collectors are ignored.",
+    "connector": "Only the NEWEST connector row of each qualifying machine decides (re-registration supersedes older rows). It must have revoked_at NULL and connectors.last_seen_at (server receive time of the last heartbeat) younger than ttl_seconds.",
+    "ttl_seconds": "settings.conn_stale_after_seconds (default 90, same boundary as the 'online' connection state; stale/offline do not qualify). Heartbeat period guidance stays 30s.",
+    "required_capabilities": "none — list access needs only a live collector heartbeat. Install capability (radar-install-v1) is checked separately at install time.",
+    "inventory": "inventory source `reachable` is never used to decide access.",
+    "multi_device": "Access is granted when at least one owned machine is connected; qualifying_machine_ids lists them. No selection state is stored: when the connected machine drops, access follows the other connected machine, or is denied with the reason below on the next request.",
+    "fail_closed": "Any lookup error => 503 lookup_failed; never treated as connected."
+  },
+  "endpoints": {
+    "GET /api/v1/radar/access": "Always 200 when authenticated (viewer+ in an organization); body = access object below. 401/403 as usual when unauthenticated / no organization.",
+    "gated (same rule, no bypass)": [
+      "GET /api/v1/radar/skill-list",
+      "GET /api/v1/radar/published-skills",
+      "GET /api/v1/radar/trending",
+      "GET /api/v1/radar/dates",
+      "GET /api/v1/radar/topics",
+      "GET /api/v1/radar/topic-repos",
+      "GET /api/v1/radar/related-topics",
+      "GET /api/v1/radar/ranking",
+      "GET /api/v1/radar/repo/{full_name}",
+      "GET /api/v1/radar/korean-content",
+      "GET /api/v1/radar/install-candidates"
+    ],
+    "not_gated": "GET /api/v1/radar/status (settings/collection summary, no list data); POST radar actions keep their own role/consent checks; asset/skill-action routes are unchanged.",
+    "denied_response": "403 {error:{code:'radar_collector_required', details:{access:<access object>}}} — 503 with the same code when reason=lookup_failed. No list data, counts or pagination totals are returned. Existing 401/403 for missing auth/role are unchanged and checked first."
+  },
+  "access_object": {
+    "contract_version": "radar-access-v1",
+    "allowed": "boolean",
+    "reason": "enum below",
+    "checked_at": "ISO server time",
+    "ttl_seconds": "integer",
+    "required_capabilities": [],
+    "qualifying_machine_ids": ["machine ids currently connected"],
+    "machines": [{"machine_id": "string", "name": "string", "state": "connected | offline | expired | no_collector"}]
+  },
+  "reason_enum": {
+    "connected": "allowed=true",
+    "machine_not_registered": "no owned machine, or owned machines have no collector connector",
+    "collector_offline": "a valid connector exists but has no heartbeat or the last heartbeat is older than ttl_seconds",
+    "connection_expired": "the newest connector of every owned machine is revoked — re-register the collector",
+    "permission_denied": "principal cannot own a device (API key / connector credential)",
+    "lookup_failed": "server error while checking (HTTP 503); retry",
+    "checking": "CLIENT-ONLY state before the first response; the server never returns it"
+  },
+  "empty_vs_hidden": {
+    "skill-list": "200 adds `access` and `empty_reason`: null when items exist, 'no_published_items' when connected but nothing is published yet.",
+    "published-skills": "200 adds `access` and `empty_reason` (null when any repo has items, else 'no_published_items')."
+  },
+  "ui_acceptance": [
+    "Call GET /radar/access first; render lists only when allowed=true. Show the reason text otherwise; checking until the first answer.",
+    "Re-check periodically (<= ttl_seconds/2) and on window focus; on allowed=false or any 403 radar_collector_required / 503, clear every cached radar list, detail, selection and popup immediately — never keep showing cached data.",
+    "Treat 401/403/5xx on any radar read as not allowed; never fall back to stale cache.",
+    "connected + empty_reason=no_published_items is a distinct 'nothing published yet' state, not a connection problem."
+  ],
+  "unchanged_policy": [
+    "service_catalog_eligible is never granted by this gate",
+    "publication approval and personal-install policy unchanged",
+    "no Skill code executed, no Mock/Replay data"
+  ]
+}

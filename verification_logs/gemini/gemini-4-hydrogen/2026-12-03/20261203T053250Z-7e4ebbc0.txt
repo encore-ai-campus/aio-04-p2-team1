@@ -1,0 +1,16 @@
+run_id = "20261203T053250Z-7e4ebbc0"
+timestamp = "2026-12-03T05:32:50+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+thinking_level = "LOW"
+max_output_tokens = 48
+estimated_cost_usd = "0"
+pricing_basis = "Gemini Developer API Free Tier (prior test configuration)"
+status = "failed"
+state = "failed"
+http_status = 503
+rate_limit_headers = {}
+quota = null
+provider_error_status = "UNAVAILABLE"
+

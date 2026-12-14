@@ -1,0 +1,44 @@
+# 개발·검수용 오버라이드 — 로컬에서 포트 노출·프로필 단순화.
+# 운영 배포에는 사용하지 않는다(16 §3 외부 포트 차단 계약 위반).
+#
+# 사용:
+#   AGENTCENTER_MODE=debug docker compose -f deploy/compose.yml -f deploy/compose.dev.yml up api
+#
+# postgres는 테스트/개발 편의로 5432를 로컬에만 바인딩한다.
+# proxy는 dev에서 제외한다(직접 :8000 접근).
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"   # loopback만 — 외부 인터페이스 바인딩 금지
+
+  migration:
+    profiles: []   # dev에서는 명시 실행 없이 api 기동 전 수동 실행 권장
+    environment:
+      # compose.yml의 AGENTCENTER_ENV=production은 release 강제를
+      # 유발한다 — dev override는 env·mode를 함께 되돌린다.
+      AGENTCENTER_ENV: dev
+      AGENTCENTER_MODE: debug
+
+  api:
+    ports:
+      - "127.0.0.1:8000:8080"
+    environment:
+      AGENTCENTER_ENV: dev
+      AGENTCENTER_MODE: debug
+      # 로컬 개발은 비밀 파일 없이 env 직접 주입도 허용 — 운영 계약 아님
+      # (apply_contract_env는 *_FILE 참조를 먼저 해석하므로 시크릿
+      # 파일은 compose 시크릿 선언상 여전히 필요하다 — 빈 파일 허용).
+
+  worker:
+    environment:
+      AGENTCENTER_ENV: dev
+      AGENTCENTER_MODE: debug
+
+  ops:
+    environment:
+      AGENTCENTER_ENV: dev
+      AGENTCENTER_MODE: debug
+
+  proxy:
+    profiles: ["proxy"]   # dev 기본 비활성 — 필요 시 -f 조합 + 프로필로 기동

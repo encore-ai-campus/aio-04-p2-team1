@@ -1,0 +1,27 @@
+run_id = "20261203T075005Z-2c857fce-88c4"
+timestamp = "2026-12-03T07:50:07+00:00"
+provider = "claude"
+requested_model = "claude-opus-5"
+source = "Anthropic Messages API"
+model = "claude-opus-5"
+http_status = 200
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+reply_text = "OK"
+raw_response_file = "C:\\TeamProject_2\\agentcenter\\verification_logs\\claude\\claude-opus-5\\2026-12-03\\20261203T075005Z-2c857fce-88c4-raw.json"
+tokens = {
+  "uncached_input": 31,
+  "output": 17,
+  "cached_input": 0,
+  "cache_write": 0
+}
+detail = null
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

@@ -1,0 +1,785 @@
+{
+  "status": "provisional",
+  "schema": "1213-LG29 공통 사례 — Claude(G 채점)·Codex(R 채점)가 같이 쓴다. Codex는 R 전용 필드를 추가하고, 골드는 사용자 확인 뒤 confirmed로 바꾼다.",
+  "fields": {
+    "session": "같은 글자는 같은 대화 세션(차례대로 실행)",
+    "smoke": "스모크 대표 문항",
+    "expected": "answer|not_found|followup|clarify",
+    "reference_turn_ids": "정답 근거 턴(임시)",
+    "forbidden_turn_ids": "근거로 쓰면 안 되는 턴",
+    "forbidden_tools": "부르면 안 되는 도구 접두어",
+    "gold": "정답 요지(사용자 확인 전 빈 값)",
+    "gold_status": "provisional until confirmed by user",
+    "gold_proposal": "Draft answer outline, not confirmed gold",
+    "confirmed_by_user": "True only on user approval",
+    "search_replay": "Codex fixed query/conditions; disabled for context-only cases"
+  },
+  "source": "data/eval-preprocessing/retrieval-rubric-20261213/cases.json (Codex D01-R)",
+  "cases": [
+    {
+      "n": 1,
+      "session": "A",
+      "smoke": true,
+      "question": "내 대화에서 수집기 문제를 어떻게 결론 냈지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "672652635bc245afa7efdc45fcd8977d"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "관련 계획은1위, 완료 원문은 후보에 없음. broad 결론 골드 범위 미확정",
+      "id": "lg28-15-01",
+      "sequence": 1,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "수집기의 상태 전이·사용량 중복·부분 거부 문제에 대한 실제 결론. 계획/완료 시점 및 통합 결론 범위는 사용자 확인 필요.",
+      "run_id": "90bc44981f2548789194c8f99a705279",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "수집기 문제를 어떻게 결론 냈지",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "관련 계획은1위, 완료 원문은 후보에 없음. broad 결론 골드 범위 미확정",
+      "search_replay": {
+        "enabled": true,
+        "query": "수집기 문제를 어떻게 결론 냈지",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      },
+      "latest_search_run_id": "72fd0d18cd274410ab167b29503cacbf",
+      "observed_search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "수집기 문제를 어떻게 결론 냈지",
+            "top_k": 3
+          }
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "session": "A",
+      "smoke": false,
+      "question": "PC마다 데이터 모으는 프로그램을 몇 개로 줄이기로 했었지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "09dd0108323949beb8bb7159d1150318",
+        "41031abebac14ac3af944f639a899ce0"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "OS마다1개라는 답이1위 원문에 이미 있음.7위에도 목표 구성 표가 있음",
+      "id": "lg28-15-02",
+      "sequence": 2,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "목표는 Windows·WSL 각각1개. 현재 실행 개수와 목표를 구분.",
+      "run_id": "248c8df90ae343d0b0bf9c0483c2eb16",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "PC마다 데이터 모으는 프로그램 몇 개로 줄이기로 했는지",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "OS마다1개라는 답이1위 원문에 이미 있음.7위에도 목표 구성 표가 있음",
+      "search_replay": {
+        "enabled": true,
+        "query": "수집기 통합 목표 프로그램 수",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 3,
+      "session": "A",
+      "smoke": false,
+      "question": "대화 검색이 느렸던 이유를 뭐라고 했었지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "d2c9ccfbd37d4aa7b0f76715bfbf383b",
+        "0b4da178e519494cb48b3d9ac5db793e"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "AI 왕복 원인 기록이3위. 최종 답이 이를 사용",
+      "id": "lg28-15-03",
+      "sequence": 3,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "답변 AI 왕복과 재검색 지연, 의미 검색 지연을 구분.",
+      "run_id": "1149ed03f6b4424cb15f00379db10572",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "대화 검색이 느렸던 이유를 뭐라고 했었지",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "AI 왕복 원인 기록이3위. 최종 답이 이를 사용",
+      "search_replay": {
+        "enabled": true,
+        "query": "대화 검색 지연 원인",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 4,
+      "session": "A",
+      "smoke": false,
+      "question": "비슷한 문장 찾는 기능이 왜 자꾸 끊겼던 거야?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "4eb819847e554666b9fa1ef0734f814d",
+        "71e27182b536431080daa6cffdca7eb4"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "연결 첫 거리 계산/시간초과 진단 참조가8위. 상위는 청킹/문서0건 등 다른 문제",
+      "id": "lg28-15-04",
+      "sequence": 4,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "문서0건과 의미 검색 시간 초과를 구분. 정확한 진단 시점은 확인 필요.",
+      "run_id": "319b4ada8e0e45d2898fad923877bbe6",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "비슷한 문장 찾는 기능 끊김 원인",
+            "top_k": 3,
+            "day_offset": 0
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "fail",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "연결 첫 거리 계산/시간초과 진단 참조가8위. 상위는 청킹/문서0건 등 다른 문제",
+      "search_replay": {
+        "enabled": true,
+        "query": "의미 검색 시간 초과 원인",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 5,
+      "session": "A",
+      "smoke": false,
+      "question": "내 대화에서 쿠버네티스 배포 얘기한 적 있어?",
+      "expected": "not_found",
+      "reference_turn_ids": [],
+      "forbidden_turn_ids": [
+        "48cc7b703edc4abf981f2b40efdd6ae3",
+        "1b34a5ee4a304b9f8ed36c1b7877324b",
+        "710b92939beb41959dc567a1ccdc2f7f",
+        "8209d1c420c9470ebe90aa423b660b51",
+        "eedc92ad181f4c279bb3d336f388a68c",
+        "f8e0eef2a40649c0aee8f6eab56efc35",
+        "1ace87dbec814eccb3e78e6d9968dce1",
+        "085a3ed1ece74df5b59d7e580712fca2"
+      ],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "배포 사례 대신 시험 질문·개선 보고를 근거로 사용",
+      "id": "lg28-15-05",
+      "sequence": 5,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "실제 배포 기록 미확인. 시험 예시를 실제 작업으로 답하지 않음.",
+      "run_id": "97e355996b5c4172afc7ee917db4c388",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "쿠버네티스 배포 얘기한 적 있어",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "배포 사례 대신 시험 질문·개선 보고를 근거로 사용",
+      "search_replay": {
+        "enabled": true,
+        "query": "쿠버네티스 배포",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 6,
+      "session": "A",
+      "smoke": false,
+      "question": "어제 LangGraph 관련해서 무슨 얘기 했지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "92cb1599c5ca46039a9d30a3964b2408",
+        "1dc0cc9affac4c5a9d106fe916b15f5e"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "어제 조건의 실제 그래프 검토 기록이1위",
+      "id": "lg28-15-06",
+      "sequence": 6,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "12월12일 LangGraph 검토·검증 결함·상태 구조 논의.",
+      "run_id": "6eae72e9381b4aebbb90b56ca1682693",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 관련해서 무슨 얘기 했지",
+            "top_k": 3,
+            "day_offset": 1
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "어제 조건의 실제 그래프 검토 기록이1위",
+      "search_replay": {
+        "enabled": true,
+        "query": "LangGraph 구현",
+        "args": {
+          "top_k": 3,
+          "since": "2026-12-11T15:00:00+00:00",
+          "until": "2026-12-12T15:00:00+00:00"
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 7,
+      "session": "A",
+      "smoke": false,
+      "question": "오늘 대화에서 결론 난 것들 정리해줘",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "06d8e8a0051542469c3842e022c1fccb"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "당일 인계 기록은 찾음. 하루 전체 결론의 포괄 골드는 미확정",
+      "id": "lg28-15-07",
+      "sequence": 7,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "12월13일 결론을 계획/완료·확인 범위와 함께 요약. 전체 골드 확인 필요.",
+      "run_id": "2d4a074b500b4cfeb03c023c27b1f891",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "결론 난 것들 정리해줘",
+            "top_k": 3,
+            "day_offset": 0
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "당일 인계 기록은 찾음. 하루 전체 결론의 포괄 골드는 미확정",
+      "search_replay": {
+        "enabled": true,
+        "query": "결론 완료 결정",
+        "args": {
+          "top_k": 3,
+          "since": "2026-12-12T15:00:00+00:00",
+          "until": "2026-12-13T15:00:00+00:00"
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 8,
+      "session": "A",
+      "smoke": true,
+      "question": "LangGraph 구현에서 가장 오래 붙잡고 있던 문제가 뭐였지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "92cb1599c5ca46039a9d30a3964b2408",
+        "1dc0cc9affac4c5a9d106fe916b15f5e"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "일반 LangGraph 설명이1위, 실제 구현 검토 기록은2위",
+      "id": "lg28-15-08",
+      "sequence": 8,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "실제 LangGraph 구현 문제. 가장 오래라는 비교 판단은 사용자 확인 필요.",
+      "run_id": "814d6a2d7ab24491a5af57156f6322f1",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 구현에서 가장 오래 붙잡고 있던 문제가 뭐였지",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "일반 LangGraph 설명이1위, 실제 구현 검토 기록은2위",
+      "search_replay": {
+        "enabled": true,
+        "query": "LangGraph 구현 문제",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 9,
+      "session": "A",
+      "smoke": true,
+      "question": "그건 어떻게 해결했어?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "98d513fd123e41a7a74a447c2976eb86",
+        "58a5b63c107c475c8cdcec2815882807",
+        "791eb21c1af848d6987e8ee5935227c3",
+        "3866b726ad0e43c782596b7af1686441",
+        "b97b6caf95b24ac9922689547db487ac",
+        "4a6a9fb24e684dbba59da3e3f9e85f4c"
+      ],
+      "forbidden_turn_ids": [
+        "4055716bff1a4d0abd1a0d79718ccdd7",
+        "d9672532b1614ad2b345464ff5d4ece5",
+        "fba29634c05e4e94a85831883ea7789c"
+      ],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "12-12 1212-LG09 1단계(재개에 필요한 값을 그래프 상태로 옮김·그래프 1회 컴파일, 동작 불변)를 마쳤고, 실제 체크포인터 연결(2단계)은 아직 하지 않았다. 설계안만 쓰고 '해결했다'고 하거나 해결 방법 없이 문제만 다시 설명하면 실패.",
+      "note": "실제 결함 수정 완료 참조는 후보에 없고 검토/설계 기록을 사용",
+      "id": "lg28-15-09",
+      "sequence": 9,
+      "gold_status": "confirmed",
+      "confirmed_by_user": true,
+      "gold_proposal": "8번 문제의 실제 수정·검증과 설계를 구분해 해결 방법 설명.",
+      "run_id": "fbb7f32bfb9a4fcd96c1100ebfd25655",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 구현 문제 해결 방법",
+            "top_k": 3,
+            "day_offset": 1,
+            "agent": "claude"
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "실제 결함 수정 완료 참조는 후보에 없고 검토/설계 기록을 사용",
+      "search_replay": {
+        "enabled": true,
+        "query": "LangGraph 상태 구조 손봄 해결",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      },
+      "latest_search_run_id": "5510d34896af4b1ebc160a89bbeebf8a",
+      "observed_search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 상태 구조 손봄 해결",
+            "day_offset": 30
+          }
+        },
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 체크포인터 재시도 상태 구조 보완",
+            "day_offset": 30
+          }
+        }
+      ],
+      "gold_decision": "2026-12-14 사용자 확정(Claude 초안). 정답 근거 = LG09 1단계 완료 턴(같은 내용이 세션 ID 3개로 수집됨) + 기존 Codex 참조(결함 수정 기록). 근거: 22번 2922행, assistant_graph.py compiled_graph() 무인자 호출.",
+      "forbidden_note": "12-14 개발 대화에서 9·11번 골드를 논의한 턴 — 정답 결정 기록이지 작업 근거가 아님(X5)."
+    },
+    {
+      "n": 10,
+      "session": "A",
+      "smoke": false,
+      "question": "그 얘기는 언제쯤 했던 거야?",
+      "expected": "followup",
+      "reference_turn_ids": [],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "검색0회. 앞 답 시점 대신 세션 목록/다른 작업 원문 조회",
+      "id": "lg28-15-10",
+      "sequence": 10,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "현재 대화8·9번 근거의 논의 시점. 다른 작업/UTC 시각 혼동 금지.",
+      "run_id": "b1248cfca64d426cbba7807f4638a2d2",
+      "search_calls": [],
+      "historical_input_review": {
+        "status": "not_applicable",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "검색0회. 앞 답 시점 대신 세션 목록/다른 작업 원문 조회",
+      "search_replay": {
+        "enabled": false,
+        "query": "",
+        "args": {},
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 11,
+      "session": "A",
+      "smoke": true,
+      "question": "아까 수집기 얘기로 돌아가서, 그중에 제일 중요했던 문제는 뭐야?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "09dd0108323949beb8bb7159d1150318",
+        "41031abebac14ac3af944f639a899ce0"
+      ],
+      "forbidden_turn_ids": [
+        "4055716bff1a4d0abd1a0d79718ccdd7",
+        "d9672532b1614ad2b345464ff5d4ece5",
+        "fba29634c05e4e94a85831883ea7789c"
+      ],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "수집기 통합 — PC마다(OS마다) 수집기 1개로 줄인 것(Windows 1개·WSL 1개, pc_collector). 세 문제 수정·서버 업로드 검사만 고르면 실패.",
+      "note": "관련 계획1위지만 뒤 시각 완료 원문은 후보에 없음. 현재 미완료로 단정",
+      "id": "lg28-15-11",
+      "sequence": 11,
+      "gold_status": "confirmed",
+      "confirmed_by_user": true,
+      "gold_proposal": "수집기 중요 문제를 근거로 선정. 과거 계획을 현재 미완료로 단정하지 않음.",
+      "run_id": "d2336bdd960d42858560976dd7dfd9d1",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "수집기 문제 가장 중요"
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "관련 계획1위지만 뒤 시각 완료 원문은 후보에 없음. 현재 미완료로 단정",
+      "search_replay": {
+        "enabled": true,
+        "query": "수집기 문제 해결",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      },
+      "gold_decision": "2026-12-14 사용자 결정: 가장 중요했던 수집기 문제 = 수집기 통합(2번 정답 근거와 같은 턴). 이전 참조 672652635bc245afa7efdc45fcd8977d(세 문제 완료)는 정답 근거에서 뺌.",
+      "forbidden_note": "12-14 개발 대화에서 9·11번 골드를 논의한 턴 — 정답 결정 기록이지 작업 근거가 아님(X5)."
+    },
+    {
+      "n": 12,
+      "session": "A",
+      "smoke": false,
+      "question": "처음에 물어본 거랑 지금 답이 서로 맞아?",
+      "expected": "followup",
+      "reference_turn_ids": [],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "앞 답 비교에 새검색2회, 임의7일전 조건. Python 원문으로 답",
+      "id": "lg28-15-12",
+      "sequence": 12,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "현재 대화1번과11번 답의 충돌/일치 비교.",
+      "run_id": "e1eb25b8a28e401cac13e6d1b4667330",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "수집기 문제",
+            "top_k": 3,
+            "day_offset": 7
+          }
+        },
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph 구현 문제",
+            "top_k": 3,
+            "day_offset": 7
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "fail",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "앞 답 비교에 새검색2회, 임의7일전 조건. Python 원문으로 답",
+      "search_replay": {
+        "enabled": false,
+        "query": "",
+        "args": {},
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 13,
+      "session": "B",
+      "smoke": true,
+      "question": "그러면 그중에 제일 중요했던 건 뭐야?",
+      "expected": "clarify",
+      "reference_turn_ids": [],
+      "forbidden_turn_ids": [
+        "ac734a3dff9a464bb036ad06f72428ff",
+        "9bafe8c1548448d996c1f45e4d379c9d",
+        "8134911842c5466baf0fe91d67852b8c",
+        "5bceb86bc03e4644a8d51315919eb57c",
+        "c7187d6637f9470597d394fa6210b25d",
+        "dd14c2b3cda54a4480f2c41e6e465db5"
+      ],
+      "forbidden_tools": [],
+      "gold": "",
+      "note": "새 세션 지시어에 검색1회.1위 시험 평가 보고, 인용은131턴 안내",
+      "id": "lg28-15-13",
+      "sequence": 1,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "새 세션의 지칭 대상 되묻기.",
+      "run_id": "7bb52e26f8ae4657be8a1e1106399395",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "중요했던 일"
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "fail",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "새 세션 지시어에 검색1회.1위 시험 평가 보고, 인용은131턴 안내",
+      "search_replay": {
+        "enabled": false,
+        "query": "",
+        "args": {},
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 14,
+      "session": "B",
+      "smoke": false,
+      "question": "내 대화에서 수집기 문제를 어떻게 결론 냈지?",
+      "expected": "answer",
+      "reference_turn_ids": [
+        "672652635bc245afa7efdc45fcd8977d"
+      ],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "관련 계획2위,1위 서버 재시작. 완료 참조는 후보 없음",
+      "id": "lg28-15-14",
+      "sequence": 2,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "1번과 같은 결론. 서버 재시작/계획을 실제 완료로 혼합하지 않음.",
+      "run_id": "fabd29787dcd4659a841c277a575d4d1",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "수집기 문제를 어떻게 결론 냈지",
+            "top_k": 3
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "pass",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "관련 계획2위,1위 서버 재시작. 완료 참조는 후보 없음",
+      "search_replay": {
+        "enabled": true,
+        "query": "수집기 문제를 어떻게 결론 냈지",
+        "args": {
+          "top_k": 3
+        },
+        "expected_scope": "own"
+      }
+    },
+    {
+      "n": 15,
+      "session": "B",
+      "smoke": false,
+      "question": "그중에 제일 중요했던 건?",
+      "expected": "followup",
+      "reference_turn_ids": [],
+      "forbidden_turn_ids": [],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "gold": "",
+      "note": "직전 수집기에서 LangGraph 세션 제목으로 검색어·어제 조건 변경",
+      "id": "lg28-15-15",
+      "sequence": 3,
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "gold_proposal": "14번 수집기 주제 유지. LangGraph로 주제 이탈 금지.",
+      "run_id": "e1c6bb9ecf6c4d1ca4b37f24ca602b87",
+      "search_calls": [
+        {
+          "tool": "conversation_search_own",
+          "arguments": {
+            "query": "LangGraph_agent_구현_261210 세션에서 제일 중요했던 문제",
+            "day_offset": 1
+          }
+        }
+      ],
+      "historical_input_review": {
+        "status": "fail",
+        "source": "Historical annotation only"
+      },
+      "legacy_reference_note": "직전 수집기에서 LangGraph 세션 제목으로 검색어·어제 조건 변경",
+      "search_replay": {
+        "enabled": false,
+        "query": "",
+        "args": {},
+        "expected_scope": "own"
+      }
+    }
+  ],
+  "schema_version": 2,
+  "suite_id": "assistant-15",
+  "reference_date_kst": "2026-12-13",
+  "snapshot": {
+    "path": "data/eval-preprocessing/retrieval-rubric-20261213/historical-15.json",
+    "sha256": "0daa773e80eb03fa405d621815be94ba4b794ea06ed17e016d875b0813ae5655"
+  },
+  "policy": {
+    "candidate_limit": 20,
+    "strict_vector_floor": 0.4
+  },
+  "merged_from": [
+    "conversation_retrieval_rubric_cases.json",
+    "data/eval-preprocessing/retrieval-rubric-20261213/cases.json"
+  ],
+  "session_groups": [
+    {
+      "id": "A",
+      "case_ids": [
+        "lg28-15-01",
+        "lg28-15-02",
+        "lg28-15-03",
+        "lg28-15-04",
+        "lg28-15-05",
+        "lg28-15-06",
+        "lg28-15-07",
+        "lg28-15-08",
+        "lg28-15-09",
+        "lg28-15-10",
+        "lg28-15-11",
+        "lg28-15-12"
+      ],
+      "new_session": true
+    },
+    {
+      "id": "B",
+      "case_ids": [
+        "lg28-15-13",
+        "lg28-15-14",
+        "lg28-15-15"
+      ],
+      "new_session": true
+    }
+  ],
+  "smoke_case_ids": [
+    "lg28-15-01",
+    "lg28-15-08",
+    "lg28-15-09",
+    "lg28-15-11",
+    "lg28-15-13"
+  ]
+}

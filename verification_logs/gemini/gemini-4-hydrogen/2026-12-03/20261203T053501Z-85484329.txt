@@ -1,0 +1,14 @@
+run_id = "20261203T053501Z-85484329"
+timestamp = "2026-12-03T05:35:01+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+state = "failed"
+http_status = 503
+detail = "Gemini API returned HTTP 503."
+provider_error_status = "UNAVAILABLE"
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+request_trace_id = null
+request_trace_source = null
+status = "failed"
+

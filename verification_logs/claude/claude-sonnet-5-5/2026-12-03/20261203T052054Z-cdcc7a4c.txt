@@ -1,0 +1,53 @@
+run_id = "20261203T052054Z-cdcc7a4c"
+timestamp = "2026-12-03T05:20:54+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-5-5"
+source = "Anthropic Messages API"
+status = "unverified"
+state = "completed"
+max_output_tokens = 1
+estimated_input_tokens = 18
+estimated_cost_usd = "0.000046"
+pricing_usd_per_million_tokens = {
+  "input": 2,
+  "output": 10
+}
+http_status = 200
+response_request_id = "req_011CheEKANHnzUdwgXK9pKAn"
+quota = {
+  "requests": {
+    "limit": 13000,
+    "remaining": 12999,
+    "reset": "2026-12-03T05:20:54Z"
+  },
+  "tokens": {
+    "limit": 12000000,
+    "remaining": 12000000,
+    "reset": "2026-12-03T05:20:55Z"
+  },
+  "input-tokens": {
+    "limit": 10000000,
+    "remaining": 10000000,
+    "reset": "2026-12-03T05:20:55Z"
+  },
+  "output-tokens": {
+    "limit": 2000000,
+    "remaining": 2000000,
+    "reset": "2026-12-03T05:20:55Z"
+  }
+}
+model = "claude-sonnet-5-5"
+response_id = "msg_011CheEKAtY5FvxxpJqdZgaP"
+stop_reason = "max_tokens"
+reply_ok = false
+rate_limit_remaining_observed = true
+tokens = {
+  "uncached_input": 16,
+  "output": 1,
+  "cached_input": 0,
+  "cache_write": 0,
+  "total": 17
+}
+actual_usage_cost_estimate_usd = "0.000042"
+quota_note = "Request and token limits are response-header snapshots, not a billing balance. Token remaining may be rounded."
+

@@ -1,0 +1,62 @@
+{
+  "meta": {
+    "finish_details": {
+      "type": "stop",
+      "stop_tokens": [
+        200002
+      ]
+    },
+    "is_complete": true,
+    "citations": [],
+    "content_references": [],
+    "resolved_model_slug": "gpt-6-2-thinking",
+    "search_result_groups": [],
+    "cot_version": "v5",
+    "conversation_followup_suggestions_eligible": true,
+    "request_id": "10d5f41a-2ccf-4b3d-bad5-d6017433a632",
+    "message_type": "next",
+    "turn_exchange_id": "e8171636-72cc-47b8-8dd9-984c1e040ac2",
+    "working_turn_id": "e8171636-72cc-47b8-8dd9-984c1e040ac2",
+    "model_slug": "gpt-6-2-thinking",
+    "default_model_slug": "gpt-6-2-thinking",
+    "can_save": true,
+    "parent_id": "e3049db2-bc76-4a3b-aa10-a98e682a60a1",
+    "turn_id": "8d059edb-ae0f-4c40-b8da-691142ba232a",
+    "model_switcher_deny": []
+  },
+  "reply_text": "OK",
+  "usage": {
+    "rate_limit": {
+      "allowed": true,
+      "limit_reached": false,
+      "primary_window": {
+        "used_percent": 26,
+        "limit_window_seconds": 18000,
+        "reset_after_seconds": 9599,
+        "reset_at": 1796303140
+      },
+      "secondary_window": {
+        "used_percent": 4,
+        "limit_window_seconds": 604800,
+        "reset_after_seconds": 596399,
+        "reset_at": 1796889940
+      }
+    },
+    "credits": {
+      "has_credits": false,
+      "unlimited": false,
+      "overage_limit_reached": false,
+      "balance": null,
+      "approx_local_messages": null,
+      "approx_cloud_messages": null
+    },
+    "model_usage": {
+      "gpt-6-astra": {
+        "available": true,
+        "available_at": null,
+        "credits_would_enable": false
+      }
+    },
+    "plan_type": "team"
+  }
+}

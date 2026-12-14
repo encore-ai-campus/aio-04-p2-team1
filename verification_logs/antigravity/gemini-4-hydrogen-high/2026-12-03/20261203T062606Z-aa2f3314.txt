@@ -1,0 +1,54 @@
+run_id = "20261203T062606Z-aa2f3314"
+timestamp = "2026-12-03T06:26:06+00:00"
+comparison_id = "ad710878"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-high"
+prompt = "Reply with exactly OK. Do not call any tools."
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI 1.5.22",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+extra_ai_credits_enabled = false
+quota = {
+  "source": "agy usage --json",
+  "before": {
+    "group": "Gemini Models",
+    "id": "gemini-weekly",
+    "window": "weekly",
+    "remaining_fraction": 0.9692000150680542,
+    "reset_time": "2026-12-10T05:44:47Z"
+  },
+  "after": {
+    "group": "Gemini Models",
+    "id": "gemini-weekly",
+    "window": "weekly",
+    "remaining_fraction": 0.9678232073783875,
+    "reset_time": "2026-12-10T05:44:47Z"
+  }
+}
+status = "passed"
+state = "completed"
+model = "gemini-4-hydrogen-high"
+cli_status = "SUCCESS"
+exit_code = 0
+reply_ok = true
+response = "OK"
+num_turns = 1
+stream_states = [
+  "user_input:DONE",
+  "agent_response:ACTIVE",
+  "agent_response:DONE"
+]
+tool_steps = 0
+tokens = {
+  "input": 9920,
+  "output": 26,
+  "thinking": 24,
+  "cached_input": 0,
+  "total": 9946
+}
+

@@ -1,0 +1,31 @@
+# agentcenter worker 이미지 — jobs 큐 디스패처 데몬 (non-root).
+# api와 달리 web SPA·uvicorn이 필요 없다. 자원 제한(CPU·메모리·시간·
+# 파일 수·모델 예산)은 compose.yml의 deploy.resources와 AGENTCENTER_ANALYSIS_*
+# 설정으로 적용한다(16 §3 worker 행).
+
+# ---- Stage 1: Python 의존성 ----
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS py
+WORKDIR /app
+ENV UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3.12
+
+# ---- Stage 2: 런타임 ----
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+COPY --from=py /opt/venv /opt/venv
+COPY src ./src
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app/src" \
+    AGENTCENTER_ARTIFACT_ROOT="/data/artifacts"
+# 분석 임시 영역은 컨테이너 로컬 /tmp — 호스트 마운트 없음(격리).
+RUN useradd -r -u 1000 app && mkdir -p /data/artifacts /tmp/agentcenter-analysis \
+    && chown -R app:app /data /app /tmp/agentcenter-analysis
+USER app
+# 워커는 HTTP를 서빙하지 않는다 — PID 1이 daemon 엔트리인지 확인하는
+# 프로세스 생존 판정(/tmp 디렉터리 존재 여부는 무의미했다).
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
+  CMD python -c "import sys;sys.exit(0 if b'workers.daemon' in open('/proc/1/cmdline','rb').read() else 1)" || exit 1
+CMD ["python", "-m", "agentcenter.workers.daemon"]

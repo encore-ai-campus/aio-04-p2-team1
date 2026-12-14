@@ -1,0 +1,98 @@
+/* Radar / Manager only, including their DOM-owned dialogs. Reference: bordered card actions. */
+.skill-ui { display: contents; }
+
+.skill-ui :is(button:not(.skill-switch):not([role="switch"]), summary) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+  text-decoration: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.skill-ui :is(button:not(.skill-switch):not([role="switch"]), summary):hover:not(:disabled) {
+  background: var(--surface-high);
+  color: var(--on-surface);
+  border-color: var(--outline);
+}
+
+/* Detail actions retain the stronger surface used by the supplied reference. */
+.skill-ui button:not(.skill-switch):is(.radar-detail-btn, .skills-card-detail, .skills-card-name, .radar-repo) {
+  background: var(--surface-high);
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.skill-ui button:not(.skill-switch):not([role="switch"]):is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--surface-high);
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.skill-ui :is(button:not(.skill-switch):not([role="switch"]), summary):disabled,
+.skill-ui fieldset:disabled :is(button, summary) {
+  opacity: .45;
+  cursor: not-allowed;
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+  border-color: var(--outline-variant);
+}
+
+.skill-ui :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+/* Disclosure controls keep native keyboard/toggle semantics and a consistent chevron. */
+.skill-ui summary { list-style: none; }
+.skill-ui summary::-webkit-details-marker { display: none; }
+.skill-ui summary::marker { content: ""; }
+.skill-ui summary::before { content: "▸"; flex: none; }
+.skill-ui details[open] > summary::before { content: "▾"; }
+
+/* The reference keeps GitHub/navigation as cyan links, with the same touch height. */
+.skill-ui a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+/* Preserve toggle tracks, destructive colors, and the pinned topic toggle geometry. */
+.skill-ui .radar-topics-more > summary { width: 80px; }
+/* 로컬 스킬 카드 상세보기·삭제 버튼 높이를 토글 트랙(24px)에 맞춘다 */
+.skill-ui .skills-local-grid .skills-card-foot button:not(.skill-switch),
+.skill-ui .skills-local-grid .skills-card-foot .panel-link {
+  min-height: 24px; padding-block: 0; font-size: 12px;
+}
+/* 주제별 필터 버튼 높이 30% 축소 (44px -> 31px) */
+.skill-ui .skills-topic-filter .radar-topics-bar .topic-item { min-height: 31px; padding-block: 4px; }
+.skill-ui .skills-topic-filter .radar-topics-more > summary { min-height: 31px; padding-block: 4px; }
+.skill-ui .radar-topics-more > summary::before { content: none; }
+.skill-ui .skills-tabs, .skill-ui .skill-tabs { gap: 8px; border-bottom: 0; }
+.skill-ui .dialog-close, .skill-ui .skill-close { padding: 8px; }

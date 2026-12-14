@@ -1,0 +1,17 @@
+[package]
+name = "ac-rules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+fancy-regex = "0.21"
+# unbounded_depth: Python json.loads는 ~1000중첩까지 파싱하는데 serde_json 기본 128이면
+# 깊게 중첩된 원격 MCP 정의를 미탐지(fail-open)한다. 스캔 입력은 파일 크기 상한으로
+# 이미 제한되므로 깊이도 입력 크기에 의해 제한된다 — has_remote_mcp의 사전 깊이 검사와 함께 적용.
+serde.workspace = true
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+
+[dev-dependencies]
+serde_json.workspace = true

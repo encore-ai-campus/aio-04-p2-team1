@@ -1,0 +1,51 @@
+{
+  "contract_version": "skill-registration-v2",
+  "supersedes": "skill-registration-v1 (preserved unchanged)",
+  "scope": "Backend only; human-approved publication gate derived from version-bound evidence",
+  "publication": {
+    "state": "Derived on every read from evidence; never stored. States: blocked | review_ready | approved",
+    "service_catalog_eligible": "true only when package integrity, full 40-hex commit, and current approved source, security, license and approval records all bind to the exact version hashes",
+    "review_ready": "source, security and license are current and approved; scoped approval missing, expired, stale or rejected",
+    "fail_closed": "Any missing, stale_binding, expired, rejected or malformed record yields blocked/review_ready, never approved",
+    "approval_record": {
+      "kind": "approval",
+      "role": "approver or higher (unchanged); no two-person rule",
+      "metadata": {
+        "scope": "catalog",
+        "contract": "skill-registration-v2"
+      },
+      "expires_at": "required, timezone-aware, at most 30 days ahead",
+      "prerequisites": "source, security and license must already be current and approved, else 409 approval_prerequisites_missing",
+      "revocation": "append a rejected approval record; latest record wins"
+    },
+    "upstream_flags_are_authority": false,
+    "mock_or_replay_can_authorize": false,
+    "automatic_approval": false,
+    "activation": "Off by default; AGENTCENTER_SKILL_PUBLICATION_V2=1 only after team approval. Disabled -> never eligible (reason publication_policy_disabled)",
+    "legacy_approvals": "Earlier approval records lack the v2 marker, are never converted or backfilled and never publish; only a new explicit v2 approval counts"
+  },
+  "api": {
+    "GET /api/v1/assets?service_catalog=true": "Only versions re-derived as approved; bounded to 100 candidates per organization",
+    "POST /api/v1/assets/{id}/review-evidence": "Response includes derived service_catalog_eligible and registration_state",
+    "GET /api/v1/assets/{id}/review-evidence": "Includes derived service_catalog_eligible and registration_state",
+    "POST /api/v1/operations/{id}/apply": "Skill install allowed only when the version is approved at apply time; otherwise 403 skill_registration_blocked before command/outbox creation",
+    "POST /api/v1/radar/repos/{repo}/skill-actions": "Install still denied (repo/commit based, no version-bound package hash); scan/delete unchanged",
+    "POST /api/v1/skills/ops": "install_git/upload still denied; arbitrary URL or upload install is never approvable",
+    "POST /api/v1/commands/{id}/claim": "Skill install commands re-verify current approval and organization scope; failure -> 403 skill_registration_blocked",
+    "POST /api/v1/commands/{id}/authorize-write": "Immediately before the local write, Skill install requires current approval and body.package_sha256 equal to the approved package hash; missing/mismatch -> 409 package_hash_mismatch, unverifiable approval -> 403",
+    "GET /api/v1/commands/{id}/package": "Connector credential only, own running (claimed) install command. Re-derives approval; returns canonical package zip (base64, <=3 MiB), package_sha256 and safe directory name. 403 skill_registration_blocked / 409 package_unavailable|package_too_large|invalid_skill_name",
+    "GET /api/v1/connectors/self/commands": "Connector credential alias for its own command list"
+  },
+  "unchanged": [
+    "service_catalog_eligible=false on candidate, review-link, Korean-content and content responses",
+    "No Skill execution, model, scanner run, external collection, production DB or migration",
+    "Original archives, reports and evidence history are append-only and preserved",
+    "Expiry or revocation blocks new installs only; installed Skills are never deleted or disabled without user approval"
+  ],
+  "limits": [
+    "Operation commands already issued are not recalled on later revocation",
+    "Approval is human attestation, not professional security or legal inspection",
+    "Collector install runner is opt-in: AGENTCENTER_SKILL_INSTALL_SECONDS>0 and AGENTCENTER_SKILL_INSTALL_SOURCE=<AGENTCENTER_SKILL_DIRS key>; default off",
+    "An existing active or disabled Skill with the same name is never overwritten (target_exists)"
+  ]
+}

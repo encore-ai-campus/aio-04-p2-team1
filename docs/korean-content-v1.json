@@ -1,0 +1,52 @@
+{
+  "contract_version": "korean-content-v1",
+  "scope": "Stored-result reads and static validation only; no generation or UI",
+  "api": {
+    "GET /api/v1/assets/{asset_id}/korean-content": "Viewer+; own organization Skill; optional version_id bound to that asset; latest analysis only",
+    "GET /api/v1/radar/korean-content?repo=owner/name": "Viewer+; existing Radar public snapshot scope",
+    "existing_radar_reads": "Stored summaries only; removed request-time external English correction"
+  },
+  "states": {
+    "generation_status": "Preserve stored status; never replace latest failed/partial with older success",
+    "content_state": ["missing", "queued", "running", "failed", "stale", "original_fallback", "partial", "available_needs_review"],
+    "validation_status": ["issues", "passed_static"],
+    "review_status": "needs_review",
+    "semantic_fidelity": "unverified",
+    "field_states": "Summary, usage, translation and description separately indicate missing, language_unverified, original_fallback, original_korean or korean_present",
+    "detail_field_states": "Stored structured fields (install_scope, code_notes, license, features, prerequisites, config_items, permissions, constraints) reuse the same state vocabulary; purpose stays in description_ko"
+  },
+  "analysis_fields": {
+    "source": "readme_analyses.summary JSON fields written by readme_analysis._summary_payload",
+    "bounds": "Text fields <= 8192 UTF-8 bytes; list fields <= 24 items each <= 2048 bytes; oversized or non-string values are dropped with *_invalid_text reason, never truncated or synthesized",
+    "empty": "Absent fields return null (text) or [] (lists) with state missing"
+  },
+  "hashes": {
+    "archive_sha256": "Existing AssetVersion.content_hash; unchanged",
+    "source_text_sha256": "Current inline source after existing UTF-8/BOM/newline normalization",
+    "text_hash_binding": "Legacy generation input hash is unavailable; current hash is not retroactive generation proof",
+    "radar_summary_cache_sha256": "Existing description plus raw sanitized excerpt cache-key domain; not package SHA-256",
+    "prompt": "Current radar_summarize template hash only; historical generation prompt binding remains unknown"
+  },
+  "reuse": {
+    "radar_summarize": "Existing three-language schema/normalization and current prompt template; no summarize_repo call",
+    "readme_analysis": "Existing normalization, Korean heuristic, protected-token boundary checks and analysis metadata",
+    "track_a": "Ported bounded JSON decoder and strict static output/evidence/command/constraint contract; no Mock transport or process_mock port",
+    "legacy_results": "Missing usage or evidence is reported, not synthesized; strict STEP 7 evidence coverage is not claimed"
+  },
+  "limits": {
+    "inline_source_utf8_bytes": 65536,
+    "stored_summary_or_translation_utf8_bytes": 32768,
+    "summary_lines": 3,
+    "summary_characters_per_line": 120,
+    "source_unavailable": "No artifact reads, downloads or generation fallback",
+    "static_semantics": "Lexical preservation and negative markers cannot prove meaning, hallucination absence or double-negation fidelity"
+  },
+  "invariants": {
+    "service_catalog_eligible": false,
+    "model_execution": false,
+    "external_api_called": false,
+    "automatic_execution_allowed": false,
+    "queue_or_db_writes": false,
+    "mock_replay_service_import": false
+  }
+}

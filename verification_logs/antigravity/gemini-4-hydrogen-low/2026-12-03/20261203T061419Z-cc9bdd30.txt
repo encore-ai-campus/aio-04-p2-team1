@@ -1,0 +1,47 @@
+run_id = "20261203T061419Z-cc9bdd30"
+timestamp = "2026-12-03T06:14:19+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-low"
+model = "gemini-4-hydrogen-low"
+source = "Antigravity CLI 1.5.22 (interactive /context)"
+state = "completed"
+status = "passed"
+reply_ok = true
+response = "OK"
+num_turns = 1
+extra_ai_credits_enabled = false
+prompt = "Reply with exactly OK. Do not call any tools."
+context_total_display = "14.3k"
+context_breakdown = {
+  "User messages": {
+    "display": "161",
+    "exact_count": 161
+  },
+  "System prompt": {
+    "display": "4.2k",
+    "exact_count": null
+  },
+  "System tools": {
+    "display": "8.3k",
+    "exact_count": null
+  },
+  "Agent responses": {
+    "display": "0",
+    "exact_count": 0
+  },
+  "Tool calls": {
+    "display": "0",
+    "exact_count": 0
+  },
+  "Skills": {
+    "display": "1.0k",
+    "exact_count": null
+  },
+  "Subagents": {
+    "display": "598",
+    "exact_count": 598
+  }
+}
+detail = "User messages 161; System prompt 4.2k; System tools 8.3k tokens (as displayed in /context)"
+measurement_note = "The /context display describes the current conversation context. Exact counts are unavailable for abbreviated rows."
+

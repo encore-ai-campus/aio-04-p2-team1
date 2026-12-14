@@ -1,0 +1,29 @@
+{
+  "contract_version": "skill-lifecycle-v1",
+  "scope": "Backend and local connector only; no Skill execution",
+  "operations": {
+    "backup": {"payload": ["source_id", "name"], "effect": "Verified local recovery copy; original retained"},
+    "uninstall": {"payload": ["source_id", "name"], "effect": "Move original to local trash with recovery inventory; no permanent deletion"},
+    "list_backups": {"payload": ["source_id"], "effect": "Ready/invalid recovery records; no Skill content in response"},
+    "restore": {"payload": ["source_id", "backup_id", "confirmed=true"], "effect": "Verify SHA-256 inventory, reject conflicts, restore disabled, retain recovery source"}
+  },
+  "completion": {
+    "status": "Existing queued/running/done/failed contract unchanged",
+    "completed": "True only after successful filesystem work and required inventory observation",
+    "completion_state": ["queued", "running", "failed", "awaiting_inventory", "completed"],
+    "inventory_state": ["pending", "synced", "not_required"],
+    "retry": "Retry inventory independently; later server-received source sync reconciles completed operation observation",
+    "pending_count": "Queued plus running"
+  },
+  "recovery": {
+    "records": ".backups/<backup_id>/manifest.json",
+    "removed_content": ".trash/<name>-<backup_id>",
+    "receipt": ".skill-op-receipts/<operation-id-sha256>.json",
+    "result_loss": "Replay completed receipt without repeating filesystem work",
+    "interrupted_receipt": "Fail closed as outcome unknown; manual reconciliation required",
+    "incomplete_staging": "Retained for diagnosis; never automatically restored or deleted",
+    "guards": ["Approved-root containment", "Symlink/reparse rejection", "Hardlink rejection in recovery snapshots", "NTFS alternate stream rejection", "Bounded full-file SHA-256 inventory", "Conflict rejection", "Explicit restore confirmation"]
+  },
+  "deployment": "Upgrade connector with server; no schema migration; application guards do not replace OS isolation",
+  "unchanged": ["Service eligibility remains false", "Installation gates", "Operator and organization/machine checks", "Claim-token fencing", "UI"]
+}

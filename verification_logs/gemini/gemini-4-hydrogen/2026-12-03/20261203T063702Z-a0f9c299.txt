@@ -1,0 +1,25 @@
+run_id = "20261203T063702Z-a0f9c299"
+timestamp = "2026-12-03T06:37:02+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+http_status = 200
+model = "gemini-4-hydrogen"
+response_id = "Dg4Ra5rjHq-W0-kP48DZoA8"
+finish_reason = "STOP"
+tokens = {
+  "input": 39,
+  "output": 2,
+  "thinking": 39,
+  "total": 80
+}
+reply_ok = true
+state = "completed"
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

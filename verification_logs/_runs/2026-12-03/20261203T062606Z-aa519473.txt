@@ -1,0 +1,1186 @@
+run_id = "20261203T062606Z-aa519473"
+timestamp = "2026-12-03T06:26:06+00:00"
+comparison_id = "ad710878"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-high"
+prompt = "Reply with exactly OK. Do not call any tools."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "Antigravity Desktop",
+  "mode": "대화형 · This Computer · No Project"
+}
+source = "Antigravity desktop UI"
+model = null
+model_label_observed = "Gemini 4 Hydrogen High"
+state = "completed"
+status = "passed"
+reply_ok = true
+response = "OK"
+observed_states = [
+  "Working",
+  "Response visible"
+]
+tokens = null
+quota = {
+  "source": "Settings > Models & Usage",
+  "group": "Gemini Models",
+  "window": "weekly",
+  "before_percent_display": 100,
+  "after_percent_display": 98,
+  "plan_label": "Antigravity Starter Quota",
+  "after_cli_refresh_percent_display": 97
+}
+detail = "App UI: Working to OK. Weekly quota displayed 100% before the app run, 98% afterward, and 97% after the CLI run and an app refresh. Per-turn token counts were not available in the checked app UI."
+timestamp_scope = "recorded after the UI observation"
+
+run_id = "20261203T064034Z-5b03bdc1-b4ad"
+timestamp = "2026-12-03T06:40:34+00:00"
+provider = "codex"
+requested_model = "gpt-6.2-sol"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6.2-sol"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 19202,
+  "output": 5,
+  "cached_input": 15488,
+  "total": 19207
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 50,
+      "remaining_percent": 50,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 51,
+      "remaining_percent": 49,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-2287"
+timestamp = "2026-12-03T06:40:40+00:00"
+provider = "codex"
+requested_model = "gpt-6.2-astra"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6.2-astra"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 19154,
+  "output": 5,
+  "cached_input": 15360,
+  "total": 19159
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 51,
+      "remaining_percent": 49,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 52,
+      "remaining_percent": 48,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-c8dc"
+timestamp = "2026-12-03T06:40:46+00:00"
+provider = "codex"
+requested_model = "gpt-6.1-terra"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6.1-terra"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17723,
+  "output": 5,
+  "cached_input": 0,
+  "total": 17728
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 52,
+      "remaining_percent": 48,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 52,
+      "remaining_percent": 48,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-e4ba"
+timestamp = "2026-12-03T06:40:52+00:00"
+provider = "codex"
+requested_model = "gpt-6.1-sol"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6.1-sol"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17791,
+  "output": 5,
+  "cached_input": 13824,
+  "total": 17796
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 53,
+      "remaining_percent": 47,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 53,
+      "remaining_percent": 47,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-7c83"
+timestamp = "2026-12-03T06:41:00+00:00"
+provider = "codex"
+requested_model = "gpt-6-astra"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6-astra"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17718,
+  "output": 5,
+  "cached_input": 13824,
+  "total": 17723
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 53,
+      "remaining_percent": 47,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 54,
+      "remaining_percent": 46,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-3839"
+timestamp = "2026-12-03T06:41:06+00:00"
+provider = "codex"
+requested_model = "gpt-6-sol"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6-sol"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17277,
+  "output": 5,
+  "cached_input": 13312,
+  "total": 17282
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 54,
+      "remaining_percent": 46,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-b681"
+timestamp = "2026-12-03T06:41:12+00:00"
+provider = "codex"
+requested_model = "gpt-6-luna"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6-luna"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17096,
+  "output": 5,
+  "cached_input": 7168,
+  "total": 17101
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-f66f"
+timestamp = "2026-12-03T06:41:17+00:00"
+provider = "codex"
+requested_model = "gpt-5.6-luna"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-5.6-luna"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 15261,
+  "output": 5,
+  "cached_input": 6784,
+  "total": 15266
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 55,
+      "remaining_percent": 45,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-18cb"
+timestamp = "2026-12-03T06:41:23+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-low"
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+batch_id = "20261203T064034Z-5b03bdc1"
+state = "completed"
+reply_ok = true
+model = "gemini-4-hydrogen-low"
+tokens = {
+  "input": 9926,
+  "output": 26,
+  "thinking": 24,
+  "cached_input": 0,
+  "total": 9952
+}
+cli_status = "SUCCESS"
+extra_ai_credits_enabled = false
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-c4d2"
+timestamp = "2026-12-03T06:41:31+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-medium"
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+batch_id = "20261203T064034Z-5b03bdc1"
+state = "completed"
+reply_ok = true
+model = "gemini-4-hydrogen-medium"
+tokens = {
+  "input": 9929,
+  "output": 26,
+  "thinking": 24,
+  "cached_input": 0,
+  "total": 9955
+}
+cli_status = "SUCCESS"
+extra_ai_credits_enabled = false
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-55e7"
+timestamp = "2026-12-03T06:41:39+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-high"
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+batch_id = "20261203T064034Z-5b03bdc1"
+state = "completed"
+reply_ok = true
+model = "gemini-4-hydrogen-high"
+tokens = {
+  "input": 9925,
+  "output": 29,
+  "thinking": 27,
+  "cached_input": 0,
+  "total": 9954
+}
+cli_status = "SUCCESS"
+extra_ai_credits_enabled = false
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064200Z-7d89c0b0"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "chatgpt"
+requested_model = "_undisclosed-model"
+model = null
+source = "ChatGPT web"
+status = "passed"
+state = "completed"
+tokens = null
+quota = null
+detail = "Guest web prompt returned OK. Model ID, tokens and remaining quota were not exposed."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "ChatGPT Web",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+measurement_scope = "UI response verified; token collection not verified"
+evidence_url = "https://chatgpt.com/uc/6b110ee6-4e90-83ea-aa1d-dc31d190ac1b"
+
+run_id = "20261203T064200Z-db8837d7"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "_undisclosed-model"
+model = null
+source = "Gemini web"
+status = "passed"
+state = "completed"
+tokens = null
+quota = null
+detail = "Guest web prompt returned OK in Auto mode. Model ID, tokens and remaining quota were not exposed."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "Gemini Web",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+measurement_scope = "UI response verified; token collection not verified"
+evidence_url = "https://gemini.google.com/app/e663f706d80c82a6"
+
+run_id = "20261203T064200Z-c0d74873"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-5-5"
+model = null
+source = "Claude desktop UI"
+status = "passed"
+state = "completed"
+tokens = null
+quota = null
+detail = "Free account. Sonnet 5.5 displayed. New conversation returned OK. Per-call token usage and quota were not verified."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "Claude Desktop",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+measurement_scope = "UI response verified; token collection not verified"
+model_label_observed = "Sonnet 5.5"
+
+run_id = "20261203T064200Z-66f00b62"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "claude"
+requested_model = "_undisclosed-model"
+model = null
+source = "Claude web"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "Verification browser is at claude.ai/login. Requires the user to sign in."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "Claude Web",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+evidence_url = "https://claude.ai/login"
+
+run_id = "20261203T064200Z-c14f4792"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "claude"
+requested_model = "sonnet"
+model = null
+source = "Claude Code CLI"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "User deferred Claude Code because no subscription is available."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "CLI",
+  "client": "Claude Code",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+
+run_id = "20261203T064200Z-887a87cd"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "chatgpt"
+requested_model = "_undisclosed-model"
+model = null
+source = "ChatGPT desktop inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "Inventory entry labelled ChatGPT resolves to OpenAI.Codex application identity. A separate consumer ChatGPT Desktop client was not verified."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "ChatGPT Desktop",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+
+run_id = "20261203T064200Z-dfab1c2b"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "_undisclosed-model"
+model = null
+source = "Gemini desktop inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "No standalone Gemini desktop application was found in the observed application inventory."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "Gemini Desktop",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+
+run_id = "20261203T064200Z-b13156d0"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "_undisclosed-model"
+model = null
+source = "Gemini CLI inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "Gemini CLI executable not found in PATH. Antigravity CLI was separately verified."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "CLI",
+  "client": "Gemini CLI",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+
+run_id = "20261203T064034Z-5b03bdc1-d5da"
+timestamp = "2026-12-03T06:42:05+00:00"
+provider = "antigravity"
+requested_model = "gemini-4-hydrogen-xhigh"
+source = "Antigravity CLI 1.5.22 (headless stream-json)"
+batch_id = "20261203T064034Z-5b03bdc1"
+state = "completed"
+reply_ok = true
+model = "gemini-4-hydrogen-xhigh"
+tokens = {
+  "input": 9917,
+  "output": 32,
+  "thinking": 30,
+  "cached_input": 0,
+  "total": 9949
+}
+cli_status = "SUCCESS"
+extra_ai_credits_enabled = false
+status = "passed"
+execution_environment = {
+  "surface": "CLI",
+  "client": "Antigravity CLI",
+  "mode": "비대화형",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-7c8a"
+timestamp = "2026-12-03T06:42:18+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+status = "failed"
+state = "failed"
+http_status = 503
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-852a"
+timestamp = "2026-12-03T06:42:19+00:00"
+provider = "gemini"
+requested_model = "gemini-3.8-flash"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+status = "failed"
+state = "failed"
+http_status = 503
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-dfbd"
+timestamp = "2026-12-03T06:42:21+00:00"
+provider = "gemini"
+requested_model = "gemini-3.6-flash"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+status = "failed"
+state = "failed"
+http_status = 503
+error_message = "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later."
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-dd06"
+timestamp = "2026-12-03T06:42:22+00:00"
+provider = "gemini"
+requested_model = "gemini-3.5-flash-lite"
+source = "Gemini generateContent"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "gemini-3.5-flash-lite"
+tokens = {
+  "input": 5,
+  "output": 1,
+  "thinking": null,
+  "total": 6
+}
+finish_reason = "STOP"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-b942"
+timestamp = "2026-12-03T06:42:23+00:00"
+provider = "claude"
+requested_model = "claude-fable-5-2"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-fable-5-2"
+tokens = {
+  "uncached_input": 18,
+  "output": 8,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "max_tokens"
+state = "completed"
+reply_ok = false
+status = "unverified"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-5d64"
+timestamp = "2026-12-03T06:42:25+00:00"
+provider = "claude"
+requested_model = "claude-haiku-5-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-haiku-5-5"
+tokens = {
+  "uncached_input": 18,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-b7f4"
+timestamp = "2026-12-03T06:42:25+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-5-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-sonnet-5-5"
+tokens = {
+  "uncached_input": 18,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-1a65"
+timestamp = "2026-12-03T06:42:27+00:00"
+provider = "claude"
+requested_model = "claude-opus-5-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-5-5"
+tokens = {
+  "uncached_input": 18,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-4296"
+timestamp = "2026-12-03T06:42:28+00:00"
+provider = "claude"
+requested_model = "claude-fable-5-1"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-fable-5-1"
+tokens = {
+  "uncached_input": 18,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-75be"
+timestamp = "2026-12-03T06:42:29+00:00"
+provider = "claude"
+requested_model = "claude-opus-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-5"
+tokens = {
+  "uncached_input": 16,
+  "output": 8,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "max_tokens"
+state = "completed"
+reply_ok = false
+status = "unverified"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-2799"
+timestamp = "2026-12-03T06:42:30+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-sonnet-5"
+tokens = {
+  "uncached_input": 16,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-adc8"
+timestamp = "2026-12-03T06:42:31+00:00"
+provider = "claude"
+requested_model = "claude-fable-5"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-fable-5"
+tokens = {
+  "uncached_input": 16,
+  "output": 8,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "max_tokens"
+state = "completed"
+reply_ok = false
+status = "unverified"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-e399"
+timestamp = "2026-12-03T06:42:33+00:00"
+provider = "claude"
+requested_model = "claude-opus-4-8"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-4-8"
+tokens = {
+  "uncached_input": 16,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-56ac"
+timestamp = "2026-12-03T06:42:35+00:00"
+provider = "claude"
+requested_model = "claude-opus-4-7"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-4-7"
+tokens = {
+  "uncached_input": 21,
+  "output": 6,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-9ddf"
+timestamp = "2026-12-03T06:42:35+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-4-6"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-sonnet-4-6"
+tokens = {
+  "uncached_input": 12,
+  "output": 5,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = false
+status = "unverified"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-b22b"
+timestamp = "2026-12-03T06:42:36+00:00"
+provider = "claude"
+requested_model = "claude-opus-4-6"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-opus-4-6"
+tokens = {
+  "uncached_input": 12,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+
+run_id = "20261203T064034Z-5b03bdc1-e3f6"
+timestamp = "2026-12-03T06:42:38+00:00"
+provider = "claude"
+requested_model = "claude-haiku-4-5-20251001"
+source = "Anthropic Messages API"
+batch_id = "20261203T064034Z-5b03bdc1"
+http_status = 200
+model = "claude-haiku-4-5-20251001"
+tokens = {
+  "uncached_input": 12,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+finish_reason = "end_turn"
+state = "completed"
+reply_ok = true
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

@@ -1,0 +1,152 @@
+{
+  "contract_version": "skill-inspection-v1",
+  "status": "approved_by_user_2026-12-10; revision r2 2026-12-10 fixes API/storage (implemented_unverified)",
+  "scope": "Static inspection of local Skill folders by the collector, metadata-only sync, server storage, review queue and dismiss decisions. No Skill execution, no automatic file changes.",
+  "invariants": [
+    "Collected Skill instructions, scripts and hooks are never executed; inspection is deterministic regex/structure analysis only",
+    "service_catalog_eligible stays false; inspection results never grant service or catalog approval",
+    "Inspection failure, timeout or missing data is fail closed: shown as uninspected, never as no findings",
+    "No file move, delete or disable happens before an explicit user choice; choices reuse the existing async ops queue",
+    "Mock/Replay data is never written to production"
+  ],
+  "rules": {
+    "engine": "src/agentcenter/services/rules (static.py, version.py) is the single source of truth",
+    "collector_copy": "connector/rules/ holds a byte-identical copy of __init__.py, static.py and version.py; a unit test asserts byte equality and equal RULE_SET_VERSION",
+    "versioning": "RULE_SET_VERSION must be bumped on any rule change (existing UT-014 rule)",
+    "stale": "Server treats an inspection whose rule_set_version differs from the server RULE_SET_VERSION as stale; stale is never displayed as no findings"
+  },
+  "inspection_trigger": {
+    "key": "(package_sha256, rule_set_version) per Skill",
+    "first": "No cached inspection for the Skill folder in the running collector",
+    "reinspect": "Cached key differs from the current key; failed inspections (timeout, read_failed, internal_error) are retried after 1 hour",
+    "no_digest": "package_sha256 empty (digest unavailable) => security.status=unavailable, reason digest_unavailable; no files are read",
+    "content_changed": "Collector recomputes package_sha256 after inspecting; a different value => unavailable, reason read_failed",
+    "kill_switch": "AGENTCENTER_SKILL_INSPECTION=off makes the collector omit the inspection field (server shows not_reported)"
+  },
+  "collector_limits": {
+    "per_file_bytes": "4 MiB, larger files => uninspected_reasons oversized_file",
+    "total_text_bytes": "4 MiB per Skill, beyond => analysis_gap",
+    "binary": "NUL byte in the first 8 KiB => unreadable_file",
+    "seconds": "20 per Skill => unavailable, reason timeout",
+    "sync_budget": "If the sync body would exceed ~900 KB, findings lists are trimmed (50 -> 10 -> 0) with findings_truncated=true; finding_count and risk keep the full totals"
+  },
+  "sync_payload": {
+    "field": "inspection (optional per Skill row in the existing inventory sync)",
+    "shape": {
+      "rule_set_version": "string",
+      "package_sha256": "string, the digest the inspection ran on ('' only with digest_unavailable)",
+      "security": {
+        "status": "inspected | unavailable",
+        "unavailable_reason": "digest_unavailable | timeout | read_failed | size_limit | internal_error (only when unavailable)",
+        "risk": "low | medium | high | critical (risk_from_findings over all findings; only when inspected)",
+        "completeness": "complete | partial (completeness_from_uninspected; only when inspected)",
+        "finding_count": "int, total before truncation",
+        "findings": "list of {rule_id, category, severity, file, start_line, end_line}, at most 50, most severe first",
+        "findings_truncated": "bool",
+        "uninspected_reasons": "sorted unique UNINSPECTED_REASONS values"
+      }
+    },
+    "excluded": "File bodies, evidence snippets, review_note and absolute paths are never sent; file is a POSIX path relative to the Skill folder",
+    "inspected_at": "Server receive time of the first sync carrying this exact inspection; client clock is not trusted"
+  },
+  "server_validation": {
+    "digest_binding": "inspection.package_sha256 must equal the row package_sha256, else the inspection is stored as unavailable/invalid_report",
+    "invalid": "Any malformed field (unknown enum, unsafe file path, finding_count < findings shown, risk lower than a shown finding, findings > 50, partial/complete inconsistent with uninspected_reasons) => stored as security.status=unavailable, unavailable_reason=invalid_report (server-only reason), rule_set_version kept only if well formed",
+    "missing": "No inspection field => nothing stored; displayed as uninspected (not_reported)"
+  },
+  "storage": {
+    "skills": "inspection_json TEXT NOT NULL DEFAULT '' (normalized, sorted keys), inspected_at TEXT; overwritten by every sync like the other row fields",
+    "skill_inspection_decisions": "id, organization_id, machine_id, source_id, name, package_sha256, rule_set_version, decision, decided_by, decided_at; UNIQUE(organization_id, machine_id, source_id, name, package_sha256, rule_set_version). Rows are never deleted by sync, trash or cleanup",
+    "migration": "22 skill_inspection (additive columns + table; no backfill). Needs team approval before production like migration 17"
+  },
+  "duplicates": {
+    "computed_by": "Server, from stored package_sha256",
+    "scope": "Same organization and same machine (r2: a Skill installed on two machines is not a duplicate)",
+    "basis": "package-sha256-exact only (v1); similarity candidates are out of scope",
+    "group_id": "full package_sha256",
+    "exclusions": "Empty package_sha256 never forms a group; a group needs at least 2 members; trashed Skills are not in the inventory, so they never count",
+    "members": "at most 20 {machine_id, source_id, name, enabled}, members_truncated flag"
+  },
+  "api": {
+    "list": {
+      "request": "GET /api/v1/skills (viewer+, unchanged filters)",
+      "added_item_fields": {
+        "inspection": {
+          "state": "uninspected | no_findings | partial | risk",
+          "uninspected_reason": "null | not_reported | unavailable | stale",
+          "unavailable_reason": "null | collector reason | invalid_report",
+          "rule_set_version": "string or null (the inspection's)",
+          "current_rule_set_version": "server RULE_SET_VERSION",
+          "package_sha256": "string or null",
+          "inspected_at": "server time or null",
+          "risk": "null | low | medium | high | critical",
+          "completeness": "null | complete | partial",
+          "finding_count": "int or null",
+          "findings": "list (<= 50)",
+          "findings_truncated": "bool",
+          "uninspected_reasons": "list"
+        },
+        "duplicate": "null | {basis, group_id, size, members, members_truncated}",
+        "review": "{required: bool, reasons: subset of [risk, duplicate, unavailable, stale], decision: null | {id, decision, decided_by, decided_at}}"
+      },
+      "state_rules": "uninspected when not_reported/unavailable/stale; risk when finding_count > 0 (completeness shown separately); partial when 0 findings and completeness partial; no_findings only when inspected, complete and 0 findings"
+    },
+    "review_queue": {
+      "request": "GET /api/v1/skills/review-queue?machine_id= (viewer+, read-only, no op created)",
+      "includes": "review.required and no active decision",
+      "required_reasons": {
+        "risk": "inspected and risk medium or higher",
+        "duplicate": "member of a duplicate group",
+        "unavailable": "security.status=unavailable (incl. invalid_report)",
+        "stale": "rule_set_version differs from the server"
+      },
+      "not_included": "not_reported (no inspection from an older collector) is shown as uninspected in the list but is not queued",
+      "order": "critical, high, medium risk first, then duplicate, unavailable, stale; then machine, source, name",
+      "response": "{items: [GET /skills item fields + machine_name], count, truncated, current_rule_set_version, service_catalog_eligible: false}"
+    },
+    "decision": {
+      "request": "POST /api/v1/skills/review-decisions (operator+) {machine_id, source_id, name, package_sha256, rule_set_version, decision: keep | dismiss}",
+      "binding": "r2: (machine_id, source_id, name, package_sha256, rule_set_version) — narrower than r1 (machine and name added) so a decision never hides another device's or another folder's Skill",
+      "checks": "Skill row must exist in the caller's organization; body package_sha256 and rule_set_version must equal the current row/inspection (CAS); the Skill must currently be review.required; package_sha256 and rule_set_version must be non-empty",
+      "responses": {
+        "201": "{decision, created: true}",
+        "200": "{decision, created: false} — same binding already decided (idempotent; first decision kept)",
+        "404": "skill not found (or other organization)",
+        "409": "inspection_changed (stale request) | review_not_required | digest_unavailable",
+        "422": "validation_failed"
+      },
+      "audit": "skill_inspection_decision_created with actor, machine_id, source_id, name, package_sha256, rule_set_version, decision, reasons",
+      "effect": "keep and dismiss both hide the Skill from the queue while the binding holds; no file change; any change of a bound value makes the Skill reappear",
+      "undo": "Not in v1"
+    },
+    "disable_delete": "Existing POST /api/v1/skills/ops set_enabled / uninstall (uninstall = move to trash, existing confirmation)"
+  },
+  "display": {
+    "uninspected": "inspection missing, security.status=unavailable, or stale",
+    "no_findings": "inspected, complete, finding_count=0; wording must say static inspection found nothing, never that the Skill is safe",
+    "partial": "inspected with completeness=partial; shown as partially uninspected",
+    "risk": "inspected with finding_count>0; shows highest severity and count",
+    "duplicate": "member of a duplicate group; shows group size"
+  },
+  "decisions": {
+    "keep": "Stored as a decision (same binding); no file change",
+    "disable": "Existing POST /api/v1/skills/ops set_enabled",
+    "delete": "Existing POST /api/v1/skills/ops uninstall with the existing confirmation dialog",
+    "dismiss": {
+      "binding": "(machine_id, source_id, name, package_sha256, rule_set_version) — see api.decision.binding",
+      "expiry": "None by time; becomes inactive when any bound value changes, so the Skill reappears",
+      "audit": "actor and server time recorded through the existing audit log"
+    },
+    "request_semantics": "Accepted is not completed for ops; existing async queue, idempotency and CAS contracts apply"
+  },
+  "trash_link": {
+    "status": "removed 2026-12-11 by user decision: the trash feature (skill-trash-v1: list_trash, purge_trash, 30-day retention cleanup) is withdrawn",
+    "delete_choice": "Review-queue delete uses the existing uninstall op only; no trash list, permanent-delete or retention API exists",
+    "collector_semantics": "Python connector uninstall moves to .trash with a backup manifest (existing recovery_status/restore); the deployed Rust collector (v2/collector) deletes immediately with no backup",
+    "records_kept": "Decision rows, audit log and execution receipts are not deleted by uninstall"
+  },
+  "revisions": {
+    "r1": "2026-12-10 user-approved decisions 1-6",
+    "r2": "2026-12-10 API/storage fixed: endpoints, migration 22, decision binding adds machine_id and name, duplicates scoped per machine, not_reported excluded from queue, invalid_report server reason, collector limits and sync budget"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "hosted": {
+      "url": "https://mcp.example.com/sse",
+      "transport": "sse"
+    }
+  }
+}

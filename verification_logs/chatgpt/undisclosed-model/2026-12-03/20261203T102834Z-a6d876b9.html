@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentCenter · 모델 검증 결과</title>
+<style>
+:root {color-scheme: dark; --bg:#071019; --panel:#101e2c; --line:#274857; --text:#e7f4fb;
+         --muted:#a1b8c5; --cyan:#56e2ec; --green:#70ebbd; --yellow:#ffd181; --red:#ffa9b0;}
+* {box-sizing:border-box}
+body {margin:0;color:var(--text);font:15px/1.5 "Malgun Gothic", "Segoe UI", sans-serif;
+      background: radial-gradient(ellipse at 80% 0%, #133444 0, transparent 34%), var(--bg)}
+main {width:min(1320px, 100% - 48px);margin:0 auto;padding:32px 0 48px}
+header {display:flex;justify-content:space-between;align-items:flex-end;gap:20px;
+         border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px}
+h1,h2,h3,p {margin:0} h1 {font-size:clamp(24px,4vw,38px);line-height:1.15}
+h2 {font-size:20px} h3 {margin-top:14px;font-size:15px} header strong {color:var(--cyan)}
+.meta {color:var(--muted);text-align:right;font-size:13px;overflow-wrap:anywhere}
+.actions {margin-top:6px} a {color:var(--cyan)} a:focus-visible,summary:focus-visible {outline:2px solid var(--cyan)}
+.overview {display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+.metric,.panel {background:linear-gradient(150deg,#142635,var(--panel));border:1px solid var(--line);border-radius:12px}
+.metric {padding:13px 16px;border-top-color:#3c9ca8} .metric span {color:var(--muted)}
+.metric strong {display:block;color:var(--cyan);font-size:29px;font-variant-numeric:tabular-nums}
+.results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr));gap:16px;align-items:start}
+.panel {padding:17px;min-width:0}
+.panel-head {display:flex;align-items:center;justify-content:space-between;gap:10px;
+              padding-bottom:10px;border-bottom:1px solid var(--line)}
+.badge {border:1px solid currentColor;border-radius:999px;padding:3px 10px;font-size:12px;white-space:nowrap}
+.pass {color:var(--green)} .fail {color:var(--red)} .skip {color:var(--yellow)} .unknown {color:#b7b5ff}
+.note,.muted {color:var(--muted);font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+.note {border-left:2px solid #49818f;padding-left:9px}
+table {width:100%;border-collapse:collapse;font-size:13px}
+th,td {padding:7px 5px;border-bottom:1px solid #263c4b;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.fields th {width:42%;color:var(--muted);font-weight:500}
+.quota-table th {color:var(--cyan);font-weight:600} .table-wrap {overflow-x:auto}
+details {margin-top:15px;border-top:1px solid var(--line);padding-top:9px}
+summary {color:var(--cyan);cursor:pointer;font-size:13px} pre {margin:10px 0 0;background:#08131d;padding:10px;
+       border-radius:8px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px) {main {width:calc(100% - 24px);padding-top:18px} header {display:block}
+ .meta {margin-top:10px;text-align:left} .overview {grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body><main>
+<header><div><strong>AgentCenter</strong><h1>모델 검증 결과</h1></div>
+<div class="meta"><div>실행 ID <code>20261203T102834Z-a6d876b9</code></div><div>2026-12-03T10:28:34+00:00</div>
+<div class="actions"><a href="20261203T102834Z-a6d876b9.txt">텍스트 로그 열기</a></div></div></header>
+<section class="overview" aria-label="검증 요약"><div class='metric'><span>검증 대상</span><strong>1</strong></div><div class='metric'><span>통과</span><strong>1</strong></div><div class='metric'><span>실패</span><strong>0</strong></div><div class='metric'><span>건너뜀</span><strong>0</strong></div><div class='metric'><span>미확인</span><strong>0</strong></div></section>
+<div class="results"><section class="panel">
+            <div class="panel-head"><h2>ChatGPT</h2><span class="badge pass">통과</span></div>
+            <p class='note'>Fresh logged-in web collection via backend-api conversation + wham/usage.</p><table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>undisclosed-model</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6-2-thinking</td></tr><tr><th scope='row'>실행 경로</th><td>미수집</td></tr><tr><th scope='row'>클라이언트</th><td>미수집</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>미수집</td></tr><tr><th scope='row'>수집 OS</th><td>미수집</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>ChatGPT web (logged-in, backend-api)</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T10:28:34+00:00</td></tr><tr><th scope='row'>판정 세부</th><td>생성완료=✓ · OK응답=✓ · 모델확인=✓ · 토큰수집=✗ · 한도수집=✓</td></tr><tr><th scope='row'>입력 토큰</th><td>미수집</td></tr><tr><th scope='row'>미캐시 입력 토큰</th><td>미수집</td></tr><tr><th scope='row'>출력 토큰</th><td>미수집</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>미수집</td></tr><tr><th scope='row'>캐시 쓰기 토큰</th><td>미수집</td></tr><tr><th scope='row'>추론 토큰</th><td>미수집</td></tr><tr><th scope='row'>합계 토큰</th><td>미수집</td></tr><tr><th scope='row'>결과 형식 버전</th><td>1.0</td></tr><tr><th scope='row'>모델 표시명</th><td>미수집</td></tr><tr><th scope='row'>사용량 집계 범위</th><td>unknown</td></tr><tr><th scope='row'>모델 수집 판정</th><td>observed</td></tr><tr><th scope='row'>클라이언트 수집 판정</th><td>not_observed</td></tr><tr><th scope='row'>클라이언트 수집 사유</th><td>No value was supplied by this collector.</td></tr><tr><th scope='row'>상태 수집 판정</th><td>observed</td></tr><tr><th scope='row'>토큰 수집 판정</th><td>not_observed</td></tr><tr><th scope='row'>토큰 수집 사유</th><td>No value was supplied by this collector.</td></tr><tr><th scope='row'>잔여 한도 수집 판정</th><td>partial</td></tr><tr><th scope='row'>잔여 한도 수집 사유</th><td>Quota data was supplied; its scope and remaining units require interpretation.</td></tr></tbody></table><h3>한도 이벤트</h3><pre>{
+  &quot;rate_limit&quot;: {
+    &quot;allowed&quot;: true,
+    &quot;limit_reached&quot;: false,
+    &quot;primary_window&quot;: {
+      &quot;used_percent&quot;: 26,
+      &quot;limit_window_seconds&quot;: 18000,
+      &quot;reset_after_seconds&quot;: 9599,
+      &quot;reset_at&quot;: 1796303140
+    },
+    &quot;secondary_window&quot;: {
+      &quot;used_percent&quot;: 4,
+      &quot;limit_window_seconds&quot;: 604800,
+      &quot;reset_after_seconds&quot;: 596399,
+      &quot;reset_at&quot;: 1796889940
+    }
+  },
+  &quot;credits&quot;: {
+    &quot;has_credits&quot;: false,
+    &quot;unlimited&quot;: false,
+    &quot;overage_limit_reached&quot;: false,
+    &quot;balance&quot;: null,
+    &quot;approx_local_messages&quot;: null,
+    &quot;approx_cloud_messages&quot;: null
+  },
+  &quot;model_usage&quot;: {
+    &quot;gpt-6-astra&quot;: {
+      &quot;available&quot;: true,
+      &quot;available_at&quot;: null,
+      &quot;credits_would_enable&quot;: false
+    }
+  }
+}</pre>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T102834Z-a6d876b9&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T10:28:34+00:00&quot;,
+  &quot;provider&quot;: &quot;chatgpt&quot;,
+  &quot;requested_model&quot;: &quot;undisclosed-model&quot;,
+  &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+  &quot;model&quot;: &quot;gpt-6-2-thinking&quot;,
+  &quot;resolved_model_slug&quot;: &quot;gpt-6-2-thinking&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;reply_ok&quot;: true,
+  &quot;reply_text&quot;: &quot;OK&quot;,
+  &quot;finish_details&quot;: {
+    &quot;type&quot;: &quot;stop&quot;,
+    &quot;stop_tokens&quot;: [
+      200002
+    ]
+  },
+  &quot;request_id&quot;: &quot;10d5f41a-2ccf-4b3d-bad5-d6017433a632&quot;,
+  &quot;turn_id&quot;: &quot;8d059edb-ae0f-4c40-b8da-691142ba232a&quot;,
+  &quot;conversation_id&quot;: &quot;6b114340-c278-83ee-add8-db3ce7cc6866&quot;,
+  &quot;plan_type&quot;: &quot;team&quot;,
+  &quot;tokens&quot;: {
+    &quot;input&quot;: null,
+    &quot;uncached_input&quot;: null,
+    &quot;output&quot;: null,
+    &quot;thinking&quot;: null,
+    &quot;cached_input&quot;: null,
+    &quot;cache_write&quot;: null,
+    &quot;total&quot;: null
+  },
+  &quot;tokens_note&quot;: &quot;backend-api conversation metadata exposes no per-request token usage fields.&quot;,
+  &quot;quota&quot;: {
+    &quot;rate_limit&quot;: {
+      &quot;allowed&quot;: true,
+      &quot;limit_reached&quot;: false,
+      &quot;primary_window&quot;: {
+        &quot;used_percent&quot;: 26,
+        &quot;limit_window_seconds&quot;: 18000,
+        &quot;reset_after_seconds&quot;: 9599,
+        &quot;reset_at&quot;: 1796303140
+      },
+      &quot;secondary_window&quot;: {
+        &quot;used_percent&quot;: 4,
+        &quot;limit_window_seconds&quot;: 604800,
+        &quot;reset_after_seconds&quot;: 596399,
+        &quot;reset_at&quot;: 1796889940
+      }
+    },
+    &quot;credits&quot;: {
+      &quot;has_credits&quot;: false,
+      &quot;unlimited&quot;: false,
+      &quot;overage_limit_reached&quot;: false,
+      &quot;balance&quot;: null,
+      &quot;approx_local_messages&quot;: null,
+      &quot;approx_cloud_messages&quot;: null
+    },
+    &quot;model_usage&quot;: {
+      &quot;gpt-6-astra&quot;: {
+        &quot;available&quot;: true,
+        &quot;available_at&quot;: null,
+        &quot;credits_would_enable&quot;: false
+      }
+    }
+  },
+  &quot;detail&quot;: &quot;Fresh logged-in web collection via backend-api conversation + wham/usage.&quot;,
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;schema_version&quot;: &quot;1.0&quot;,
+  &quot;http_status&quot;: null,
+  &quot;finish_reason&quot;: null,
+  &quot;response_id&quot;: null,
+  &quot;request_trace_id&quot;: null,
+  &quot;request_trace_source&quot;: null,
+  &quot;quota_before&quot;: null,
+  &quot;quota_after&quot;: null,
+  &quot;raw_response_file&quot;: &quot;C:\\TeamProject_2\\agentcenter\\verification_logs\\chatgpt\\undisclosed-model\\2026-12-03\\20261203T102834Z-a6d876b9-raw.json&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;collector_machine&quot;: null,
+    &quot;collector_os&quot;: null,
+    &quot;surface&quot;: null,
+    &quot;client&quot;: null,
+    &quot;mode&quot;: null,
+    &quot;browser&quot;: null,
+    &quot;client_version&quot;: null
+  },
+  &quot;model_info&quot;: {
+    &quot;requested&quot;: &quot;undisclosed-model&quot;,
+    &quot;observed&quot;: &quot;gpt-6-2-thinking&quot;,
+    &quot;display_name&quot;: null,
+    &quot;reasoning_level&quot;: null,
+    &quot;observation_source&quot;: null
+  },
+  &quot;usage_info&quot;: {
+    &quot;scope&quot;: &quot;unknown&quot;,
+    &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+    &quot;input_includes_cache&quot;: null,
+    &quot;output_includes_thinking&quot;: null,
+    &quot;note&quot;: &quot;backend-api conversation metadata exposes no per-request token usage fields.&quot;
+  },
+  &quot;quota_info&quot;: {
+    &quot;scope&quot;: null,
+    &quot;note&quot;: null
+  },
+  &quot;error_info&quot;: {
+    &quot;message&quot;: null,
+    &quot;provider_status&quot;: null,
+    &quot;http_status&quot;: null,
+    &quot;retryable&quot;: null
+  },
+  &quot;cost_info&quot;: {
+    &quot;estimated_usd&quot;: null,
+    &quot;billed_usd&quot;: null,
+    &quot;pricing_basis&quot;: null
+  },
+  &quot;identifiers&quot;: {
+    &quot;run_id&quot;: &quot;20261203T102834Z-a6d876b9&quot;,
+    &quot;batch_id&quot;: null,
+    &quot;conversation_id&quot;: &quot;6b114340-c278-83ee-add8-db3ce7cc6866&quot;,
+    &quot;response_id&quot;: null,
+    &quot;request_id&quot;: &quot;10d5f41a-2ccf-4b3d-bad5-d6017433a632&quot;,
+    &quot;request_trace_id&quot;: null
+  },
+  &quot;timing&quot;: {
+    &quot;recorded_at&quot;: &quot;2026-12-03T10:28:34+00:00&quot;,
+    &quot;started_at&quot;: null,
+    &quot;completed_at&quot;: null,
+    &quot;duration_seconds&quot;: null
+  },
+  &quot;reply_info&quot;: {
+    &quot;matches_expected&quot;: true,
+    &quot;text&quot;: &quot;OK&quot;,
+    &quot;finish_reason&quot;: null
+  },
+  &quot;evidence&quot;: {
+    &quot;url&quot;: null,
+    &quot;raw_response_file&quot;: &quot;C:\\TeamProject_2\\agentcenter\\verification_logs\\chatgpt\\undisclosed-model\\2026-12-03\\20261203T102834Z-a6d876b9-raw.json&quot;,
+    &quot;scope&quot;: null
+  },
+  &quot;checks&quot;: {
+    &quot;state_completed&quot;: true,
+    &quot;reply_ok&quot;: true,
+    &quot;model_observed&quot;: true,
+    &quot;tokens_collected&quot;: false,
+    &quot;quota_collected&quot;: true
+  },
+  &quot;collection_results&quot;: {
+    &quot;model&quot;: {
+      &quot;status&quot;: &quot;observed&quot;,
+      &quot;value&quot;: &quot;gpt-6-2-thinking&quot;,
+      &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+      &quot;reason&quot;: null
+    },
+    &quot;client&quot;: {
+      &quot;status&quot;: &quot;not_observed&quot;,
+      &quot;value&quot;: null,
+      &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+      &quot;reason&quot;: &quot;No value was supplied by this collector.&quot;
+    },
+    &quot;state&quot;: {
+      &quot;status&quot;: &quot;observed&quot;,
+      &quot;value&quot;: &quot;completed&quot;,
+      &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+      &quot;reason&quot;: null
+    },
+    &quot;tokens&quot;: {
+      &quot;status&quot;: &quot;not_observed&quot;,
+      &quot;value&quot;: null,
+      &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+      &quot;reason&quot;: &quot;No value was supplied by this collector.&quot;
+    },
+    &quot;remaining_quota&quot;: {
+      &quot;status&quot;: &quot;partial&quot;,
+      &quot;value&quot;: {
+        &quot;rate_limit&quot;: {
+          &quot;allowed&quot;: true,
+          &quot;limit_reached&quot;: false,
+          &quot;primary_window&quot;: {
+            &quot;used_percent&quot;: 26,
+            &quot;limit_window_seconds&quot;: 18000,
+            &quot;reset_after_seconds&quot;: 9599,
+            &quot;reset_at&quot;: 1796303140
+          },
+          &quot;secondary_window&quot;: {
+            &quot;used_percent&quot;: 4,
+            &quot;limit_window_seconds&quot;: 604800,
+            &quot;reset_after_seconds&quot;: 596399,
+            &quot;reset_at&quot;: 1796889940
+          }
+        },
+        &quot;credits&quot;: {
+          &quot;has_credits&quot;: false,
+          &quot;unlimited&quot;: false,
+          &quot;overage_limit_reached&quot;: false,
+          &quot;balance&quot;: null,
+          &quot;approx_local_messages&quot;: null,
+          &quot;approx_cloud_messages&quot;: null
+        },
+        &quot;model_usage&quot;: {
+          &quot;gpt-6-astra&quot;: {
+            &quot;available&quot;: true,
+            &quot;available_at&quot;: null,
+            &quot;credits_would_enable&quot;: false
+          }
+        }
+      },
+      &quot;source&quot;: &quot;ChatGPT web (logged-in, backend-api)&quot;,
+      &quot;reason&quot;: &quot;Quota data was supplied; its scope and remaining units require interpretation.&quot;
+    }
+  }
+}</pre></details></section></div>
+</main></body></html>

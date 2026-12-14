@@ -1,0 +1,209 @@
+{
+ "schema_version": "ATIF-v1.7",
+ "session_id": "fixture-session",
+ "agent": {
+  "name": "devin",
+  "version": "3000.16.16",
+  "model_name": "swe-2-flash-medium",
+  "tool_definitions": [],
+  "extra": {
+   "backend": "Windsurf",
+   "permission_mode": ""
+  }
+ },
+ "steps": [
+  {
+   "step_id": "step-0",
+   "timestamp": "2026-12-05T12:14:42.613035+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-1",
+   "timestamp": "2026-12-05T12:14:42.614482+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-2",
+   "timestamp": "2026-12-05T12:14:42.614450+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-3",
+   "timestamp": "2026-12-05T12:14:42.667133+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-4",
+   "timestamp": "2026-12-04T14:57:48.018334+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-5",
+   "timestamp": "2026-12-05T13:37:55.973891+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-6",
+   "timestamp": "2026-12-05T13:37:02.196615417+00:00",
+   "source": "agent",
+   "message": "ecc:blueprint 구조 설계와 rust-testing 검증을 진행하는 중",
+   "model_name": "swe-2-flash-medium",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "write",
+     "arguments": {}
+    }
+   ],
+   "observation": {
+    "result": "ok"
+   },
+   "metrics": {
+    "prompt_tokens": 175333,
+    "completion_tokens": 2235,
+    "cached_tokens": 175104
+   },
+   "extra": {}
+  },
+  {
+   "step_id": "step-7",
+   "timestamp": "2026-12-05T13:37:24.187743833+00:00",
+   "source": "agent",
+   "message": "ecc:blueprint 구조 설계와 rust-testing 검증을 진행하는 중",
+   "model_name": "swe-2-flash-medium",
+   "reasoning_content": "…",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "edit",
+     "arguments": {}
+    },
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "edit",
+     "arguments": {}
+    },
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "edit",
+     "arguments": {}
+    },
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "edit",
+     "arguments": {}
+    },
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "edit",
+     "arguments": {}
+    }
+   ],
+   "observation": {
+    "result": "ok"
+   },
+   "metrics": {
+    "prompt_tokens": 177600,
+    "completion_tokens": 3003,
+    "cached_tokens": 177408
+   },
+   "extra": {}
+  },
+  {
+   "step_id": "step-8",
+   "timestamp": "2026-12-05T13:37:38.132312500+00:00",
+   "source": "agent",
+   "message": "ecc:blueprint 구조 설계와 rust-testing 검증을 진행하는 중",
+   "model_name": "swe-2-flash-medium",
+   "reasoning_content": "…",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "exec",
+     "arguments": {}
+    }
+   ],
+   "observation": {
+    "result": "ok"
+   },
+   "metrics": {
+    "prompt_tokens": 184018,
+    "completion_tokens": 141,
+    "cached_tokens": 180480
+   },
+   "extra": {}
+  },
+  {
+   "step_id": "step-9",
+   "timestamp": "2026-12-05T13:37:43.625503+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-10",
+   "timestamp": "2026-12-05T13:37:43.626254167+00:00",
+   "source": "agent",
+   "message": "ecc:blueprint 구조 설계와 rust-testing 검증을 진행하는 중",
+   "model_name": "swe-2-flash-medium",
+   "reasoning_content": "…",
+   "tool_calls": [
+    {
+     "tool_call_id": "call-redacted",
+     "function_name": "todo_write",
+     "arguments": {}
+    }
+   ],
+   "observation": {
+    "result": "ok"
+   },
+   "metrics": {
+    "prompt_tokens": 184251,
+    "completion_tokens": 152,
+    "cached_tokens": 184064
+   },
+   "extra": {}
+  },
+  {
+   "step_id": "step-11",
+   "timestamp": "2026-12-05T13:37:46.769505+00:00",
+   "source": "system",
+   "message": "(redacted)",
+   "extra": {}
+  },
+  {
+   "step_id": "step-12",
+   "timestamp": "2026-12-05T13:37:46.770339208+00:00",
+   "source": "agent",
+   "message": "ecc:blueprint 구조 설계와 rust-testing 검증을 진행하는 중",
+   "model_name": "swe-2-flash-medium",
+   "reasoning_content": "…",
+   "tool_calls": [],
+   "metrics": {
+    "prompt_tokens": 184569,
+    "completion_tokens": 641,
+    "cached_tokens": 184192
+   },
+   "extra": {}
+  },
+  {
+   "step_id": "step-13",
+   "timestamp": "2026-12-05T13:37:52.983503+00:00",
+   "source": "user",
+   "message": "/docs/localcenter의 문서를 참고해서 잘 구현되었는지 적대적 리뷰해",
+   "extra": {}
+  }
+ ]
+}

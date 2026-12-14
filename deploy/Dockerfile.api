@@ -1,0 +1,43 @@
+# agentcenter API 이미지 — web SPA 빌드 + FastAPI (non-root).
+# 베이스 이미지는 태그로 고정하고, 실제 digest는 릴리스 manifest가 기록한다
+# (deploy/release-manifest.schema.json — 16 §3 '이미지 digest·schema 호환성을
+# 하나의 릴리스 manifest로 묶는다').
+
+# ---- Stage 0: web 프론트엔드 빌드 ----
+FROM node:22-alpine AS web
+WORKDIR /build
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/ ./
+RUN npm run build
+
+# ---- Stage 1: Python 의존성 ----
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim AS py
+WORKDIR /app
+ENV UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project --python /usr/local/bin/python3.12
+
+# ---- Stage 2: 런타임 ----
+FROM python:3.12-slim-bookworm
+WORKDIR /app
+COPY --from=py /opt/venv /opt/venv
+COPY src ./src
+COPY --from=web /build/dist ./web/dist
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app/src" \
+    AGENTCENTER_ARTIFACT_ROOT="/data/artifacts"
+# non-root — UID 1000 고정, 호스트 사용자와 충돌하지 않게.
+RUN useradd -r -u 1000 app && mkdir -p /data/artifacts && chown -R app:app /data /app
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s \
+  CMD python -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health/live',timeout=4).status==200 else 1)" || exit 1
+# --proxy-headers: compose proxy(Caddy) 뒤 XFF 신뢰 — 접근/감사 로그와
+# IP 기반 판정이 실제 클라이언트 IP를 보게 한다.
+# --forwarded-allow-ips: edge 네트워크 대역만 신뢰 — compose.yml의
+# AGENTCENTER_FORWARDED_ALLOW_IPS(기본 10.42.0.0/24)로 조정 가능.
+# "*"는 같은 호스트의 임의 프로세스가 XFF를 위조할 수 있어 쓰지 않는다.
+CMD ["sh", "-c", "exec uvicorn agentcenter.api.app:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips \"$${AGENTCENTER_FORWARDED_ALLOW_IPS:-10.42.0.0/24}\""]

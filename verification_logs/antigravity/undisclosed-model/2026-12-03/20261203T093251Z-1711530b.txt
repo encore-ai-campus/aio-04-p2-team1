@@ -1,0 +1,13 @@
+run_id = "20261203T093251Z-1711530b"
+timestamp = "2026-12-03T09:32:51+00:00"
+provider = "antigravity"
+requested_model = "undisclosed-model"
+source = "Antigravity desktop local inspection"
+state = "unverified"
+status = "unverified"
+detail = "Desktop app conversation stores are protobuf .db files under ~/.gemini/antigravity/conversations/ (trajectory_meta, steps, gen_metadata). Per-request token fields are not plainly readable without the protobuf schema. A local language-server API listens on 127.0.0.1 (httpPort 49746, csrfToken in daemon/hub_*.json) but requires Connect-RPC/protobuf calls; GetStatus returned {} for an empty request. Per-request tokens on the desktop UI remain unexposed in this inspection."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

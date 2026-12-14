@@ -1,0 +1,25 @@
+run_id = "20261203T064200Z-db8837d7"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "undisclosed-model"
+model = null
+source = "Gemini web"
+status = "passed"
+state = "completed"
+tokens = null
+quota = null
+detail = "Guest web prompt returned OK in Auto mode. Model ID, tokens and remaining quota were not exposed."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "WEB",
+  "client": "Gemini Web",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+reply_ok = true
+response = "OK"
+prompt = "Reply with exactly OK. Do not call any tools."
+measurement_scope = "UI response verified; token collection not verified"
+evidence_url = "https://gemini.google.com/app/e663f706d80c82a6"
+

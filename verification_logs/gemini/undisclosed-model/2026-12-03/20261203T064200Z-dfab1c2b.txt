@@ -1,0 +1,20 @@
+run_id = "20261203T064200Z-dfab1c2b"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "undisclosed-model"
+model = null
+source = "Gemini desktop inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "No standalone Gemini desktop application was found in the observed application inventory."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "APP",
+  "client": "Gemini Desktop",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+

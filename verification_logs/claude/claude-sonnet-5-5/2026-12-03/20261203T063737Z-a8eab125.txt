@@ -1,0 +1,25 @@
+run_id = "20261203T063737Z-a8eab125"
+timestamp = "2026-12-03T06:37:37+00:00"
+provider = "claude"
+requested_model = "claude-sonnet-5-5"
+source = "Anthropic Messages API"
+http_status = 200
+model = "claude-sonnet-5-5"
+response_id = "msg_011CheLASpBmmG5kyR3LQgzy"
+finish_reason = "end_turn"
+tokens = {
+  "uncached_input": 16,
+  "output": 4,
+  "cached_input": 0,
+  "cache_write": 0
+}
+reply_ok = true
+state = "completed"
+status = "passed"
+execution_environment = {
+  "surface": "API",
+  "client": "Anthropic API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

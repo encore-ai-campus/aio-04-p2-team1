@@ -1,0 +1,90 @@
+{
+ "contract_version": "skill-ops-authz-v1",
+ "status": "superseded 2026-12-14 by skill-ops-authz-v2",
+ "scope": "Own-device skill management for viewer-role user sessions. Operators keep fleet-wide control. This contract covers organization API authorization only; connector claim/result/machine-side protocol is unchanged.",
+ "rule": {
+  "operator_plus": "operator role (including API keys, which resolve as operator today) may mutate any machine in the current organization, exactly as before.",
+  "viewer": "A session principal whose current organization role is exactly viewer may mutate only machines where machines.owner_user_id == scope.user_id. The machine must still belong to the current organization. Ownerless machines (owner_user_id='') and missing/deleted machines are never viewer-mutable.",
+  "approver": "Unchanged: this contract does not widen approver mutation rights. Approver remains below the operator gate for these mutations even when it owns the machine. This is a deliberate least-privilege interpretation because the feature request names the viewer role; a separate contract can include approvers later.",
+  "api_key_connector": "API keys keep today's behavior (operator-equivalent organization scope). Connector credentials remain rejected from organization endpoints and connector claim/result routes are unchanged.",
+  "atomic_multi_target": "When one request targets multiple machines, every target is authorized before creation/execution. The first unauthorized machine rejects the whole request; no operation, target, skill action, consent, or audit-success row is created.",
+  "existing_operation": "apply/cancel/retry/rollback authorization uses the operation's current target machines and current machines.owner_user_id values. Ownership reassignment after planning therefore changes who may continue the operation."
+ },
+ "local_skill_ops_policy": {
+  "viewer_owner_mutation_ops": [
+   "set_enabled",
+   "write_file",
+   "uninstall",
+   "backup",
+   "restore",
+   "reconcile"
+  ],
+  "operator_only_read_ops": [
+   "read_file",
+   "list_backups",
+   "recovery_status"
+  ],
+  "read_ops_reason": "The 2026-12-10 decision that viewers do not read file contents, backup lists, or recovery status is preserved. READ_OPS is not reused as an authorization set; this contract lists mutation ops explicitly. A consequence is that the browser recovery precheck remains operator-only even though a viewer who already knows a backup_id may queue restore on their own machine.",
+  "registration_blocked_ops": [
+   "install_git",
+   "upload"
+  ],
+  "registration_blocked_reason": "Ownership is evaluated first, but install_git/upload remain permanently blocked for every principal with 403 skill_registration_blocked. This contract does not reopen the legacy install path."
+ },
+ "endpoints": {
+  "POST /api/v1/skills/ops": "viewer+ organization gate. Operators: unchanged. Exact-role viewer: owner-scoped for the mutation ops listed above; read ops remain operator-only; install_git/upload remain skill_registration_blocked. Unauthorized target => 403 not_machine_owner plus denied audit. Successful mutation queueing => 201 as before.",
+  "GET /api/v1/skills/op/{op_id}": "operator/API-key principals see all organization ops. Exact-role viewers may poll only ops whose machine they currently own; otherwise 403 not_machine_owner. Approver remains denied because this endpoint was operator-only before this contract. Non-operator detail responses redact file-bearing fields: payload.content/files always, and the entire result object for read_file/list_backups/recovery_status/read_skill_doc. This is required for the Skill Manager wait/polling flow without turning ownership into file-read permission.",
+  "GET /api/v1/skills/history": "Operators and API keys see all organization history. Exact-role viewers see only rows belonging to machines they currently own; ownerless and other-users' machines are filtered out. Approver remains denied because this endpoint was operator-only before this contract. A machine_id query for an unowned machine returns 200 with an empty page, not a fleet-wide error. Viewer-filtered history joins current machines, so deleted-machine orphan rows are not visible to viewers; unfiltered operator history keeps its existing orphaned-row behavior. History rows keep the existing metadata-only payload/result whitelist for every principal, so history is never a file-content bypass around op-detail redaction.",
+  "POST /api/v1/skills/personal-installs": "viewer+ organization gate, then the existing personal_install service invariant still applies: the consenting user session must be the machine owner. The router ownership precheck makes viewer requests against ownerless or other-users' machines fail as 403 not_machine_owner before service execution; internal service checks are not changed. API keys still fail as user_session_required after the organization gate, as before.",
+  "POST /api/v1/skills/personal-installs/{consent_id}/operation": "viewer+ organization gate. The consenting viewer must still own the consent machine; existing consent ownership, scan, digest, source, expiry, and single-use checks are unchanged.",
+  "POST /api/v1/radar/repos/{full_name}/skill-actions": "viewer+ organization gate. Operators: unchanged. Exact-role viewers may queue scan/delete only for owned machines. install remains 403 skill_registration_blocked for everyone. Unauthorized target => 403 not_machine_owner plus denied audit.",
+  "POST /api/v1/radar/skill-actions/{action_id}/cancel": "viewer+ organization gate. Operators: unchanged. Exact-role viewers may cancel only queued actions targeting machines they currently own.",
+  "POST /api/v1/operations": "viewer+ organization gate. Operators: unchanged. Exact-role viewers may create operations only when every targets[].machine_id belongs to them. Mixed ownership or one ownerless/unauthorized target rejects the whole request before create_operation is called. Structurally invalid target lists, including lists above the existing 200-target maximum, keep validation_failed and are not ownership-scanned because create_operation will reject them before mutation.",
+  "POST /api/v1/operations/{id}/apply": "viewer+ organization gate. Exact-role viewers may apply only when every current target machine is owned by them. Approval, plan hash, version CAS, capability, connector, scope, and catalog/personal-install authorization checks are unchanged.",
+  "POST /api/v1/operations/{id}/cancel": "same ownership rule as apply; cancellation classification and audit behavior unchanged.",
+  "POST /api/v1/operations/{id}/retry": "same ownership rule as apply; retry still creates a new planned operation with parent_operation_id and never mutates the original.",
+  "POST /api/v1/operations/{id}/rollback": "same ownership rule as apply for both prepare and execute modes; rollback approval and evidence rules unchanged."
+ },
+ "unchanged_endpoints": [
+  "POST /api/v1/operations/{id}/scan remains operator+",
+  "POST /api/v1/operations/{id}/approval-requests remains operator+",
+  "POST /api/v1/skills/review-decisions remains operator+",
+  "POST /api/v1/skills/korean-content/generate remains operator+",
+  "asset import and scan creation keep their existing role gates",
+  "all connector self skill-ops, skill-actions, commands, claim, result, package, and authorize-write routes are unchanged"
+ ],
+ "response_contract": {
+  "ownership_denied": "403 {error:{code:'not_machine_owner', details:{machine_ids:[...]}}}. For a single-machine endpoint the array has one entry. The response does not include owner_user_id values.",
+  "denied_audit": "Every ownership-denied mutation attempt writes one audit row with action='machine_owner_denied', decision='denied', reason='not_machine_owner', actor=the session principal, route, machine_ids, and operation_id when applicable. Read-only filtering does not write this audit row.",
+  "existing_errors": "validation_failed, not_found, no_connector, conflict, skill_registration_blocked, personal_install_disabled, user_session_required, consent errors, idempotency errors, approval/dispatch/recovery errors keep their existing status and meaning.",
+  "skills_list_additive_field": "GET /api/v1/skills items[] gains owner_user_id (string, possibly '') copied from machines.owner_user_id. It is display/authorization UX metadata only, not proof of permission."
+ },
+ "frontend_acceptance": [
+  "Skill Manager reads /api/v1/me and reproduces the server's effective current-org role (membership role plus the existing global user-role promotion).",
+  "While account or machine ownership data is loading or failed, mutation controls are disabled fail-closed.",
+  "Operators see the existing controls. Exact-role viewers may use enable/disable and delete controls only on machine rows whose owner_user_id equals their user id; controls for ownerless or other-users' machines are hidden or disabled with the existing not-owner explanation.",
+  "Server authorization remains authoritative. The UI never treats owner_user_id in a list response as permission proof and does not bypass any 403.",
+  "Read-only detail, inventory, and owner-filtered history may remain visible to viewers according to the read contracts."
+ ],
+ "test_matrix_required": [
+  "viewer session x owned machine x POST /skills/ops mutation op => 201",
+  "viewer session x other-user machine => 403 and no skill_op row",
+  "viewer session x ownerless or missing machine => 403 and no skill_op row",
+  "operator x owned/other/ownerless machine => unchanged success for valid non-blocked ops",
+  "viewer x mixed-owner multi-target POST /operations => 403 and zero change_operations/operation_targets rows",
+  "viewer x own single-target POST /operations => 201",
+  "viewer x other-machine operation apply/cancel/retry/rollback => 403 before idempotent execution",
+  "viewer x own-machine operation cancel => 200 for a planned operation",
+  "API key behavior remains operator-equivalent",
+  "viewer history contains only owned-machine rows; operator history remains unfiltered",
+  "viewer op-detail polling never exposes read_file/read_skill_doc result text or write/upload payload file content",
+  "radar scan/delete create and cancel follow the same owner rule",
+  "personal install viewer x own machine passes the router gate; other/ownerless machines fail 403 before service-side consent validation"
+ ],
+ "unchanged_policy": [
+  "No Skill code is executed by the server during authorization.",
+  "Catalog publication, service_catalog_eligible, evidence, approval ledger semantics, and personal_install internal ownership checks are unchanged.",
+  "Legacy install_git/upload and Radar install actions remain permanently blocked.",
+  "Owner assignment/enrollment semantics are unchanged; this contract only consumes machines.owner_user_id."
+ ]
+}

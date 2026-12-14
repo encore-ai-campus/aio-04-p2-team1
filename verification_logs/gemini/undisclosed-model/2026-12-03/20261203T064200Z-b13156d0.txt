@@ -1,0 +1,20 @@
+run_id = "20261203T064200Z-b13156d0"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "gemini"
+requested_model = "undisclosed-model"
+model = null
+source = "Gemini CLI inventory"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "Gemini CLI executable not found in PATH. Antigravity CLI was separately verified."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "CLI",
+  "client": "Gemini CLI",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+

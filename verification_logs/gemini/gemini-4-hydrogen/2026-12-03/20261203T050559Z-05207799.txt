@@ -1,0 +1,22 @@
+run_id = "20261203T050559Z-05207799"
+timestamp = "2026-12-03T05:05:59+00:00"
+provider = "gemini"
+requested_model = "gemini-4-hydrogen"
+source = "Gemini generateContent"
+model = "gemini-4-hydrogen"
+state = "completed"
+http_status = 200
+finish_reason = "STOP"
+response_id = "t_gQa_2ML4PRosUP2Iq30Qs"
+reply_ok = true
+tokens = {
+  "input": 51,
+  "output": 2,
+  "cached_input": null,
+  "thinking": 31,
+  "total": 84
+}
+quota = null
+quota_note = "This endpoint does not expose the project's exact remaining quota."
+status = "passed"
+

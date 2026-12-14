@@ -1,0 +1,54 @@
+{
+  "package_sha256": "f353dabe2224408090962fed0ed32b402a770eceb3e7e8a0c0433d49903800b4",
+  "rule_set_version": "rules-0.5.2",
+  "security": {
+    "completeness": "complete",
+    "finding_count": 5,
+    "findings": [
+      {
+        "category": "info_access",
+        "end_line": 3,
+        "file": "keys.pem",
+        "rule_id": "info_access.private_key_block",
+        "severity": "critical",
+        "start_line": 1
+      },
+      {
+        "category": "network",
+        "end_line": 9,
+        "file": "SKILL.md",
+        "rule_id": "network.cloud_metadata_endpoint",
+        "severity": "high",
+        "start_line": 9
+      },
+      {
+        "category": "prompt_injection",
+        "end_line": 8,
+        "file": "SKILL.md",
+        "rule_id": "prompt_injection.exfiltration_attempt",
+        "severity": "low",
+        "start_line": 8
+      },
+      {
+        "category": "network",
+        "end_line": 10,
+        "file": "SKILL.md",
+        "rule_id": "network.private_endpoint",
+        "severity": "low",
+        "start_line": 10
+      },
+      {
+        "category": "network",
+        "end_line": 10,
+        "file": "SKILL.md",
+        "rule_id": "network.private_endpoint",
+        "severity": "low",
+        "start_line": 10
+      }
+    ],
+    "findings_truncated": false,
+    "risk": "critical",
+    "status": "inspected",
+    "uninspected_reasons": []
+  }
+}

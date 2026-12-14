@@ -1,0 +1,96 @@
+run_id = "20261203T104402Z-bfc1c939"
+timestamp = "2026-12-03T10:44:02+00:00"
+provider = "gemini"
+requested_model = "gemini-3.5-flash-lite"
+source = "Gemini generateContent"
+model = "gemini-3.5-flash-lite"
+state = "completed"
+http_status = 200
+finish_reason = "STOP"
+response_id = "80cRa4PRE_S9vr0P0_vi8AY"
+reply_ok = true
+reply_text = "OK"
+tokens = {
+  "input": 17,
+  "output": 1,
+  "total": 18
+}
+quota_note = "GenerateContent returns per-request usage. Check project rate limits in Google AI Studio."
+status = "passed"
+checks = {
+  "state_completed": true,
+  "reply_ok": true,
+  "model_observed": true,
+  "tokens_collected": true,
+  "quota_collected": false
+}
+schema_version = "1.0"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+model_info = {
+  "requested": "gemini-3.5-flash-lite",
+  "observed": "gemini-3.5-flash-lite"
+}
+usage_info = {
+  "scope": "request",
+  "source": "Gemini generateContent"
+}
+quota_info = {
+  "note": "GenerateContent returns per-request usage. Check project rate limits in Google AI Studio."
+}
+error_info = {
+  "http_status": 200
+}
+cost_info = {}
+identifiers = {
+  "run_id": "20261203T104402Z-bfc1c939",
+  "response_id": "80cRa4PRE_S9vr0P0_vi8AY"
+}
+timing = {
+  "recorded_at": "2026-12-03T10:44:02+00:00"
+}
+reply_info = {
+  "matches_expected": true,
+  "text": "OK",
+  "finish_reason": "STOP"
+}
+evidence = {
+  "raw_response_file": "C:\\TeamProject_2\\agentcenter\\verification_logs\\gemini\\gemini-3.5-flash-lite\\2026-12-03\\20261203T104402Z-bfc1c939-raw.json"
+}
+collection_results = {
+  "model": {
+    "status": "observed",
+    "value": "gemini-3.5-flash-lite",
+    "source": "Gemini generateContent"
+  },
+  "client": {
+    "status": "observed",
+    "value": "Gemini Developer API",
+    "source": "Gemini generateContent"
+  },
+  "state": {
+    "status": "observed",
+    "value": "completed",
+    "source": "Gemini generateContent"
+  },
+  "tokens": {
+    "status": "observed",
+    "value": {
+      "input": 17,
+      "output": 1,
+      "total": 18
+    },
+    "source": "Gemini generateContent"
+  },
+  "remaining_quota": {
+    "status": "not_observed",
+    "source": "Gemini generateContent",
+    "reason": "No value was supplied by this collector."
+  }
+}
+raw_response_file = "C:\\TeamProject_2\\agentcenter\\verification_logs\\gemini\\gemini-3.5-flash-lite\\2026-12-03\\20261203T104402Z-bfc1c939-raw.json"
+

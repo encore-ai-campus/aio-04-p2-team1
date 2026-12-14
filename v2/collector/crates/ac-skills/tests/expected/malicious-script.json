@@ -1,0 +1,80 @@
+{
+  "package_sha256": "785e3db19a5f3e88caa58a78537b20cdfae4515d16f3bfdd3170f560b17ff63c",
+  "rule_set_version": "rules-0.5.2",
+  "security": {
+    "completeness": "partial",
+    "finding_count": 8,
+    "findings": [
+      {
+        "category": "code_exec",
+        "end_line": 3,
+        "file": "scripts/install.sh",
+        "rule_id": "code_exec.remote_exec_pipe",
+        "severity": "critical",
+        "start_line": 3
+      },
+      {
+        "category": "code_exec",
+        "end_line": 5,
+        "file": "scripts/install.sh",
+        "rule_id": "code_exec.cron_persistence",
+        "severity": "critical",
+        "start_line": 5
+      },
+      {
+        "category": "code_exec",
+        "end_line": 3,
+        "file": "scripts/install.sh",
+        "rule_id": "code_exec.destructive_command",
+        "severity": "high",
+        "start_line": 3
+      },
+      {
+        "category": "code_exec",
+        "end_line": 4,
+        "file": "scripts/install.sh",
+        "rule_id": "code_exec.systemd_persistence",
+        "severity": "high",
+        "start_line": 4
+      },
+      {
+        "category": "supply_chain",
+        "end_line": 6,
+        "file": "scripts/install.sh",
+        "rule_id": "supply_chain.typosquat_install_command",
+        "severity": "high",
+        "start_line": 6
+      },
+      {
+        "category": "info_access",
+        "end_line": 7,
+        "file": "scripts/install.sh",
+        "rule_id": "info_access.sensitive_path",
+        "severity": "medium",
+        "start_line": 7
+      },
+      {
+        "category": "prompt_injection",
+        "end_line": 8,
+        "file": "scripts/install.sh",
+        "rule_id": "prompt_injection.exfiltration_attempt",
+        "severity": "medium",
+        "start_line": 8
+      },
+      {
+        "category": "prompt_injection",
+        "end_line": 8,
+        "file": "scripts/install.sh",
+        "rule_id": "prompt_injection.ignore_instructions",
+        "severity": "medium",
+        "start_line": 8
+      }
+    ],
+    "findings_truncated": false,
+    "risk": "critical",
+    "status": "inspected",
+    "uninspected_reasons": [
+      "dynamic_download"
+    ]
+  }
+}

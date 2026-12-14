@@ -1,0 +1,179 @@
+{
+  "status": "DEVICE_INSTALL_AND_WINDOWS_HOTFIX_VERIFIED",
+  "macos": {
+    "binary": "collector-v0.1.10-hotfix.1 macos universal release asset (agentcenter-collector 0.1.10)",
+    "server": "isolated local FastAPI/uvicorn + SQLite",
+    "flow": [
+      "installer download",
+      "binary sha256 check",
+      "device start",
+      "user code print",
+      "operator verify",
+      "device token poll",
+      "credential save",
+      "collector.toml base_url write",
+      "launchd plist install"
+    ],
+    "user_code_printed": true,
+    "credential_mode": "0o600",
+    "machine_owner_matches_operator": true,
+    "fingerprint_sent": true,
+    "device_status": "consumed",
+    "install_key_count": 0,
+    "installer_audit_count": 1,
+    "isolated_e2e_final": {
+      "binary_asset_tag": "collector-v0.1.10 macos universal historical asset used during isolated E2E",
+      "observed_binary_version": "agentcenter-collector 0.1.5",
+      "install_log": "verification_logs/device-code-installer/install.log shows user code, credential save, config write after approval, launchd install",
+      "config_write_after_enrollment": true,
+      "user_code_printed": true,
+      "credential_mode": "0o600",
+      "machine_owner_matches_operator": true,
+      "fingerprint_sent": true,
+      "device_status": "consumed",
+      "install_key_count": 0,
+      "installer_audit_count": 1,
+      "superseded_by": "collector-v0.1.10-hotfix.1 macOS asset now reports and embeds agentcenter-collector 0.1.10"
+    }
+  },
+  "windows_config_logic": {
+    "powershell_syntax_and_file_logic": "passed in mcr.microsoft.com/powershell:7.4-alpine-3.20",
+    "fresh_config": "base_url written as root key",
+    "existing_config": "base_url replaced, unrelated log_level preserved, duplicate base_url removed",
+    "full_cmd_batch_execution": "passed in GitHub windows-latest workflow run 48528920545",
+    "existing_table_config": "root base_url inserted before [sources], table setting preserved, nested table keys left untouched",
+    "atomic_write": "PowerShell writes collector.toml.tmp then uses File.Replace for existing files or File.Move for new files; validated in PowerShell 7 container for fresh and existing quoted-key configs",
+    "reinstall_order": "downloaded .new.exe completes device enrollment before taskkill/replace; enrollment failure leaves existing collector process and config untouched"
+  },
+  "production_evidence": {
+    "http_422_endpoint": "POST /api/v1/connectors/enroll",
+    "http_422_times_utc": [
+      "2026-12-10T05:28:23Z",
+      "2026-12-10T05:44:32Z"
+    ],
+    "root_cause": "ownerless legacy Windows machine fingerprint conflicted with install-key creator ownership",
+    "windows_connector_last_seen": "historical pre-hotfix value was null; the approved Windows machine later reported agent_version=0.1.10 and events after device approval",
+    "secondary_root_cause": "installer did not write collector.toml base_url, so service run had no server URL",
+    "macos_production_ingest": "events/batch, heartbeats, connectors/self/status returning 200 within verification window",
+    "windows_connector_events": "historical pre-hotfix value was 0; post-approval session_started and run_state_changed events were observed",
+    "windows_successful_enrollments_without_service_traffic": {
+      "install_keys_used_before_422_patch": 3,
+      "interpretation": "03:36~03:43 keys reached use_count=1 but all Windows connectors still have last_seen_at=null, consistent with missing collector.toml base_url after enrollment"
+    },
+    "macos_active_collection": {
+      "rust_connector_agent_version": "0.1.10",
+      "rust_connector_events": 11359,
+      "legacy_connector_agent": "pc-collector 0.1.0",
+      "recent_event_types": [
+        "run_state_changed",
+        "session_started",
+        "session_ended",
+        "run_step",
+        "usage_reported",
+        "custom:host_metric"
+      ],
+      "warning": "legacy v1 LaunchAgents were booted out and their plists removed on 2026-12-10T07:13Z; legacy connector rows remain as historical rows",
+      "legacy_connector_events": 23053,
+      "latest_seen_utc": "2026-12-10T07:13:49Z"
+    }
+  },
+  "trailing_slash": {
+    "agentcenter_app_redirect": "<agentcenter-host>/app -> <agentcenter-host>/app/",
+    "forwarded_proto_fix": "verified already active in Traefik dynamic config",
+    "prefix_probe": {
+      "<prefix-host>/agentcenter": "307 to <prefix-host>/app/ (prefix lost)",
+      "<prefix-host>/agentcenter/": "307 to <prefix-host>/agentcenter/app/ (prefix preserved)",
+      "<prefix-host>/agentcenter/app": "307 to http://<prefix-host>/app/ (prefix lost and scheme downgraded)",
+      "<prefix-host>/agentcenter/app/": "200",
+      "<prefix-host>/agentcenter/api/v1/health": "200",
+      "note": "separate pre-existing prefixed-deployment issue; SPA API URLs are absolute /api/v1 paths, so redirect fixes alone do not make the prefixed UI fully correct"
+    }
+  },
+  "known_limitations": [
+    "Windows Startup folder installation starts after user logon, not before logon as a system service",
+    "line-oriented TOML merge does not guarantee unicode-escaped keys or root multi-line arrays; current collector LocalConfig has no meaningful root array settings",
+    "failure recovery start on Windows uses the default config path rather than a custom --config used by a manually installed collector",
+    "Linux x86_64/aarch64 assets in collector-v0.1.10 still embed agent_version 0.1.5; this task corrected the macOS and Windows hotfix path requested by the user",
+    "rare forced termination during startup migration can leave duplicate startup entries; the daemon single-instance lock prevents duplicate collection"
+  ],
+  "adversarial_review": {
+    "final": "SHIP",
+    "remaining_findings": "non-blocking Low findings plus one Medium duplicate-startup-entry crash-window risk documented in known_limitations",
+    "mypy": "36 errors in 13 files reproduced on unmodified HEAD baseline; no errors in files changed by this diff"
+  },
+  "release_asset_mismatch": {
+    "macos": "corrected: collector-v0.1.10-hotfix.1 macOS universal asset passes pinned SHA256 b6e2cf77bf8508206daa9b8fa29df2fd82c8e1b797bc03c5f074ffc87f2ba97d and runs as agentcenter-collector 0.1.10",
+    "windows": "corrected: collector-v0.1.10-hotfix.1 Windows asset passes pinned SHA256 f481ec3c8ba13b96843c29e80fa3e05320ca16af83c2adf674ad97b18d1bf618 and embeds agent_version 0.1.10 plus Startup/schtasks hardening",
+    "impact": "historical pre-replacement impact only; current hotfix release assets match the pinned hashes and advertised Windows/macOS versions",
+    "status": "GitHub release assets replaced and production installer pins verified"
+  },
+  "macos_local_upgrade": {
+    "binary_version_after_install": "agentcenter-collector 0.1.10",
+    "binary_architectures": [
+      "x86_64",
+      "arm64"
+    ],
+    "sha256": "b6e2cf77bf8508206daa9b8fa29df2fd82c8e1b797bc03c5f074ffc87f2ba97d",
+    "service": "gui/<local-user>/com.agentcenter.collector running",
+    "server_evidence": "production DB connector for the local macOS machine reported agent_version=0.1.10, last_seen_at=2026-12-10T07:13:49Z, collector_status_at=2026-12-10T07:13:48Z",
+    "local_log": "batch accepted source=host after restart"
+  },
+  "macos_legacy_cleanup": {
+    "backup_path": "<local-only-backup-path> (not committed; contains state and credential-bearing env backups)",
+    "bootout_labels": [
+      "com.agentcenter.local-collector",
+      "com.agentcenter.claude-collector",
+      "com.agentcenter.codex-collector",
+      "com.agentcenter.devin-collector",
+      "com.agentcenter.gemini-collector"
+    ],
+    "already_absent": [
+      "com.agentcenter.pc-collector"
+    ],
+    "removed_launchagent_plists": [
+      "com.agentcenter.local-collector.plist",
+      "com.agentcenter.claude-collector.plist",
+      "com.agentcenter.codex-collector.plist",
+      "com.agentcenter.devin-collector.plist",
+      "com.agentcenter.gemini-collector.plist",
+      "com.agentcenter.pc-collector.plist"
+    ],
+    "preserved": [
+      "com.agentcenter.collector",
+      "com.agentcenter.autodeploy"
+    ],
+    "post_state": "only com.agentcenter.collector and com.agentcenter.autodeploy LaunchAgent plists remain; Python connector processes absent"
+  },
+  "windows_hotfix": {
+    "commit": "0ef8ae32c4f1f06497d680ff26c4c2daff68d565",
+    "ci_harness_commit": "414868e29d549fa06a3ca44851adb2458f30c350",
+    "release_tag": "collector-v0.1.10-hotfix.1",
+    "windows_sha256": "f481ec3c8ba13b96843c29e80fa3e05320ca16af83c2adf674ad97b18d1bf618",
+    "workflow_run": "48528920545",
+    "workflow_result": "success in 30s on windows-latest",
+    "verified": [
+      "installer download and sha256 verification",
+      "device user code printed as TEST-CODE",
+      "Install complete output",
+      "agentcenter-collector 0.1.10 installed",
+      "hidden Win32_ProcessStartup VBScript startup entry installed",
+      "legacy cmd startup entry removed",
+      "legacy scheduled task removed",
+      "cscript launcher started collector and process survived at least 2 seconds",
+      "existing [sources] collector config preserved"
+    ],
+    "runtime_behavior": "per-user Startup folder launches collector hidden after user logon; reboot or power loss does not require re-enrollment once installed",
+    "limitation": "startup folder does not run before user logon; pre-logon collection would require a Windows service design"
+  },
+  "deployment": {
+    "deployed_commit": "414868e29d549fa06a3ca44851adb2458f30c350",
+    "hotfix_commit": "0ef8ae32c4f1f06497d680ff26c4c2daff68d565",
+    "container_status": "healthy",
+    "health_checks": [
+      "/health/live 200",
+      "/health/ready 200",
+      "/api/v1/health 200",
+      "/app/ 200"
+    ]
+  }
+}

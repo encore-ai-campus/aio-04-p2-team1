@@ -1,0 +1,20 @@
+run_id = "20261203T064200Z-c14f4792"
+timestamp = "2026-12-03T06:42:00+00:00"
+provider = "claude"
+requested_model = "sonnet"
+model = null
+source = "Claude Code CLI"
+status = "skipped"
+state = "blocked"
+tokens = null
+quota = null
+detail = "User deferred Claude Code because no subscription is available."
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows",
+  "surface": "CLI",
+  "client": "Claude Code",
+  "mode": "interactive"
+}
+verification_group = "planned-clients-20261203"
+

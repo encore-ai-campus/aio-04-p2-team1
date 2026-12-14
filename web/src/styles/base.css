@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  --font-headline: "Wix Madefor Display", "Instrument Sans", "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+  --font-body: "Instrument Sans", "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR", sans-serif;
+  --font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-body);
+
+  --surface: #0E1416;
+  --surface-dim: #090F11;
+  --surface-lowest: #090F11;
+  --surface-low: #161D1E;
+  --surface-container: #1A2122;
+  --surface-high: #242B2D;
+  --surface-highest: #2F3638;
+
+  --on-surface: #DDE4E5;
+  --on-surface-variant: #A0AEB1;
+  --outline: #859397;
+  --outline-variant: #263335;
+  --border: #263335;
+
+  --primary: #8AEBFF;
+  --on-primary: #00363E;
+  --primary-container: #004E5A;
+  --on-primary-container: #A2EEFF;
+
+  --secondary: #9DCFDA;
+  --secondary-container: #1B5059;
+  --on-secondary-container: #B8EBF7;
+
+  --tertiary: #FFB957;
+  --tertiary-container: #643F00;
+  --on-tertiary-container: #FFDDB5;
+
+  --success: #34D399;
+  --success-container: #064E3B;
+  --on-success-container: #A7F3D0;
+
+  --error: #FFB4AB;
+  --error-container: #93000A;
+  --on-error-container: #FFDAD6;
+
+  /* 기존 컴포넌트 호환 변수 */
+  --cyan: #8AEBFF;
+  --green: #34D399;
+  --muted: #A0AEB1;
+  --ink-2: #DDE4E5;
+  --sidebar: 224px;
+  --gap: 16px;
+
+  color: var(--on-surface);
+  background: var(--surface);
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; background: var(--surface); color: var(--on-surface); font-family: var(--font-body); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out; }
+button:disabled { opacity: .45; cursor: default; }
+a { color: inherit; transition: background-color 120ms ease-out, color 120ms ease-out, border-color 120ms ease-out; }
+a:hover, button:hover:not(:disabled) { color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+h1, h2 { font-family: var(--font-headline); }
+small { font-size: .84em; color: var(--muted); }
+svg { flex-shrink: 0; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

@@ -1,0 +1,59 @@
+run_id = "20261203T081354Z-f1b3ef82"
+timestamp = "2026-12-03T08:13:54+00:00"
+provider = "codex"
+requested_model = "gpt-6.2-sol"
+source = "Codex App Server (tokenUsage inspection)"
+model = "gpt-6.2-sol"
+state = "completed"
+reply_ok = true
+detail = "Two model calls in one turn produced two tokenUsage events. Event1 total==last (19093). Event2 total=38264 (cumulative) vs last=19171 (final call only). Storing only `last` undercounts multi-call turns; `total` is the turn-cumulative field."
+tokens = {
+  "input": 38168,
+  "output": 96,
+  "cached_input": 34432,
+  "total": 38264
+}
+usage_events = [
+  {
+    "total": {
+      "totalTokens": 19093,
+      "inputTokens": 19013,
+      "cachedInputTokens": 15488,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 80,
+      "reasoningOutputTokens": 0
+    },
+    "last": {
+      "totalTokens": 19093,
+      "inputTokens": 19013,
+      "cachedInputTokens": 15488,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 80,
+      "reasoningOutputTokens": 0
+    }
+  },
+  {
+    "total": {
+      "totalTokens": 38264,
+      "inputTokens": 38168,
+      "cachedInputTokens": 34432,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 96,
+      "reasoningOutputTokens": 0
+    },
+    "last": {
+      "totalTokens": 19171,
+      "inputTokens": 19155,
+      "cachedInputTokens": 18944,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 16,
+      "reasoningOutputTokens": 0
+    }
+  }
+]
+status = "passed"
+execution_environment = {
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

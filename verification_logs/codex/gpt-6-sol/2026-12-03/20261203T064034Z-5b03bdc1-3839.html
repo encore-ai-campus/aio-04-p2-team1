@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentCenter · 모델 검증 결과</title>
+<style>
+:root {color-scheme: dark; --bg:#071019; --panel:#101e2c; --line:#274857; --text:#e7f4fb;
+         --muted:#a1b8c5; --cyan:#56e2ec; --green:#70ebbd; --yellow:#ffd181; --red:#ffa9b0;}
+* {box-sizing:border-box}
+body {margin:0;color:var(--text);font:15px/1.5 "Malgun Gothic", "Segoe UI", sans-serif;
+      background: radial-gradient(ellipse at 80% 0%, #133444 0, transparent 34%), var(--bg)}
+main {width:min(1320px, 100% - 48px);margin:0 auto;padding:32px 0 48px}
+header {display:flex;justify-content:space-between;align-items:flex-end;gap:20px;
+         border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:22px}
+h1,h2,h3,p {margin:0} h1 {font-size:clamp(24px,4vw,38px);line-height:1.15}
+h2 {font-size:20px} h3 {margin-top:14px;font-size:15px} header strong {color:var(--cyan)}
+.meta {color:var(--muted);text-align:right;font-size:13px;overflow-wrap:anywhere}
+.actions {margin-top:6px} a {color:var(--cyan)} a:focus-visible,summary:focus-visible {outline:2px solid var(--cyan)}
+.overview {display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}
+.metric,.panel {background:linear-gradient(150deg,#142635,var(--panel));border:1px solid var(--line);border-radius:12px}
+.metric {padding:13px 16px;border-top-color:#3c9ca8} .metric span {color:var(--muted)}
+.metric strong {display:block;color:var(--cyan);font-size:29px;font-variant-numeric:tabular-nums}
+.results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(355px,100%),1fr));gap:16px;align-items:start}
+.panel {padding:17px;min-width:0}
+.panel-head {display:flex;align-items:center;justify-content:space-between;gap:10px;
+              padding-bottom:10px;border-bottom:1px solid var(--line)}
+.badge {border:1px solid currentColor;border-radius:999px;padding:3px 10px;font-size:12px;white-space:nowrap}
+.pass {color:var(--green)} .fail {color:var(--red)} .skip {color:var(--yellow)} .unknown {color:#b7b5ff}
+.note,.muted {color:var(--muted);font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+.note {border-left:2px solid #49818f;padding-left:9px}
+table {width:100%;border-collapse:collapse;font-size:13px}
+th,td {padding:7px 5px;border-bottom:1px solid #263c4b;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.fields th {width:42%;color:var(--muted);font-weight:500}
+.quota-table th {color:var(--cyan);font-weight:600} .table-wrap {overflow-x:auto}
+details {margin-top:15px;border-top:1px solid var(--line);padding-top:9px}
+summary {color:var(--cyan);cursor:pointer;font-size:13px} pre {margin:10px 0 0;background:#08131d;padding:10px;
+       border-radius:8px;font:12px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px) {main {width:calc(100% - 24px);padding-top:18px} header {display:block}
+ .meta {margin-top:10px;text-align:left} .overview {grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body><main>
+<header><div><strong>AgentCenter</strong><h1>모델 검증 결과</h1></div>
+<div class="meta"><div>실행 ID <code>20261203T064034Z-5b03bdc1-3839</code></div><div>2026-12-03T06:41:06+00:00</div>
+<div class="actions"><a href="20261203T064034Z-5b03bdc1-3839.txt">텍스트 로그 열기</a></div></div></header>
+<section class="overview" aria-label="검증 요약"><div class='metric'><span>검증 대상</span><strong>1</strong></div><div class='metric'><span>통과</span><strong>1</strong></div><div class='metric'><span>실패</span><strong>0</strong></div><div class='metric'><span>건너뜀</span><strong>0</strong></div><div class='metric'><span>미확인</span><strong>0</strong></div></section>
+<div class="results"><section class="panel">
+            <div class="panel-head"><h2>Codex</h2><span class="badge pass">통과</span></div>
+            <table class="fields"><tbody><tr><th scope='row'>요청 모델</th><td>gpt-6-sol</td></tr><tr><th scope='row'>관측 모델</th><td>gpt-6-sol</td></tr><tr><th scope='row'>실행 경로</th><td>App Server</td></tr><tr><th scope='row'>클라이언트</th><td>Codex App Server</td></tr><tr><th scope='row'>실행 모드</th><td>미수집</td></tr><tr><th scope='row'>수집 머신</th><td>DESKTOP-PSRU51G</td></tr><tr><th scope='row'>수집 OS</th><td>Windows</td></tr><tr><th scope='row'>작업 상태</th><td>completed</td></tr><tr><th scope='row'>OK 응답</th><td>예</td></tr><tr><th scope='row'>수집 출처</th><td>Codex App Server</td></tr><tr><th scope='row'>수집 시각 (UTC)</th><td>2026-12-03T06:41:06+00:00</td></tr><tr><th scope='row'>입력 토큰</th><td>17277</td></tr><tr><th scope='row'>출력 토큰</th><td>5</td></tr><tr><th scope='row'>캐시 입력 토큰</th><td>13312</td></tr><tr><th scope='row'>합계 토큰</th><td>17282</td></tr></tbody></table><h3>관측 한도</h3><div class="table-wrap"><table class="quota-table">
+                <thead><tr><th>시점</th><th>버킷</th><th>기간</th><th>사용률 (%)</th>
+                <th>잔여율 (%)</th><th>리셋 (UTC)</th></tr></thead><tbody><tr><td>실행 전</td><td>codex</td><td>5시간</td><td>54</td><td>46</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 전</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr><tr><td>실행 후</td><td>codex</td><td>5시간</td><td>55</td><td>45</td><td>2026-12-03 10:07:16</td></tr><tr><td>실행 후</td><td>codex</td><td>7일</td><td>19</td><td>81</td><td>2026-12-09 05:11:43</td></tr></tbody></table></div>
+            <details><summary>상세 결과 JSON</summary><pre>{
+  &quot;run_id&quot;: &quot;20261203T064034Z-5b03bdc1-3839&quot;,
+  &quot;timestamp&quot;: &quot;2026-12-03T06:41:06+00:00&quot;,
+  &quot;provider&quot;: &quot;codex&quot;,
+  &quot;requested_model&quot;: &quot;gpt-6-sol&quot;,
+  &quot;source&quot;: &quot;Codex App Server&quot;,
+  &quot;batch_id&quot;: &quot;20261203T064034Z-5b03bdc1&quot;,
+  &quot;model&quot;: &quot;gpt-6-sol&quot;,
+  &quot;state&quot;: &quot;completed&quot;,
+  &quot;turn_started&quot;: true,
+  &quot;turn_completed&quot;: true,
+  &quot;reply_ok&quot;: true,
+  &quot;tools&quot;: [],
+  &quot;tokens&quot;: {
+    &quot;input&quot;: 17277,
+    &quot;output&quot;: 5,
+    &quot;cached_input&quot;: 13312,
+    &quot;total&quot;: 17282
+  },
+  &quot;quota_before&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 54,
+        &quot;remaining_percent&quot;: 46,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;quota_after&quot;: {
+    &quot;codex&quot;: {
+      &quot;primary&quot;: {
+        &quot;used_percent&quot;: 55,
+        &quot;remaining_percent&quot;: 45,
+        &quot;window_minutes&quot;: 300,
+        &quot;reset_unix&quot;: 1796292436
+      },
+      &quot;secondary&quot;: {
+        &quot;used_percent&quot;: 19,
+        &quot;remaining_percent&quot;: 81,
+        &quot;window_minutes&quot;: 10080,
+        &quot;reset_unix&quot;: 1796793103
+      }
+    }
+  },
+  &quot;status&quot;: &quot;passed&quot;,
+  &quot;execution_environment&quot;: {
+    &quot;surface&quot;: &quot;APP_SERVER&quot;,
+    &quot;client&quot;: &quot;Codex App Server&quot;,
+    &quot;collector_machine&quot;: &quot;DESKTOP-PSRU51G&quot;,
+    &quot;collector_os&quot;: &quot;Windows&quot;
+  }
+}</pre></details></section></div>
+</main></body></html>

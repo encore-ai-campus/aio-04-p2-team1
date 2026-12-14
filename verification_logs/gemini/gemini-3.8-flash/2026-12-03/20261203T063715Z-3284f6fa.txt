@@ -1,0 +1,15 @@
+run_id = "20261203T063715Z-3284f6fa"
+timestamp = "2026-12-03T06:37:15+00:00"
+provider = "gemini"
+requested_model = "gemini-3.8-flash"
+source = "Gemini generateContent"
+status = "unverified"
+state = "unknown"
+detail = "TimeoutError"
+execution_environment = {
+  "surface": "API",
+  "client": "Gemini Developer API",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

@@ -1,0 +1,42 @@
+{
+  "scope": "Backend features 1-5; no UI or publication",
+  "evidence": {
+    "POST /api/v1/assets/{id}/review-evidence": "Existing approver+ role, idempotency, exact version and expected archive/package hashes, explicit policy, note and approved-record expiry",
+    "GET /api/v1/assets/{id}/review-evidence": "Own-organization version, latest state per kind and append-only history",
+    "kinds": ["source", "security", "license", "approval", "official", "maintenance", "radar"],
+    "policy": "skill-review-policy-v1",
+    "readiness": "Record completeness only; rejected/expired/stale records do not fall back to older approval",
+    "security": "Approved security review must reference the latest complete matching low-risk stored report; this is not professional inspection certification",
+    "license": "Explicit identifier and reviewed scope, bound to package/archive hashes",
+    "publication": "Always disabled, including when every review record is approved"
+  },
+  "selection": {
+    "existing_import_api": "Optional skill_path, radar_repo, expected_package_sha256; full commit and pinned GitHub archive required",
+    "worker": "Existing asset_import job, fetcher, extractor and queue reused; dedupe includes selected path and expected hash",
+    "selection": "Exact SKILL.md subtree; only common transport wrappers removed; other subtrees excluded from canonical package",
+    "link": "Automatically append version-bound Radar link after successful import; selected path saved in immutable provenance",
+    "raw_scan_binding": "Existing archive SHA and artifact binding retained; selected-package scanner execution not performed"
+  },
+  "content": {
+    "identity": "One skill_contents row and canonical CAS zip per organization/package hash; version membership and origins kept separately",
+    "GET /api/v1/assets/{id}/content": "Owned version content reference and bounded origin/version list; no Skill execution",
+    "preservation": "Original archives, failed imports and inspection reports retained; no automatic cleanup/backfill",
+    "normalization": "Deterministic file ordering/timestamps and normalized file mode; content container is not an approved installation artifact"
+  },
+  "manual_reconciliation": {
+    "operation": "reconcile through existing Skill ops queue; operator+, explicit confirmation, note, receipt hash and observed state/tree hash",
+    "effect": "Append local review sidecar; never overwrite original receipt or repeat original mutation",
+    "result": "Acknowledged observed state, original execution outcome still unknown; changed receipt/filesystem invalidates observation",
+    "legacy": "Missing subject identity or corrupt receipt requires manual inspection outside this bounded operation",
+    "history": "Stored observation plus explicit reconciliation request template; no automatic action"
+  },
+  "representative": {
+    "policy": "inspection-representative-v2",
+    "facts": "Current hash/policy/expiry-bound human attestations for official source and maintenance; server-captured Radar snapshot rank",
+    "staleness": "Changed Radar item/rank/cache invalidates rank evidence; missing facts remain unavailable",
+    "meaning": "Review recommendation only; no automatic merge/delete/install or service representative"
+  },
+  "deployment": "Schema source adds evidence/content tables; no production migration or PostgreSQL runtime performed",
+  "service_catalog_eligible": false,
+  "excluded": ["Model inference", "External API execution", "Production DB", "Skill script/hook execution", "Git", "UI", "Actual publication"]
+}

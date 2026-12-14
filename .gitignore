@@ -221,3 +221,46 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# runtime data
+data/
+
+# ---- agentcenter 추가 보호 규칙 (workmateboard에서 이식) ----
+# 비밀값·자격증명 — 절대 커밋 금지
+.env*
+!.env.example
+*.pem
+*credential*
+# 수집기 credential 저장 코드는 비밀이 아니라 필수 소스 — 예외로 추적한다.
+!v2/collector/crates/ac-platform/src/credential.rs
+auth.json
+service-account*.json
+
+# 로컬 데이터·DB·artifact
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/
+
+# OS/에디터/도구 산출물
+.DS_Store
+.idea/
+node_modules/
+.serena/
+graphify-out/
+.vercel
+.playwright-mcp/
+
+# 로그
+*.log
+logs/
+
+# deploy 로컬 비밀·제어·백업 산출물 — 절대 커밋 금지
+deploy/.env
+!deploy/.env.example
+deploy/secrets/
+deploy/control/
+deploy/backups/
+
+*.freebuff

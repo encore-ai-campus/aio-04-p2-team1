@@ -1,0 +1,58 @@
+run_id = "20261203T064034Z-5b03bdc1-c8dc"
+timestamp = "2026-12-03T06:40:46+00:00"
+provider = "codex"
+requested_model = "gpt-6.1-terra"
+source = "Codex App Server"
+batch_id = "20261203T064034Z-5b03bdc1"
+model = "gpt-6.1-terra"
+state = "completed"
+turn_started = true
+turn_completed = true
+reply_ok = true
+tools = []
+tokens = {
+  "input": 17723,
+  "output": 5,
+  "cached_input": 0,
+  "total": 17728
+}
+quota_before = {
+  "codex": {
+    "primary": {
+      "used_percent": 52,
+      "remaining_percent": 48,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+quota_after = {
+  "codex": {
+    "primary": {
+      "used_percent": 52,
+      "remaining_percent": 48,
+      "window_minutes": 300,
+      "reset_unix": 1796292436
+    },
+    "secondary": {
+      "used_percent": 19,
+      "remaining_percent": 81,
+      "window_minutes": 10080,
+      "reset_unix": 1796793103
+    }
+  }
+}
+status = "passed"
+execution_environment = {
+  "surface": "APP_SERVER",
+  "client": "Codex App Server",
+  "collector_machine": "DESKTOP-PSRU51G",
+  "collector_os": "Windows"
+}
+

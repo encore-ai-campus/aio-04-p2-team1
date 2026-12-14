@@ -1,0 +1,32 @@
+{
+  "contract": "Skill Manager is an Operate-mode dense operations surface. The cylindrical graph view is removed; the view switcher must expose exactly list, topic chart, and 3D graph in Korean and English builds without horizontal overflow or loss of keyboard-focusable native buttons.",
+  "targetViewports": ["1440x900", "390x844"],
+  "accessibility": {
+    "status": "pass",
+    "evidence": "Playwright DOM evaluation found exactly three visible native button tabs (스킬 목록, 주제별 차트, 3D 그래프), all focusable at both target viewports; no cylindrical-graph label remains in the rendered body text."
+  },
+  "responsive": {
+    "status": "pass",
+    "evidence": "Playwright DOM evaluation reported no horizontal overflow at 1440x900 or 390x844; mobile capture shows the three tabs fitting without clipping."
+  },
+  "contentStates": {
+    "loading": {"status": "not-applicable", "reason": "This removal does not change loading-state markup or data fetching; preview was run without the API backend."},
+    "empty": {"status": "not-applicable", "reason": "This removal does not change empty-inventory markup; the backendless preview could not produce a real empty inventory response."},
+    "error": {"status": "pass", "evidence": "The backendless preview rendered the existing error state '스킬을 불러오지 못했습니다.' while preserving the three-tab switcher, confirming deletion did not break error rendering."},
+    "partial": {"status": "not-applicable", "reason": "No partial inventory state exists in this surface independent of the removed chart."},
+    "success": {"status": "not-applicable", "reason": "The change removes a view rather than altering successful inventory rendering; unit coverage verifies the remaining view-switcher contract."},
+    "permission": {"status": "not-applicable", "reason": "Authentication and permission handling are unchanged by this removal."}
+  },
+  "renderedEvidence": [
+    {
+      "viewport": "1440x900",
+      "artifact": "desktop-1440x900.png",
+      "observation": "Desktop capture shows the Skill Manager view switcher with exactly three tabs: 스킬 목록, 주제별 차트, 3D 그래프. No 원통 그래프 control is present."
+    },
+    {
+      "viewport": "390x844",
+      "artifact": "mobile-390x844.png",
+      "observation": "Mobile capture shows the same three tabs without clipping or horizontal overflow; no cylindrical graph control is present."
+    }
+  ]
+}

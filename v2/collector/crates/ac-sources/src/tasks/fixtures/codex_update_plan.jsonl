@@ -1,0 +1,4 @@
+{"timestamp":"2026-12-12T03:00:00.000Z","type":"session_meta","payload":{"cwd":"/tmp/proj"}}
+{"timestamp":"2026-12-12T03:00:05.000Z","type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"explore codebase\",\"status\":\"in_progress\"},{\"step\":\"implement extractor\",\"status\":\"pending\"},{\"step\":\"run gates\",\"status\":\"pending\"}]}","call_id":"call_1"}}
+{"timestamp":"2026-12-12T03:02:00.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":\"ls\"}","call_id":"call_2"}}
+{"timestamp":"2026-12-12T03:05:00.000Z","type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"explanation\":\"explored\",\"plan\":[{\"step\":\"explore codebase\",\"status\":\"completed\"},{\"step\":\"implement extractor\",\"status\":\"in_progress\"},{\"step\":\"run gates\",\"status\":\"pending\"}]}","call_id":"call_3"}}

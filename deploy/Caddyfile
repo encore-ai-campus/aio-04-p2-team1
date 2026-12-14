@@ -1,0 +1,28 @@
+# TLS reverse proxy — Caddy 자동 HTTPS.
+# 제품·호스트·인증서 자동화 방식은 미정(16 §3) — Caddy는 ACME 자동화의
+# 최소 구성안이다. 대안 비교는 docs/ops/tls-proxy-options.md 참조.
+#
+# {$PUBLIC_DOMAIN}: compose env. ACME 발급에 80/443이 공개 가능해야 한다.
+
+{$PUBLIC_DOMAIN} {
+	# API + SPA를 api 서비스로 프록시 — api는 internal+edge 네트워크에만
+	# 있고 직접 외부 포트를 열지 않는다(compose.yml).
+	reverse_proxy api:8080 {
+		# SSE/스트리밍 대응 — 커넥터 이벤트 스트림 타임아웃 여유.
+		flush_interval -1
+	}
+
+	# 보안 헤더 최소선 — 상세 정책은 api security_middleware와 중복 적용.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+	}
+
+	# 접근 로그 — request line·상태·크기·소요시간. 토큰·본문은 기록하지
+	# 않는다(Caddy 기본 access log 형식에 헤더 덤프 없음).
+	log {
+		output stdout
+		format json
+	}
+}

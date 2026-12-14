@@ -1,0 +1,33 @@
+[
+  {
+    "id": "faithful-basic",
+    "note": "README에 직접 근거가 있는 주장 — 높은 점수 기대",
+    "context": "# pdfgrep\n\npdfgrep is a command-line tool for searching text in PDF files.\nIt uses the xpdf poppler-utils libraries.\n\n## Install\n\n```\nbrew install xpdf\nmake\n```\n\n## Usage\n\n`pdfgrep [options] pattern [file...]`",
+    "claims": [
+      "pdfgrep searches text inside PDF files",
+      "It is installed via a Makefile build after installing xpdf",
+      "Usage is invoked as pdfgrep with a pattern and file arguments"
+    ]
+  },
+  {
+    "id": "unfaithful-hallucination",
+    "note": "README에 없는 기능 주장 — 낮은 점수 기대",
+    "context": "# tiny-cache\n\nA 200-line in-memory TTL cache for Python.\nSupports get/set/delete with optional expiry.\n\n```python\nfrom tinycache import Cache\nc = Cache()\nc.set('k', 'v', ttl=60)\n```",
+    "claims": [
+      "tiny-cache supports Redis clustering",
+      "It provides persistent disk storage across restarts",
+      "The Cache class supports get/set/delete with optional expiry"
+    ]
+  },
+  {
+    "id": "mixed-partial",
+    "note": "일부만 근거 있음 — 중간 점수 기대",
+    "context": "# md2pdf\n\nConverts Markdown files to PDF using WeasyPrint.\nRequires Python 3.9+.\n\n## Usage\n\n`md2pdf input.md output.pdf`",
+    "claims": [
+      "md2pdf converts Markdown to PDF",
+      "It uses WeasyPrint as the rendering engine",
+      "It requires Python 3.9 or newer",
+      "It can also export DOCX and EPUB formats"
+    ]
+  }
+]

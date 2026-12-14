@@ -1,0 +1,1 @@
+"""Client-specific verification adapters."""

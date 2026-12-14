@@ -1,0 +1,31 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "OK",
+            "thoughtSignature": "EqQBCqEBAVjVB3t0JUwCCMeIfOavDgp3u/KM/7U0mG1DeciDTxR4T+SPamnOcEt8OxVe2mJ7TsdLj52afxvRvTYpJPERhfLnrANhcAWRyU8xUwKfl83gN5SDLxmX9h6WPgEHb7LXvstg2OQDEk+7Z/s2/NPwMubomC5OeReZAOmjb+FoBLlvaiKjiD0Yh5Y+nCyCs3tKyAVmC9W5HLG7g3OitgfnGo4="
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 17,
+    "candidatesTokenCount": 1,
+    "totalTokenCount": 18,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 17
+      }
+    ],
+    "serviceTier": "standard"
+  },
+  "modelVersion": "gemini-3.5-flash-lite",
+  "responseId": "80cRa4PRE_S9vr0P0_vi8AY"
+}
