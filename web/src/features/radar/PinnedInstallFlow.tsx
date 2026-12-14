@@ -122,10 +122,11 @@ export function PinnedInstallFlow({repo,commit,path}: {repo:string;commit:string
     if(["","unverified","unknown","noassertion","none","other"].includes(declared.toLowerCase()))declared="unknown";
     if(alive.current){setVersion(target);setFolder(target.manifest.provenance?.selected_skill_path?.replace(/\/+$/, "").split("/").pop() || asset.name || "");setLicense(declared);setScan(null);setAck(false);setLicenseAck(false);}
   }
-  const operator=account?.organizations?.find(o=>o.id===account.current_org_id)?.role==="operator";
-  const owner=!!account?.user.id && machines.some(m=>m.id===machine && m.owner_user_id===account.user.id);
+  // skill-ops-authz-v2 — 멤버십만 있으면 역할·소유권 무관하게 설치할 수 있다.
+  const member=(account?.organizations??[]).some(o=>o.id===account?.current_org_id);
+  const machineSelected=!!machine && machines.some(m=>m.id===machine);
   const reachable=sources.some(s=>s.id===source && s.reachable===true);
-  const eligible=scanAllowsConsent(scan,version) && operator && owner && reachable && ack && (license!=="unknown" || licenseAck);
+  const eligible=scanAllowsConsent(scan,version) && member && machineSelected && reachable && ack && (license!=="unknown" || licenseAck);
   return <section className="personal-install-flow">
     <h3>{t("personalInstall.step.import")}</h3>
     <p><code>{repo} · {commit} · {path}</code></p>
@@ -167,9 +168,9 @@ export function PinnedInstallFlow({repo,commit,path}: {repo:string;commit:string
         <label>{t("skillFlow.device")}<select value={machine} onChange={e=>{
           const id=e.target.value;setMachine(id);setSources([]);setSource("");setAck(false);setLicenseAck(false);
         }}><option value="">{t("skillFlow.selectDevice")}</option>
-          {machines.map(m=><option key={m.id} value={m.id} disabled={!account?.user.id || m.owner_user_id!==account.user.id}>{m.name || m.id} · {m.id}{m.owner_user_id!==account?.user.id ? ` · ${t("personalInstall.notOwner")}` : ""}</option>)}
+          {machines.map(m=><option key={m.id} value={m.id} disabled={!account?.user.id}>{m.name || m.id} · {m.id}</option>)}
         </select></label>
-        <button type="button" disabled={!owner} onClick={()=>void run(async()=>{
+        <button type="button" disabled={!machineSelected} onClick={()=>void run(async()=>{
           setSources([]);setSource("");setAck(false);setLicenseAck(false);
           const inventory=await apiGet<{sources?:Source[]}>(`/api/v1/skills?${new URLSearchParams({machine_id:machine})}`);
           if(alive.current)setSources((inventory.sources ?? []).filter(s=>["codex","claude","agents"].includes(s.id)));

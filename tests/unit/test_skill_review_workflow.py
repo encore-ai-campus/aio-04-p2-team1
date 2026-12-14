@@ -252,7 +252,8 @@ def test_local_history_receipt_backup_and_disabled_restore_connect(env):
         ).read_bytes() == b"own fixture; never execute"
         viewer_history = client.get("/api/v1/skills/history", headers=headers["viewer"])
         assert viewer_history.status_code == 200
-        assert viewer_history.json()["items"] == []
+        # skill-ops-authz-v2 — viewer도 조직 전체 이력을 본다(내용 redaction은 유지).
+        assert len(viewer_history.json()["items"]) == 3
         assert (
             client.get(
                 "/api/v1/skills/history",

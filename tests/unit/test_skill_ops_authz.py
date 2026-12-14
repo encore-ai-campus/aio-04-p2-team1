@@ -154,30 +154,30 @@ def test_skill_ops_viewer_can_queue_mutation_ops_on_owned_machine(authz_env):
         assert {row["op"] for row in rows} == {body["op"] for body in bodies}
 
 
-def test_skill_ops_owner_matrix_denies_other_ownerless_and_approver(authz_env):
+def test_skill_ops_membership_matrix_allows_org_machines_and_denies_out_of_scope(authz_env):
     store, w, app = authz_env
+    other_org = store.create_organization("OtherOrg")
+    foreign = store.create_machine(str(other_org["id"]), "foreign-mac", owner_user_id="")
     with TestClient(app) as c:
-        for label in ("other", "ownerless"):
-            before = len(store.list_skill_op_history(w["org_id"], limit=50))
+        # viewer는 소유권 무관하게 조직 내 모든 머신을 변경할 수 있다(v2).
+        for label in ("owned", "other", "ownerless"):
             response = _post_skill_op(c, w["viewer"], _set_enabled(w["machines"][label]))
-            assert response.status_code == 403, (label, response.text)
-            assert response.json()["error"]["code"] == "not_machine_owner"
-            assert response.json()["error"]["details"]["machine_ids"] == [w["machines"][label]]
+            assert response.status_code == 201, (label, response.text)
+        # approver도 동등하게 확장된다 — 멤버십 모델에서는 역할이 아니라 멤버십이 기준.
+        response = _post_skill_op(c, w["approver"], _set_enabled(w["machines"]["other"]))
+        assert response.status_code == 201, response.text
+        # 비존재·타 조직 머신은 여전히 거부 — 두 경우를 구분하지 않는다(oracle 차단).
+        for bad_mid in ("missing-machine", str(foreign["id"])):
+            before = len(store.list_skill_op_history(w["org_id"], limit=50))
+            response = _post_skill_op(c, w["viewer"], _set_enabled(bad_mid))
+            assert response.status_code == 403, (bad_mid, response.text)
+            assert response.json()["error"]["code"] == "machine_out_of_scope"
+            assert response.json()["error"]["details"]["machine_ids"] == [bad_mid]
             assert len(store.list_skill_op_history(w["org_id"], limit=50)) == before
-        response = _post_skill_op(c, w["viewer"], _set_enabled("missing-machine"))
-        assert response.status_code == 403, response.text
-        assert response.json()["error"]["code"] == "not_machine_owner"
-        # Contract judgment call: approver is not widened by this viewer feature,
-        # even when the approver personally owns the target machine.
-        approver_machine = store.create_machine(
-            w["org_id"], "approver-mac", owner_user_id=w["approver_id"]
-        )
-        response = _post_skill_op(c, w["approver"], _set_enabled(str(approver_machine["id"])))
-        assert response.status_code == 403
-        denied = _audit_rows(store, w["org_id"], "machine_owner_denied")
+        denied = _audit_rows(store, w["org_id"], "machine_scope_denied")
         assert len(denied) >= 2
         assert all(
-            row["decision"] == "denied" and row["reason"] == "not_machine_owner"
+            row["decision"] == "denied" and row["reason"] == "machine_out_of_scope"
             for row in denied
         )
 
@@ -223,7 +223,7 @@ def test_skill_ops_read_ops_and_legacy_install_ops_are_not_widened(authz_env):
             assert response.json()["error"]["code"] == "skill_registration_blocked"
 
 
-def test_skill_op_status_polling_is_owner_scoped_for_viewer(authz_env):
+def test_skill_op_status_polling_is_org_wide_for_members(authz_env):
     store, w, app = authz_env
     own = store.create_skill_op(
         w["org_id"], machine_id=w["machines"]["owned"], op="set_enabled",
@@ -237,9 +237,10 @@ def test_skill_op_status_polling_is_owner_scoped_for_viewer(authz_env):
         response = c.get(f"/api/v1/skills/op/{own['id']}", headers=_cookie(w["viewer"]))
         assert response.status_code == 200, response.text
         assert response.json()["op"]["id"] == own["id"]
+        # v2 — 다른 멤버 머신의 op 상태도 조회된다(mutation과 일관된 가시성).
         response = c.get(f"/api/v1/skills/op/{other['id']}", headers=_cookie(w["viewer"]))
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.status_code == 200, response.text
+        assert response.json()["op"]["id"] == other["id"]
         response = c.get(f"/api/v1/skills/op/{other['id']}", headers=_cookie(w["operator"]))
         assert response.status_code == 200
 
@@ -331,7 +332,25 @@ def test_skill_op_status_redacts_file_content_for_viewer_owner(authz_env):
         assert "SECRET_SKILL_DOC" not in operator_history.text
 
 
-def test_skill_history_is_filtered_to_viewer_owned_machines(authz_env):
+def test_cross_member_op_polling_keeps_content_redacted(authz_env):
+    store, w, app = authz_env
+    # 다른 멤버(other) 소유 머신의 write_file op — v2에서 viewer 폴링은 열렸지만
+    # 파일 내용 redaction은 역할 기반으로 그대로여야 한다.
+    write_op = store.create_skill_op(
+        w["org_id"], machine_id=w["machines"]["other"], op="write_file",
+        payload={
+            "source_id": "claude", "name": "demo", "path": "SKILL.md",
+            "content": "CROSS_MEMBER_SECRET",
+        },
+    )
+    with TestClient(app) as c:
+        response = c.get(f"/api/v1/skills/op/{write_op['id']}", headers=_cookie(w["viewer"]))
+        assert response.status_code == 200, response.text
+        assert "CROSS_MEMBER_SECRET" not in response.text
+        assert "content" not in response.json()["op"]["payload"]
+
+
+def test_skill_history_is_org_wide_for_member_sessions(authz_env):
     store, w, app = authz_env
     for label in ("owned", "other", "ownerless"):
         store.create_skill_op(
@@ -339,18 +358,23 @@ def test_skill_history_is_filtered_to_viewer_owned_machines(authz_env):
             payload={"source_id": "claude", "name": label, "enabled": False},
         )
     with TestClient(app) as c:
+        # v2 — viewer는 조직 전체 이력을 본다(메타데이터 — 내용은 redaction 유지).
         response = c.get("/api/v1/skills/history", headers=_cookie(w["viewer"]))
         assert response.status_code == 200, response.text
-        assert {row["machine_id"] for row in response.json()["items"]} == {w["machines"]["owned"]}
+        assert {row["machine_id"] for row in response.json()["items"]} == set(
+            w["machines"].values()
+        )
         for label in ("other", "ownerless"):
             response = c.get(
                 f"/api/v1/skills/history?machine_id={w['machines'][label]}",
                 headers=_cookie(w["viewer"]),
             )
             assert response.status_code == 200
-            assert response.json()["items"] == []
+            assert len(response.json()["items"]) == 1
+        # approver도 멤버십 모델에서 동등하게 열람한다.
         response = c.get("/api/v1/skills/history", headers=_cookie(w["approver"]))
-        assert response.status_code == 403
+        assert response.status_code == 200
+        assert len(response.json()["items"]) == 3
         response = c.get("/api/v1/skills/history", headers=_cookie(w["operator"]))
         assert {row["machine_id"] for row in response.json()["items"]} == set(
             w["machines"].values()
@@ -396,24 +420,29 @@ def _post_operation(c: TestClient, token: str, body: dict[str, Any], key: str):
     )
 
 
-def test_operation_creation_is_atomic_across_mixed_machine_ownership(authz_env):
+def test_operation_creation_is_flat_for_members_and_atomic_for_invalid_targets(authz_env):
     store, w, app = authz_env
     with TestClient(app) as c:
-        before_ops = store._conn.execute("SELECT COUNT(*) FROM change_operations").fetchone()[0]
-        before_targets = store._conn.execute("SELECT COUNT(*) FROM operation_targets").fetchone()[0]
+        # v2 — mixed ownership은 더 이상 거부 사유가 아니다: viewer도 조직 내
+        # 복수 머신 대상 operation을 만들 수 있다.
         response = _post_operation(
             c, w["viewer"], _operation_body(w, ["owned", "other"]), "mixed-1"
         )
+        assert response.status_code == 201, response.text
+        assert len(response.json()["targets"]) == 2
+
+        # 무효한 머신이 하나라도 섞이면 전체가 원자적으로 거부된다.
+        before_ops = store._conn.execute("SELECT COUNT(*) FROM change_operations").fetchone()[0]
+        before_targets = store._conn.execute("SELECT COUNT(*) FROM operation_targets").fetchone()[0]
+        body = _operation_body(w, ["owned"])
+        body["targets"].append({"machine_id": "missing-machine", "scope": "user"})
+        response = _post_operation(c, w["viewer"], body, "mixed-invalid-1")
         assert response.status_code == 403, response.text
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.json()["error"]["code"] == "machine_out_of_scope"
         op_count = store._conn.execute("SELECT COUNT(*) FROM change_operations").fetchone()[0]
         target_count = store._conn.execute("SELECT COUNT(*) FROM operation_targets").fetchone()[0]
         assert op_count == before_ops
         assert target_count == before_targets
-
-        response = _post_operation(c, w["viewer"], _operation_body(w, ["owned"]), "own-1")
-        assert response.status_code == 201, response.text
-        assert response.json()["targets"][0]["machine_id"] == w["machines"]["owned"]
 
         oversized = _operation_body(w, ["owned"])
         oversized["targets"] = [
@@ -442,18 +471,19 @@ def _planned_operation(store: Store, w: dict[str, Any], label: str) -> dict[str,
     return created["operation"]
 
 
-def test_operation_lifecycle_is_owner_scoped_and_own_cancel_succeeds(authz_env):
+def test_operation_lifecycle_is_flat_for_member_sessions(authz_env):
     store, w, app = authz_env
     own = _planned_operation(store, w, "owned")
     other = _planned_operation(store, w, "other")
     with TestClient(app) as c:
+        # v2 — 다른 멤버 머신의 operation도 취소할 수 있다.
         response = c.post(
             f"/api/v1/operations/{other['id']}/cancel",
-            json={"reason": "not mine"},
+            json={"reason": "team member cancel"},
             headers={**_cookie(w["viewer"]), **_idem()},
         )
-        assert response.status_code == 403, response.text
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "cancelled"
 
         response = c.post(
             f"/api/v1/operations/{own['id']}/cancel",
@@ -463,6 +493,8 @@ def test_operation_lifecycle_is_owner_scoped_and_own_cancel_succeeds(authz_env):
         assert response.status_code == 200, response.text
         assert response.json()["status"] == "cancelled"
 
+        # apply/retry/rollback도 소유권이 아니라 조직 스코프로 판정한다.
+        # (취소된 op는 invalid_state로 409가 정상 — 권한 거부가 아님을 확인하는 게 핵심)
         for suffix, body in (
             ("apply", {"expected_version": other["version"]}),
             ("retry", {}),
@@ -473,13 +505,14 @@ def test_operation_lifecycle_is_owner_scoped_and_own_cancel_succeeds(authz_env):
                 json=body,
                 headers={**_cookie(w["viewer"]), **_idem()},
             )
-            assert response.status_code == 403, (suffix, response.text)
-            assert response.json()["error"]["code"] == "not_machine_owner"
-        denied = _audit_rows(store, w["org_id"], "machine_owner_denied")
-        assert len(denied) >= 4
+            # 403(권한)도 404(스코프 버그)도 아니어야 한다 — 상태 머신 거부(409)나
+            # 검증 거부(422)·성공(200)만 허용.
+            assert response.status_code in (200, 201, 409, 422), (
+                suffix, response.status_code, response.text
+            )
 
 
-def test_operation_lifecycle_rechecks_current_owner_after_reassignment(authz_env):
+def test_operation_lifecycle_is_unaffected_by_ownership_reassignment(authz_env):
     store, w, app = authz_env
     own = _planned_operation(store, w, "owned")
     machine = store.get_machine(w["machines"]["owned"])
@@ -491,16 +524,17 @@ def test_operation_lifecycle_rechecks_current_owner_after_reassignment(authz_env
     )
     assert moved is not None
     with TestClient(app) as c:
+        # v2 — 소유권이 다른 멤버에게 넘어가도 취소 권한은 변하지 않는다.
         response = c.post(
             f"/api/v1/operations/{own['id']}/cancel",
             json={"reason": "ownership changed"},
             headers={**_cookie(w["viewer"]), **_idem()},
         )
-        assert response.status_code == 403, response.text
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "cancelled"
 
 
-def test_skill_history_and_status_follow_current_machine_ownership(authz_env):
+def test_skill_history_and_status_are_unaffected_by_ownership_reassignment(authz_env):
     store, w, app = authz_env
     op = store.create_skill_op(
         w["org_id"], machine_id=w["machines"]["owned"], op="set_enabled",
@@ -515,73 +549,51 @@ def test_skill_history_and_status_follow_current_machine_ownership(authz_env):
     )
     assert moved is not None
     with TestClient(app) as c:
+        # v2 — 소유권 재배정과 무관하게 조직 전체 이력·상태가 그대로 보인다.
         response = c.get("/api/v1/skills/history", headers=_cookie(w["viewer"]))
         assert response.status_code == 200
-        assert response.json()["items"] == []
+        assert len(response.json()["items"]) == 1
         response = c.get(f"/api/v1/skills/op/{op['id']}", headers=_cookie(w["viewer"]))
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.status_code == 200, response.text
 
 
-def test_radar_skill_actions_follow_the_same_owner_rule(authz_env):
+def test_radar_skill_actions_follow_the_same_membership_rule(authz_env):
     store, w, app = authz_env
     url = f"/api/v1/radar/repos/{REPO}/skill-actions"
     with TestClient(app) as c:
+        # v2 — viewer는 소유권 무관하게 조직 내 모든 머신에 delete를 실행할 수 있다.
+        # (scan은 repo 단위 dedup이라 머신별 반복 생성이 409 — delete로 매트릭스를 검증)
+        for label in ("owned", "other", "ownerless"):
+            response = c.post(
+                url,
+                json={"action": "delete", "machine_id": w["machines"][label]},
+                headers={**_cookie(w["viewer"]), **_idem()},
+            )
+            assert response.status_code == 201, (label, response.text)
+        # scan도 비소유 머신에서 생성된다.
         response = c.post(
             url,
-            json={"action": "scan", "machine_id": w["machines"]["owned"]},
+            json={"action": "scan", "machine_id": w["machines"]["other"]},
             headers={**_cookie(w["viewer"]), **_idem()},
         )
         assert response.status_code == 201, response.text
-        own_action = response.json()
+        other_scan_id = str(response.json()["id"])
 
-        response = c.post(
-            url,
-            json={"action": "delete", "machine_id": w["machines"]["owned"]},
-            headers={**_cookie(w["viewer"]), **_idem()},
-        )
-        assert response.status_code == 201, response.text
-
-        for label in ("other", "ownerless"):
-            for action in ("scan", "delete"):
-                response = c.post(
-                    url,
-                    json={"action": action, "machine_id": w["machines"][label]},
-                    headers={**_cookie(w["viewer"]), **_idem()},
-                )
-                assert response.status_code == 403, (action, label, response.text)
-                assert response.json()["error"]["code"] == "not_machine_owner"
+        # 비존재 머신은 여전히 거부된다.
         response = c.post(
             url,
             json={"action": "scan", "machine_id": "missing-machine"},
             headers={**_cookie(w["viewer"]), **_idem()},
         )
         assert response.status_code == 403, response.text
-        assert response.json()["error"]["code"] == "not_machine_owner"
+        assert response.json()["error"]["code"] == "machine_out_of_scope"
 
+        # 다른 멤버 머신의 action도 취소할 수 있다.
         response = c.post(
-            f"/api/v1/radar/skill-actions/{own_action['id']}/cancel",
+            f"/api/v1/radar/skill-actions/{other_scan_id}/cancel",
             json={},
             headers={**_cookie(w["viewer"]), **_idem()},
         )
         assert response.status_code == 200, response.text
         assert response.json()["status"] == "cancelled"
 
-        other_action = store.create_skill_action(
-            w["org_id"], connector_id=w["connectors"]["other"], machine_id=w["machines"]["other"],
-            repo_full_name=REPO, action="scan", created_by="user:test",
-        )
-        response = c.post(
-            f"/api/v1/radar/skill-actions/{other_action['id']}/cancel",
-            json={},
-            headers={**_cookie(w["viewer"]), **_idem()},
-        )
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "not_machine_owner"
-
-        response = c.post(
-            url,
-            json={"action": "delete", "machine_id": w["machines"]["ownerless"]},
-            headers={**_cookie(w["operator"]), **_idem()},
-        )
-        assert response.status_code == 201, response.text

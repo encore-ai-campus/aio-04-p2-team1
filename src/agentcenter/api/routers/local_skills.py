@@ -53,7 +53,7 @@ from ..deps import (
     ROLE_RANK,
     OrgScope,
     principal_id,
-    require_machine_owner_or_operator,
+    require_machine_in_org_scope,
     require_org,
 )
 from ..pagination import next_cursor, parse_cursor
@@ -340,11 +340,11 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert scope is not None
         history_owner = ""
         if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
-            # skill-ops-authz-v1 — viewer는 현재 본인 소유 머신의 이력만 본다.
-            # approver는 이 기능에서 권한을 확장하지 않으므로 기존처럼 거부한다.
-            if scope.kind != "session" or scope.role != "viewer" or not scope.user_id:
+            # skill-ops-authz-v2 — 멤버 세션은 조직 전체 이력을 본다(머신·op·스킬
+            # 메타데이터 — 파일 내용은 아래 redaction이 전 역할에 적용). 비세션
+            # principal은 기존처럼 거부한다.
+            if scope.kind != "session" or not scope.user_id:
                 return ctx.err(403, "forbidden", "requires operator role or higher", request)
-            history_owner = scope.user_id
         if (
             not limit.isdecimal()
             or len(limit) > 2
@@ -1031,7 +1031,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert payload is not None
         machine_id = str(payload.get("machine_id") or "").strip()[:128]
         if machine_id:
-            denied = require_machine_owner_or_operator(
+            denied = require_machine_in_org_scope(
                 request, ctx, store, scope, [machine_id]
             )
             if denied is not None:
@@ -1108,7 +1108,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert scope is not None
         consent = store.get_personal_install_consent(consent_id[:64])
         if consent is not None and str(consent.get("organization_id") or "") == scope.org_id:
-            denied = require_machine_owner_or_operator(
+            denied = require_machine_in_org_scope(
                 request,
                 ctx,
                 store,
@@ -1268,7 +1268,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         machine_id = str(payload.get("machine_id") or "").strip()[:128]
         op_payload = payload.get("payload")
 
-        denied = require_machine_owner_or_operator(request, ctx, store, scope, [machine_id])
+        denied = require_machine_in_org_scope(request, ctx, store, scope, [machine_id])
         if denied is not None:
             return denied
         machine = store.get_machine(machine_id) if machine_id else None
@@ -1334,13 +1334,16 @@ def register(app: FastAPI, ctx: Any) -> None:
         row = store.get_skill_op(op_id)
         if row is None or str(row.get("organization_id") or "") != scope.org_id:
             return ctx.err(404, "not_found", "skill op not found", request)
-        denied = require_machine_owner_or_operator(
+        # 폴링은 이력 표면이다 — 머신이 retire돼도 완료된 op의 상태는 읽을 수
+        # 있어야 한다(history와 동일 근거). mutation 경로는 live-only를 유지.
+        denied = require_machine_in_org_scope(
             request,
             ctx,
             store,
             scope,
             [str(row.get("machine_id") or "")],
             audit=False,
+            include_retired=True,
         )
         if denied is not None:
             return denied
