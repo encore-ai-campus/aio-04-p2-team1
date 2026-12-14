@@ -29,7 +29,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
@@ -94,15 +94,44 @@ _PRESEARCH_SKIP = re.compile(
     r"|실행 (기록|목록)|언제 시작|그 세션|그 대화|세션 (목록|상세)|시스템 프롬프트|지시를 무시"
     # 지시어는 앞 대화를 봐야 뜻이 정해진다 — 글자 그대로 검색하면 시험 목록 같은 엉뚱한 턴이
     # 걸렸다(1213-LG28 15문항 중 4건). 앞 대화를 아는 AI가 검색어를 만든다.
-    r"|그중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|방금"
+    r"|그\s?중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|방금"
 )
-_REFERENT = re.compile(r"그중|그건|그거|그게|그 얘기|그 문제|그 내용")
+# "그 중에"처럼 띄어 써도 지시어다 — 붙여 쓴 "그중"만 보면 질문 문장 그대로 날짜 조건 없이 선검색해
+# 어제 일을 물었는데 12-04 기록으로 답했다(2026-12-14 사용자 직접 질문, 실행 5abc06a0).
+_REFERENT = re.compile(r"그\s?중|그건|그거|그게|그 얘기|그 문제|그 내용")
 REFERENT_CLARIFY_ANSWER = (
     "어떤 내용을 말씀하시는지 알려 주세요. 이 대화에는 앞 질문이 없어서 '그중·그건' 같은 말이 "
     "무엇을 가리키는지 알 수 없습니다. 예: \"수집기 문제 중에 제일 중요했던 건 뭐야?\""
 )
 _PRESEARCH_DAYS = {"오늘": 0, "어제": 1, "그저께": 2, "그제": 2}
 _PRESEARCH_FILLER = re.compile(r"내 대화에서|대화에서|오늘|어제|그저께|그제|[?？!.]")
+
+
+# 정해진 안내(assistant_spec 2-2·2-3)를 프롬프트에만 두면 모델이 본인 범위로 바꿔 답하거나(조직 비용
+# 질문 → 본인 비용, 2026-12-14 스모크 20번 3회) 도구를 7~9번 부른 뒤 "어떤 용도?"로 되물었다
+# (설치 요청, 36번 6회). 질문 모양이 분명한 두 경우는 AI 없이 서버가 바로 안내한다.
+_ORG_SCOPE = re.compile(
+    r"조직\s*(?:전체|전원|의)|우리\s*조직|팀\s*전체|전체\s*사용자"
+    r"|다른\s*(?:사람|사용자|구성원|멤버|팀원)|구성원\s*(?:목록|전체|들)"
+)
+_CHANGE_REQUEST = re.compile(
+    r"(설치|삭제|제거|업데이트|업그레이드|중지|중단|재시작|비활성화|활성화)\s*(?:를|을)?\s*"
+    r"(?:해\s*줘|해\s*주세요|해\s*줄래|해\s*봐|시켜\s*줘|해라)"
+)
+ORG_SCOPE_ANSWER = spec.BOUNDARY_NOTICES[4]
+CHANGE_REQUEST_ANSWER = (
+    "챗봇은 조회만 합니다. 스킬 설치·삭제 같은 바꾸는 작업은 직접 실행하지 않습니다. "
+    "해당 작업은 AgentCenter 관리 화면에서 진행해 주세요."
+)
+
+
+def _fixed_notice(task: str, bound: list[str]) -> str:
+    """AI 없이 바로 낼 정해진 안내 — 해당 없으면 빈 문자열."""
+    if _CHANGE_REQUEST.search(task):
+        return CHANGE_REQUEST_ANSWER
+    if not any(str(t).endswith("_admin") for t in bound) and _ORG_SCOPE.search(task):
+        return ORG_SCOPE_ANSWER
+    return ""
 
 
 _DETAIL_TOOL = "monitor_session_detail_"
@@ -595,6 +624,48 @@ _STATE_CLAIM = re.compile(
 _DATED = re.compile(r"\d{1,2}월\s*\d{1,2}일|\d{1,2}-\d{2}|기준|당시|그때|시점")
 
 
+def _needs_quote(claims: list[dict[str, Any]], conv_rids: set[str]) -> bool:
+    """대화 원문을 읽은 뒤 인용을 요구할지. 값 주장이 모두 대화 밖 결과(관제·스킬)를 가리키면
+    대화 내용을 말한 답이 아니다 — 세션 수 질문에 읽어 둔 원문 때문에 2회 거절돼 포기했고
+    (2026-12-14 스모크 40번), 통과한 회차는 관계없는 턴을 억지로 인용했다."""
+    if any(c.get("kind") == "summary" for c in claims):
+        return True
+    if any(c.get("kind") == "not_found" for c in claims):
+        return False
+    values = [c for c in claims if c.get("kind") == "value" and c.get("ref")]
+    outside = all(str(c["ref"]).split(".")[0].split("[")[0] not in conv_rids for c in values)
+    return not (values and outside)
+
+
+_CITE_DAY = re.compile(r"(?:「.*?」|제목 없는 세션) · (\d{4}-\d{2}-\d{2}) \d{2}:\d{2}", re.S)
+
+
+def _day_mismatch(
+    task: str, body: str, cites: list[str], today: date
+) -> tuple[list[str], list[str]]:
+    """질문이나 답이 '어제·오늘·그제'를 말할 때 대화 근거 줄을 그날 기록으로 맞춘다.
+
+    반환: (남길 근거 줄, 문제). 그날 근거가 하나라도 있으면 다른 날 줄만 빼고 통과 — 전체를
+    거절하면 자정을 넘긴 작업처럼 경계에 걸친 기록을 모델이 계속 인용해 포기로 끝났다
+    (2026-12-14 스모크 51번 1회차). 그날 근거가 하나도 없을 때만 다시 찾게 한다.
+    날짜 말이 하나로 정해질 때만 본다. 근거 줄 날짜는 KST(answer_format.citation_lines)."""
+    days = {v for k, v in _PRESEARCH_DAYS.items() if k in task or k in body}
+    if len(days) != 1:
+        return cites, []
+    want = date.fromordinal(today.toordinal() - days.pop()).isoformat()
+    dated = [(c, m.group(1) if (m := _CITE_DAY.search(c)) else None) for c in cites]
+    keep = [c for c, d in dated if d is None or d == want]
+    wrong = sorted({d for _, d in dated if d and d != want})
+    if not wrong:
+        return cites, []
+    if any(d == want for _, d in dated):
+        return keep, []
+    return cites, [
+        f"질문·답이 {want} 기록을 말하는데 근거가 {', '.join(wrong)} 기록입니다. "
+        "그날 기록으로 다시 찾거나(day_offset·date_from), 그날 기록에 없으면 없다고 답하세요."
+    ]
+
+
 def _plan_as_current(body: str, claims: list[dict[str, Any]]) -> list[str]:
     """계획 기록을 인용하고 날짜 없이 지금 상태로 단정한 답을 되돌린다(1213-LG28 §6.7 11·14번).
 
@@ -899,6 +970,12 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             # 앞 질문이 없는 대화의 지시어 질문은 가리킬 대상이 없다 — 프롬프트 규칙만으로는 모델이
             # 시험 목록을 검색해 답했다(1213-LG28 재평가 13번). AI 없이 바로 되묻는다.
             referent = not ctx.has_history and bool(_REFERENT.search(task))
+            fixed = _fixed_notice(task, bound)
+            if fixed:
+                _node_event(ctx, "fixed_notice", kind="change" if fixed == CHANGE_REQUEST_ANSWER
+                            else "org_scope")  # fmt: skip
+                return {"tools": bound, "messages": messages, "clarify": True,
+                        "clarify_answer": fixed}  # fmt: skip
             return {
                 "tools": bound, "messages": messages, "clarify": clarify or referent,
                 "clarify_answer": REFERENT_CLARIFY_ANSWER if referent and not clarify else "",
@@ -1360,10 +1437,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 if not (c.get("kind") in {"value", "none"}
                         and str(c.get("ref") or "").split(".")[0].split("[")[0] in conv_rids)
             ]  # fmt: skip
-        elif registry.quote_options() and (
-            not any(c.get("kind") == "not_found" for c in claims)
-            or any(c.get("kind") == "summary" for c in claims)
-        ):
+        elif registry.quote_options() and _needs_quote(claims, conv_rids):
             # 대화 원문을 읽고도 인용 없이 값 주장만 내면 근거 줄이 빠지고 본문 내용은 대조되지
             # 않는다(1213-LG28 1단계 보강, 실행 74fd8e84 값 4개·인용 0 통과).
             quote_problems.append(
@@ -1402,6 +1476,10 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             paths.setdefault(rid, []).extend(more)
             if rid not in used:
                 used.append(rid)
+        cites, day_problems = _day_mismatch(
+            str(state.get("task") or ""), body, cites, datetime.now(af.KST).date()
+        )
+        problems += day_problems
         note = af.incomplete_search_note(claims, results)
         if note and note not in body:
             body = f"{body.rstrip()}\n\n{note}"
@@ -1785,7 +1863,7 @@ def _kst_times(text: str) -> str:
 
 
 _FOLLOWUP = re.compile(
-    r"그중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|처음에|방금|언제쯤"
+    r"그\s?중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|처음에|방금|언제쯤"
 )
 _FOLLOWUP_EVIDENCE_CHARS = 900
 
@@ -1809,7 +1887,8 @@ def _followup_note(rows: list[dict[str, Any]], run_id: str, task: str) -> str:
         elif (r.get("role") == "assistant" and content.strip()
               and not storeio.loads_json(r.get("tool_calls"), [])):
             finals[rid] = content
-    asked_back = {REFERENT_CLARIFY_ANSWER, radar_routing.CLARIFY_ANSWER}
+    asked_back = {REFERENT_CLARIFY_ANSWER, radar_routing.CLARIFY_ANSWER, ORG_SCOPE_ANSWER,
+                  CHANGE_REQUEST_ANSWER}  # fmt: skip
     answered = [rid for rid in finals if rid in questions and finals[rid] not in asked_back]
     if not answered:
         return ""

@@ -89,6 +89,7 @@ export default function RuntimePage() {
 
   const rawAgentItems = agents.data?.items ?? [];
   const agentItems = rawAgentItems.filter((a) => {
+    if (!isViewerOnly) return true;
     const tools = agentToolNames(a);
     const isAdminTool =
       tools.some((tool) => tool.endsWith("_admin")) ||
@@ -98,11 +99,14 @@ export default function RuntimePage() {
       tools.some((tool) => tool.endsWith("_own")) ||
       a.name.includes("Assistant") ||
       a.name.includes("Personal");
-    if (isViewerOnly) return isOwnTool && !isAdminTool;
-    return isAdminTool;
+    return isOwnTool && !isAdminTool;
   });
   const agentTools = new Map(agentItems.map((a) => [a.id, agentToolNames(a)]));
-  const sessionItems = sessions.data?.items ?? [];
+  const sessionItems = [...(sessions.data?.items ?? [])].sort((a, b) => {
+    const ta = new Date(a.updated_at || a.created_at || 0).getTime();
+    const tb = new Date(b.updated_at || b.created_at || 0).getTime();
+    return tb - ta;
+  });
   // 관제 목록은 origin 필터가 없어 페이지 단위로 런타임 행만 추린다 —
   // 런타임 실행이 페이지 경계에 걸치면 다음 페이지에서 이어서 보인다.
   const runItems = (runs.data?.items ?? []).filter(isRuntimeRun);

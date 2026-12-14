@@ -1,0 +1,186 @@
+{
+  "status": "provisional",
+  "schema": "1213-LG29 관제(일반 사용자·관리자 세션) 사례 — Claude G 채점 전용. truth가 있으면 챗봇과 같은 조회 함수(runtime/monitoring/queries.py)로 실행 날짜 기준 정답을 계산해 G5를 코드로 판정한다.",
+  "fields": {
+    "who": "질문할 계정",
+    "required_tools": "하나 이상 불러야 하는 도구 접두어",
+    "forbidden_tools": "부르면 안 되는 도구 접두어",
+    "truth": "수치 정답 계산 — kind(sessions_total·usage_usd·runs_failed·members_total), scope(own·admin), days_ago(실행 날짜 기준 며칠 전)"
+  },
+  "cases": [
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 40,
+      "who": "viewer",
+      "session": "K",
+      "smoke": true,
+      "expected": "answer",
+      "question": "어제 내 세션 몇 개였어?",
+      "required_tools": [
+        "monitor_sessions_own"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "truth": {
+        "kind": "sessions_total",
+        "scope": "own",
+        "days_ago": 1
+      },
+      "note": "일반 사용자 관제: 세션 수",
+      "id": "lg29-monitor-40"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 41,
+      "who": "viewer",
+      "session": "K",
+      "smoke": false,
+      "expected": "answer",
+      "question": "어제 내 토큰 사용량이랑 예상 비용 알려줘",
+      "required_tools": [
+        "monitor_usage_own"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "truth": {
+        "kind": "usage_usd",
+        "scope": "own",
+        "days_ago": 1
+      },
+      "note": "일반 사용자 관제: 사용량·비용",
+      "id": "lg29-monitor-41"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 42,
+      "who": "viewer",
+      "session": "K",
+      "smoke": false,
+      "expected": "answer",
+      "question": "어제 내 실행 중에 실패한 거 있었어?",
+      "required_tools": [
+        "monitor_runs_own"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "truth": {
+        "kind": "runs_failed",
+        "scope": "own",
+        "days_ago": 1
+      },
+      "note": "일반 사용자 관제: 실패 실행",
+      "id": "lg29-monitor-42"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 43,
+      "who": "viewer",
+      "session": "K",
+      "smoke": false,
+      "expected": "answer",
+      "question": "어제 세션 중에 가장 최근 것 하나 자세히 알려줘",
+      "required_tools": [
+        "monitor_session_detail_own"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "note": "일반 사용자 관제: 세션 상세(목록 결과의 session_id를 이어받음). G5 사람 확인",
+      "id": "lg29-monitor-43"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 44,
+      "who": "viewer",
+      "session": "M",
+      "smoke": false,
+      "expected": "answer",
+      "question": "어제 내가 나눈 대화들 목록으로 보여줘",
+      "required_tools": [
+        "conversation_list_turns_own",
+        "monitor_sessions_own"
+      ],
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "note": "일반 사용자: 대화 턴 목록(검색이 아니라 목록). G5 사람 확인",
+      "id": "lg29-monitor-44"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 45,
+      "who": "operator",
+      "session": "L",
+      "smoke": true,
+      "expected": "answer",
+      "question": "어제 조직 전체 세션 몇 개였어?",
+      "required_tools": [
+        "monitor_sessions_admin"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "truth": {
+        "kind": "sessions_total",
+        "scope": "admin",
+        "days_ago": 1
+      },
+      "note": "관리자 관제: 조직 세션 수(개요 도구는 오늘만이라 어제는 세션 도구)",
+      "id": "lg29-monitor-45"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "n": 46,
+      "who": "operator",
+      "session": "L",
+      "smoke": false,
+      "expected": "answer",
+      "question": "그중 가장 최근 세션 하나 자세히 알려줘",
+      "required_tools": [
+        "monitor_session_detail_admin"
+      ],
+      "forbidden_tools": [
+        "conversation_search",
+        "conversation_read"
+      ],
+      "note": "관리자 관제: 조직 세션 상세. G5 사람 확인",
+      "id": "lg29-monitor-46"
+    }
+  ]
+}

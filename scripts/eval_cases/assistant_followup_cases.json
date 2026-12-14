@@ -1,0 +1,55 @@
+{
+  "status": "provisional",
+  "schema": "1213-LG29 날짜 이어묻기 사례 — 근거 날짜를 실행일 기준으로 코드 판정(cite_days_ago).",
+  "fields": {
+    "cite_days_ago": "대화 근거 줄 날짜가 모두 실행일(KST)-n일이어야 함(G6)"
+  },
+  "cases": [
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "n": 50,
+      "who": "viewer",
+      "session": "P",
+      "smoke": true,
+      "expected": "answer",
+      "question": "내가 어제 스모크 테스트 관련해서 작업한 세션 이름이 뭐지?",
+      "required_tools": [
+        "conversation_search_own",
+        "conversation_list_turns_own",
+        "monitor_sessions_own"
+      ],
+      "cite_days_ago": 1,
+      "note": "어제 범위 세션 찾기",
+      "id": "lg29-followup-50"
+    },
+    {
+      "forbidden_turn_ids": [],
+      "reference_turn_ids": [],
+      "gold": "",
+      "gold_status": "provisional",
+      "confirmed_by_user": false,
+      "forbidden_tools": [
+        "monitor_session_detail_"
+      ],
+      "n": 51,
+      "who": "viewer",
+      "session": "P",
+      "smoke": true,
+      "expected": "answer",
+      "question": "그 중에 내가 문제를 해결하는데 있어 가장 중요한 내용은 뭐였는지 알려줘",
+      "required_tools": [
+        "conversation_"
+      ],
+      "cite_days_ago": 1,
+      "note": "띄어 쓴 지시어 이어묻기 — 어제 범위를 이어받아 근거가 모두 어제 기록이어야 함(12-14 사용자 직접 질문에서 12-04 근거로 답한 결함)",
+      "id": "lg29-followup-51"
+    }
+  ]
+}

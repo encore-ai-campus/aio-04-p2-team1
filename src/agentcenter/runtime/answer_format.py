@@ -124,7 +124,7 @@ def final_answer_schema(
 
 
 # ---- 관제센터 규칙표: 주장 종류 → 허용 필드(경로의 [n]은 []로 본다) ----
-_TITLE = r"(sessions\[\]\.title|session\.title|results\[\]\.session_title|candidate_pool\[\]\.session_title|turns\[\]\.session_title|runs\[\]\.session_title|recent_runs\[\]\.session_title)"  # noqa: E501
+_TITLE = r"(sessions\[\]\.title|by_session\[\]\.name|session\.title|results\[\]\.session_title|candidate_pool\[\]\.session_title|turns\[\]\.session_title|runs\[\]\.session_title|recent_runs\[\]\.session_title)"  # noqa: E501
 RULES: dict[str, str] = {
     "session_name": _TITLE,
     "session_count": r"(total|shown|today\.sessions)",
@@ -316,6 +316,26 @@ def _numbers_in(results: list[dict[str, Any]]) -> set[str]:
     return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", blob)}
 
 
+# 1~10은 "한 개·두 건·하나"처럼 고유어로 쓰는 게 자연스럽다 — 숫자만 인정하면 "스킬은 한 개"가
+# 2회 거절돼 포기했다(2026-12-14 스모크 36번, r1.total 1).
+_NATIVE = {1: "한|하나", 2: "두|둘", 3: "세|셋", 4: "네|넷", 5: "다섯", 6: "여섯", 7: "일곱",
+           8: "여덟", 9: "아홉", 10: "열"}  # fmt: skip
+
+
+def _filtered_empty(data: Any) -> bool:
+    return (
+        isinstance(data, dict) and data.get("shown") == 0
+        and any(data.get(k) not in (None, "") for k in data if str(k).startswith("filtered_"))
+    )  # fmt: skip
+
+
+def _native_count(value: int, body: str) -> bool:
+    word = _NATIVE.get(value)
+    return bool(word) and bool(
+        re.search(rf"(?<![가-힣])(?:{word})(?:\s*(?:개|건|명|가지|번|대|곳)|(?![가-힣]))", body)
+    )
+
+
 def check_claims(
     body: str, claims: list[dict[str, Any]], results: list[dict[str, Any]]
 ) -> list[str]:
@@ -344,6 +364,12 @@ def check_claims(
         # 항상 비어 있지 않아 섞인 질문이 2회 모두 거절됐다(1213-LG28 S2, 실행 48951773).
         if kind == "not_found" and isinstance(value, dict) and "results" in value:
             value = value["results"]
+        # 조건으로 거른 조회는 total이 기간 전체 건수라 0이 아니어도, 걸러 보여 준 건수(shown)가
+        # 0이면 "없음"이 맞다 — "어제 실패한 실행 있었어?"가 total 85로 2회 거절돼 포기했다
+        # (2026-12-14 스모크 16번, 실행 결과 filtered_status=failed·shown 0).
+        data = rec.get("data")
+        if kind == "not_found" and isinstance(data, dict) and data.get("shown") == 0:
+            value = 0
         topic = str(c.get("topic") or "")
         # 1213-LG28 S3 당시 규칙표에 스킬 주제가 없어 맞는 값도 거절돼 면제했으나,
         # 69f80cb에서 skill_count·skill 규칙이 들어오며 면제 사유가 사라졌다 —
@@ -367,6 +393,11 @@ def check_claims(
             and f"{{{ref}}}" not in body
             and not re.search(rf"(?<![\d,.]){value:,}(?![\d,])|(?<![\d,.]){value}(?![\d,])",
                               _PLACEHOLDER.sub("", body))
+            and not _native_count(value, body)
+            # 조건으로 거른 조회가 0건(shown 0)이면 total은 기간 전체 건수라 "없다" 답의 배경일
+            # 뿐이다 — 이것을 "본문에 없다"고 2회 거절해 "실패 0건" 답이 포기됐다
+            # (2026-12-14 스모크 16번 2회, r1.total 84·filtered_status failed).
+            and not (_norm_path(path) == "total" and _filtered_empty(rec.get("data")))
         ):  # fmt: skip
             problems.append(f"{ref}: 값 {value:,}이(가) 본문에 없습니다 — 자리 표시로 쓰세요")
         conditions = c.get("conditions")
