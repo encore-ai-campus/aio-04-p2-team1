@@ -406,16 +406,29 @@ impl ApiClient {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value> {
-        let url = format!("{}{}", self.base, path);
-        let mut last: Option<NetError> = None;
         // 재시도는 같은 키를 써야 서버가 첫 시도를 중복 처리하지 않는다.
         let idempotency_key = uuid::Uuid::new_v4().to_string();
+        self.send_with_idempotency(method, path, body, &idempotency_key)
+            .await
+    }
+
+    /// caller가 정한 멱등 키를 쓴다. 대화 배치처럼 프로세스 재시작 후에도
+    /// 내용 기반 키를 유지해야 하는 endpoint용이다.
+    async fn send_with_idempotency(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+        idempotency_key: &str,
+    ) -> Result<Value> {
+        let url = format!("{}{}", self.base, path);
+        let mut last: Option<NetError> = None;
         for attempt in 0..MAX_ATTEMPTS {
             let mut request = self
                 .http
                 .request(method.clone(), &url)
                 .bearer_auth(&self.token)
-                .header("Idempotency-Key", idempotency_key.as_str());
+                .header("Idempotency-Key", idempotency_key);
             if let Some(body) = body {
                 request = request.json(body);
             }
@@ -455,6 +468,17 @@ impl ApiClient {
             .send(reqwest::Method::POST, "/api/v1/events/batch", Some(&body))
             .await?;
         serde_json::from_value(value).map_err(|e| NetError::Decode(e.to_string()))
+    }
+
+    /// 대화 턴 배치 업로드. 응답은 서버의 per-turn results JSON을 그대로 돌려준다.
+    pub async fn conversation_turns(&self, body: &Value, idempotency_key: &str) -> Result<Value> {
+        self.send_with_idempotency(
+            reqwest::Method::POST,
+            "/api/v1/conversations/turns",
+            Some(body),
+            idempotency_key,
+        )
+        .await
     }
 
     pub async fn heartbeat(&self) -> Result<()> {
@@ -966,5 +990,87 @@ mod device_tests {
             .await
             .unwrap_err();
         assert!(err.is_transient());
+    }
+}
+
+#[cfg(test)]
+mod conversation_http_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    /// 요청 헤더+본문을 채널로 돌려주는 1회 서버.
+    fn serve_capture(status: u16, body: &str) -> (String, std::sync::mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = body.to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                let header_end = loop {
+                    match stream.read(&mut buf) {
+                        Ok(0) => break None,
+                        Ok(n) => {
+                            raw.extend_from_slice(&buf[..n]);
+                            if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                break Some(pos + 4);
+                            }
+                        }
+                        Err(_) => break None,
+                    }
+                };
+                if let Some(header_end) = header_end {
+                    let headers = String::from_utf8_lossy(&raw[..header_end]).to_ascii_lowercase();
+                    let len = headers
+                        .lines()
+                        .find_map(|line| {
+                            line.strip_prefix("content-length:")?
+                                .trim()
+                                .parse::<usize>()
+                                .ok()
+                        })
+                        .unwrap_or(0);
+                    while raw.len() < header_end + len {
+                        let Ok(n) = stream.read(&mut buf) else { break };
+                        if n == 0 {
+                            break;
+                        }
+                        raw.extend_from_slice(&buf[..n]);
+                    }
+                    let _ = tx.send(String::from_utf8_lossy(&raw).into_owned());
+                    let reason = if status == 200 { "OK" } else { "Error" };
+                    let response = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                }
+            }
+        });
+        (format!("http://{addr}"), rx)
+    }
+
+    #[tokio::test]
+    async fn conversation_turns_uses_caller_idempotency_key_and_contract_path() {
+        let (base, rx) = serve_capture(
+            200,
+            r#"{"results":[{"turn_key":"p1","status":"inserted"}],"summary":{"inserted":1}}"#,
+        );
+        let client = ApiClient::new(&base, "token", None).unwrap();
+        let body = serde_json::json!({"session_id":"s","turns":[{"turn_key":"p1"}]});
+        let value = client
+            .conversation_turns(&body, "conv-test-key")
+            .await
+            .unwrap();
+        assert_eq!(value["results"][0]["status"], "inserted");
+        let request = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(request.starts_with("POST /api/v1/conversations/turns "));
+        assert!(request
+            .to_ascii_lowercase()
+            .contains("idempotency-key: conv-test-key"));
+        assert!(request.contains(r#""session_id":"s"#));
+        assert!(request.contains(r#""turn_key":"p1"#));
     }
 }
