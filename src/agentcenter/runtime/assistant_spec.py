@@ -418,6 +418,9 @@ TOOL_DESCRIPTIONS["skill_list_own"] = (
     "씁니다. 결과는 이름·설명 요약·기기·소스·검사 상태를 돌려주며, 같은 이름도 machine_id·source_id로 "
     "구분됩니다. 상세는 skill_detail_own으로 봅니다."
 )
+TOOL_DESCRIPTIONS["skill_list_own"] += (
+    " 이름이 정확하지 않아도 들은 대로 query에 넣으면 비슷한 이름을 찾아 줍니다."
+)
 TOOL_DESCRIPTIONS["skill_detail_own"] = (
     "[스킬레이더] 본인 기기의 Skill 한 건 상세(설명·버전·파일 수·허용 도구·검사 상태)를 조회합니다. "
     "machine_id·source_id·name은 skill_list_own 결과에서 가져오세요. 본문(SKILL.md 원문)은 주지 않습니다."
@@ -441,7 +444,8 @@ TOOL_DESCRIPTIONS["skill_install_status_own"] = (
     "[스킬레이더] 본인이 동의한 개인 설치 요청의 상태를 읽기만 합니다(재시도·실행 없음). consent_id를 "
     "주면 그 요청을, 생략하면 본인 최근 요청 목록을 줍니다. '내 설치 상태'·'설치 어떻게 됐어'에 "
     "씁니다(설치된 Skill 목록이 아니라 설치 요청의 진행). 요청마다 install.meaning대로만 말하고 "
-    "verified_installed가 아닌 요청을 설치 완료라고 하지 마세요."
+    "verified_installed가 아닌 요청을 설치 완료라고 하지 마세요. "
+    "특정 Skill의 상세·설명·활성 여부·설치돼 있는지를 물으면 이 도구가 아니라 skill_list_own을 씁니다."
 )
 TOOL_DESCRIPTIONS["monitor_session_detail_own"] = (
     "본인 소유 머신의 세션 하나를 자세히 조회합니다. 실행 상태 건수·쓴 모델·도구 단계(이름·실패 수·"

@@ -153,6 +153,28 @@ def _skill_brief(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_NAME_FILLER = re.compile(r"스킬|skills?|[^0-9a-z가-힣]+")
+
+
+def _loose(value: Any) -> str:
+    return _NAME_FILLER.sub("", str(value or "").lower())
+
+
+def _near_names(query: str, rows: list[Any]) -> list[Any]:
+    """정확히 말하지 않은 이름 — 띄어쓰기·기호·'스킬'을 빼고 이름과 겹치는 본인 Skill."""
+    needle = _loose(query)
+    words = [w for w in (_loose(p) for p in re.split(r"[\s_\-./]+", query)) if len(w) >= 2]
+    found = []
+    for row in rows:
+        name = _loose(row["name"])
+        if name and (
+            (len(needle) >= 2 and (needle in name or name in needle))
+            or any(w in name for w in words)
+        ):
+            found.append(row)
+    return found
+
+
 def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
     user_id = _user_id(store, org, actor)
     query = _text(args, "query", limit=MAX_QUERY)
@@ -176,11 +198,16 @@ def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> di
         owner_user_id=user_id,
         limit=1000,
     )
+    approximate = False
+    if query and not rows:
+        rows = _near_names(query, store.list_skills(
+            org, machine_id=machine_id or None, owner_user_id=user_id, limit=1000))
+        approximate = bool(rows)
     skill_inspection.attach_inspection(store, org, rows)
     korean_generation.attach_korean(store, org, rows)
     rows = [dict(r) for r in rows]
     items = [_skill_brief(r) for r in rows[:limit]]
-    return {
+    out = {
         "scope": "own_machines",
         "basis": "owner_user_id = requesting user",
         "total": len(rows),
@@ -189,6 +216,13 @@ def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> di
         "note": "같은 이름이라도 machine_id·source_id로 구분된다. "
         "설명은 원문 요약이며 검사 결과는 안전 보증이 아니다.",
     }
+    if approximate:
+        out["name_match"] = "approximate"
+        out["note"] += (
+            " 말한 이름과 정확히 같은 Skill은 없어 비슷한 이름을 찾았다. 실제 이름을 밝혀 답하고, "
+            "여러 개면 어느 것인지 되묻는다."
+        )
+    return out
 
 
 def skill_detail_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -314,6 +348,19 @@ def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
     return out
 
 
+def _example_topics(store: Any, limit: int = 3) -> list[str]:
+    """결과가 없을 때 예시로 보여 줄, 최근 수집분에서 많이 나온 주제."""
+    from datetime import UTC, datetime, timedelta
+
+    since = (datetime.now(UTC) - timedelta(days=RADAR_WINDOW_DAYS)).date().isoformat()
+    counts: dict[str, int] = {}
+    for row in store.radar_items_since(since):
+        for topic in set(json.loads(row.get("topics_json") or "[]")):
+            if str(topic).lower() not in {"skill", "skills", "agent-skills"}:
+                counts[str(topic)[:40]] = counts.get(str(topic)[:40], 0) + 1
+    return sorted(counts, key=lambda t: (-counts[t], t))[:limit]
+
+
 def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
     user_id = _user_id(store, org, actor)
     query = _text(args, "query", required=True, limit=MAX_QUERY)
@@ -352,9 +399,11 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
         ]
     except skill_candidates.CandidateError as error:
         catalog_status = f"unavailable:{error.code}"
+    topics = [] if radar or catalog else _example_topics(store)
     return {
         "status": "completed",
         "query": query,
+        "example_topics": topics,
         "radar": {
             "source": "radar_items (GitHub 공개 메타데이터)",
             "search_scope": f"최근 {RADAR_WINDOW_DAYS}일 수집분의 저장소별 최신 항목",

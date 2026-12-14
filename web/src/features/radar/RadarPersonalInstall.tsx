@@ -1,6 +1,6 @@
 import type { RadarSelection } from "../assistant/skill-navigation";
 import { PinnedInstallFlow, InstallExecution } from "./PinnedInstallFlow";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiPost, ApiError } from "../../api/client";
 import { useApi } from "../../api/hooks";
 import { Modal, fmtTime } from "../../components/common";
@@ -94,22 +94,37 @@ export function InstallPicker({ repo, selection }: { repo: string; selection?: R
       setMessage(error instanceof ApiError ? `${t("personalInstall.error")}: ${error.code ?? `HTTP ${error.status}`}` : t("personalInstall.uncertain"));
     } finally { inFlight.current = false; setBusy(false); }
   }
+  // 후보 조회 요청과 결과 확인은 자동으로 한다. 사용자는 폴더만 고른다.
+  const requested = useRef(false);
+  useEffect(() => {
+    if (query.loading) return;
+    if (query.status === 404 && !requested.current) { requested.current = true; void requestCandidates(); return; }
+    if (!["queued", "running"].includes(data?.status ?? "")) return;
+    const timer = setTimeout(() => setTick(n => n + 1), 1500);
+    return () => clearTimeout(timer);
+  }, [query.loading, query.status, data?.status]);
+  // 폴더를 고르면(후보가 하나면 바로) 다음 단계로 넘어간다.
+  useEffect(() => {
+    const only = data?.candidates?.length === 1 ? data.candidates[0].skill_path : "";
+    if (!pinned && ready) setPinned({commit: data!.commit_sha!, path: selectedPath});
+    else if (!pinned && !selection && !selected && only) setSelected(only);
+  }, [ready, selectedPath, data?.status]);
+  const manual = message || data?.status === "failed" || (query.error && query.status !== 404) ? undefined : {display: "none"};
   return <div className="panel-body personal-install-flow">
-    <ol className="personal-install-steps" aria-label={t("personalInstall.steps")}>
+    <ol className="personal-install-steps" style={{display: "none"}} aria-label={t("personalInstall.steps")}>
       {["pick","import","scan","consent","execute","confirm"].map((step, i) => <li key={step} aria-current={i === 0 && !pinned ? "step" : undefined}>{t(`personalInstall.step.${step}`)}</li>)}
     </ol>
     <p><code>{repo}</code></p>
     {selection && <p><code>{selection.commit} · {selection.path}</code></p>}
     {selection && !query.loading && !selectionMatches && <p role="status" className="notice">{t("assistantSkills.reselect")} <a href="#radar">{t("assistantSkills.reselectLink")}</a></p>}
-    <p className="panel-sub">{t("personalInstall.policy")}</p>
-    <div className="work-controls">
-      <button type="button" disabled={busy || !!pinned} onClick={() => void requestCandidates()}>{t("personalInstall.load")}</button>
-      <button type="button" disabled={busy || !!pinned} onClick={() => {setSelected(""); setTick(n => n + 1);}}>{t("common.refresh")}</button>
+        <div className="work-controls">
+      <button type="button" style={manual} disabled={busy || !!pinned} onClick={() => void requestCandidates()}>{t("personalInstall.load")}</button>
+      <button type="button" style={manual} disabled={busy || !!pinned} onClick={() => {setSelected(""); setTick(n => n + 1);}}>{t("common.refresh")}</button>
     </div>
     <SkillRequestState loading={query.loading || busy} error={query.error} status={query.status} />
     {message && <p role="status">{message}</p>}
-    {data && <p role="status">{t("personalInstall.candidateState")}: {data.status || "—"}{data.failure_reason && <> · {data.failure_reason}</>}</p>}
-    {data?.commit_sha && <p>{t("skillFlow.commit")}: <code title={data.commit_sha}>{data.commit_sha.slice(0,12)}</code></p>}
+    {data && data.status !== "completed" && <p role="status">{t("personalInstall.candidateState")}: {data.status || "—"}{data.failure_reason && <> · {data.failure_reason}</>}</p>}
+    {data?.commit_sha && <p style={manual}>{t("skillFlow.commit")}: <code title={data.commit_sha}>{data.commit_sha.slice(0,12)}</code></p>}
     {data?.truncated && <p className="notice">{t("personalInstall.truncated")}</p>}
     {data?.status === "completed" && <fieldset disabled={busy || query.loading || !!pinned}>
       <legend>{t("personalInstall.choose")}</legend>
@@ -120,8 +135,9 @@ export function InstallPicker({ repo, selection }: { repo: string; selection?: R
       {!data.candidates?.length && <p>{t("personalInstall.noCandidates")}</p>}
     </fieldset>}
     {ready && <p role="status">{t("personalInstall.selected")}: <code>{selectedPath}</code></p>}
-    {ready && !pinned && <button type="button" disabled={busy} onClick={() => setPinned({commit: data!.commit_sha!, path:selectedPath})}>{t("personalInstall.continue")}</button>}
+    {ready && !pinned && <button type="button" style={manual} disabled={busy} onClick={() => setPinned({commit: data!.commit_sha!, path:selectedPath})}>{t("personalInstall.continue")}</button>}
     {pinned && <PinnedInstallFlow key={JSON.stringify(pinned)} repo={repo} commit={pinned.commit} path={pinned.path} />}
-    <RecentPersonalInstalls />
+    {pinned && !selection && (data?.candidates?.length ?? 0) > 1 && <button type="button" onClick={() => {setPinned(null); setSelected("");}}>{t("personalInstall.repick")}</button>}
+    <details><summary>{t("personalInstall.recent")}</summary><RecentPersonalInstalls /></details>
   </div>;
 }

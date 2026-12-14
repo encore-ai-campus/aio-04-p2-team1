@@ -1615,15 +1615,28 @@ def _graph_builder() -> Any:
             attempt=corrections,
             **({} if passed else {"problem": str(verdict.problem or "")[:300]}),
         )
-        if passed:
+        # 레이더 검색 결과가 비었으면 모델 문장 대신 서버 답(주제 예시 포함)을 쓴다.
+        empty_search = (bool(evidence) and all(e.startswith("[radar_search]") for e in evidence)
+                        and any(r.get("status") == "completed" for r in ctx.radar_results)
+                        and not ctx.cards.cards)
+        if passed and not empty_search:
             return {"answer": answer, "retry": False}
+        # 설치 목록 조회가 0건이면 근거 검사에 걸려도 "없다"고 답한다.
+        if not passed and evidence and all(
+            e.startswith("[skill_list_own") and re.search(r'"total":\s*0\b', e)
+            and "machine_found" not in e and "machine_required" not in e
+            for e in evidence
+        ):
+            return {"answer": "질문하신 내용에 해당하는 Skill은 설치되어 있지 않습니다.",
+                    "server_answer": True, "retry": False}
         # When the only evidence is a successful radar search, do not discard the
         # results just because an unverifiable model draft was rejected.
         if (ctx.radar_results and evidence and all(e.startswith("[radar_search]") for e in evidence)
                 and any(r.get("status") == "completed" for r in ctx.radar_results)):
             found = list(ctx.cards.cards.values())
             picked = [c for c in found if c.get("kind") in ("radar_repo", "catalog_candidate")]
-            if picked:
+            # 카드가 하나도 없으면 "찾지 못했다"고 사실대로 답한다(2026-12-14).
+            if picked or not found:
                 task = str(state.get("task") or "")
                 partial = bool(re.search(r"그리고|또한|함께|개수|몇\s*개|상태|how many|count| and ",
                                          task, re.I))

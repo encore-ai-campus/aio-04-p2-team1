@@ -100,6 +100,9 @@ def search_answer(
         lines.append("검색은 키워드 일치이며 의미 검색은 아닙니다.")
     elif done:
         lines.append(f"{queries} 키워드와 일치하는 후보를 찾지 못했습니다. 다른 주제로 찾아볼까요?")
+        topics = [_name(topic) for topic in done[-1].get("example_topics") or []][:3]
+        if topics:
+            lines.append(f"지금 수집된 주제 예: {', '.join(topics)}")
     blocked = [r for r in results if r.get("status") == "collector_required"]
     if blocked:
         reason = _ACCESS_REASONS.get(str(blocked[-1].get("reason")), "")

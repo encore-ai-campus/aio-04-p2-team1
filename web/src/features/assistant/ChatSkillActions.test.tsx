@@ -137,6 +137,8 @@ describe("ChatSkillActions requests", () => {
     vi.mocked(apiPost)
       .mockRejectedValueOnce(new ApiError(409, "busy", "idempotency_in_progress"))
       .mockResolvedValueOnce({ op: { id: "op-1" } });
+    // 접수 뒤에는 작업 상태를 확인한다. 실패로 끝내 폴링을 멈춘다.
+    vi.mocked(apiGet).mockResolvedValue({ id: "op-1", status: "failed", op: { id: "op-1", status: "failed" } });
     await click("활성화");
     await click("확인");
     await click("활성화");
@@ -145,7 +147,7 @@ describe("ChatSkillActions requests", () => {
     const key = sent(0)[2]?.idempotencyKey;
     expect(key).toBeTruthy();
     expect(sent(1)[2]?.idempotencyKey).toBe(key);
-    expect(apiGet).not.toHaveBeenCalled();
+    expect(apiGet).not.toHaveBeenCalledWith("/api/v1/runtime/runs/run-1/skill-cards");
   });
 
   it("rereads the card after a 409 and posts the new value on the next confirm", async () => {

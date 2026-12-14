@@ -109,6 +109,17 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
 
 const QUICK_PROMPTS = ["chatbot.quickCost", "chatbot.quickErrors"] as const;
 
+// 새로고침해도 대화가 남도록 탭 저장소에 둔다(탭을 닫으면 사라짐, 계정이 바뀌면 비움).
+const CHAT_STORE = "agentcenter.chat";
+function loadChat(): { accountKey: string; sessionId: string; messages: ChatMessage[] } | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_STORE) ?? "null");
+    return saved && Array.isArray(saved.messages) && saved.messages.length ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function AgentChatbot() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
@@ -131,21 +142,22 @@ export default function AgentChatbot() {
     ? t("chatbot.welcomeAdmin", { name: userName })
     : t("chatbot.welcome", { name: userName });
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    { id: "welcome", sender: "assistant", text: welcomeText },
-  ]);
+  const [saved] = useState(loadChat);
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    () => saved?.messages ?? [{ id: "welcome", sender: "assistant", text: welcomeText }],
+  );
 
   // 같은 대화로 이어 묻기 위한 서버 세션. 새 대화를 시작하면 비운다.
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionId] = useState(saved?.sessionId ?? "");
 
   const accountKey = account.data?.user
-    ? `${account.data.user.email ?? account.data.user.display_name ?? ""}:${orgRole ?? ""}`
+    ? `${account.data.user.email ?? account.data.user.display_name ?? ""}:${account.data.current_org_id ?? ""}:${orgRole ?? ""}`
     : "";
-  const prevAccountKeyRef = useRef(accountKey);
+  const prevAccountKeyRef = useRef(saved?.accountKey ?? accountKey);
 
   useEffect(() => {
     const prev = prevAccountKeyRef.current;
-    prevAccountKeyRef.current = accountKey;
+    if (accountKey) prevAccountKeyRef.current = accountKey;
     if (prev && accountKey && prev !== accountKey) {
       setSessionId("");
       setInput("");
@@ -157,6 +169,15 @@ export default function AgentChatbot() {
       prevMsgs.map((m) => (m.id === "welcome" ? { ...m, text: welcomeText } : m)),
     );
   }, [accountKey, welcomeText]);
+
+  useEffect(() => {
+    if (!accountKey) return;
+    try {
+      sessionStorage.setItem(CHAT_STORE, JSON.stringify({ accountKey, sessionId, messages }));
+    } catch {
+      /* 저장할 수 없으면 새로고침 때 비워질 뿐이다 */
+    }
+  }, [accountKey, sessionId, messages]);
 
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
