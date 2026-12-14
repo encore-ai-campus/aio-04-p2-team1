@@ -12,7 +12,7 @@
   동시 기동은 `pg_advisory_lock`으로 DDL을 직렬화한다.
 - 이후 도메인 스키마 변경은 `store/migrations.py`의
   `MigrationStoreMixin`에 `_run_migration` 스텝으로 등록하고
-  `Store._apply_schema_migrations`에서 호출한다(현재 foundation은 스텝 없음).
+  `Store._apply_schema_migrations`에서 호출한다(현재 1~38번 스텝이 등록돼 있다).
 
 ## 개발용 시드
 
@@ -45,7 +45,7 @@ store.close()
 ```
 
 커넥터 등록은 API 경로를 쓴다 — `POST /api/v1/connector-enrollments`
-(Idempotency-Key 필요, operator+)로 토큰을 받아 `POST /api/v1/connectors/enroll`에
+(operator+, 비밀 발급 경로라 Idempotency-Key 비적용)로 토큰을 받아 `POST /api/v1/connectors/enroll`에
 소비시킨다. 토큰·credential 원문은 발급 응답에 1회만 나타난다.
 
 ## 환경 변수

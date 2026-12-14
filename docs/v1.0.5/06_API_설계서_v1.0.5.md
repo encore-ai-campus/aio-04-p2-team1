@@ -11,7 +11,7 @@ v1.0.1 문서는 spec 006까지의 API 기준이었다. 이 문서는 현재 코
 
 spec 009 이후 §8에 로컬 PC 수집기 채널(`GET /connectors/self/config`, `GET`·`PUT /collector-config`, `POST /connectors/self/status`, self-enroll)이 추가됐다.
 v1.0.3에서 조직 설치 키(`/install-keys`, enroll 폴백)가 §2에 추가됐다.
-v1.0.4는 수집기 **원클릭 설치 스크립트** `/collector/installer`(operator+, 조직 install key 내장)와 **디바이스 코드 등록**(`/collector/device/start·verify·token`)을 추가했다(§2).
+v1.0.4는 수집기 **원클릭 설치 스크립트** `/collector/installer`(당시 operator+, 조직 install key 내장 — 현재는 조직 멤버 viewer+·key 미내장, §2)와 **디바이스 코드 등록**(`/collector/device/start·verify·token`)을 추가했다(§2).
 v1.0.5는 **Agent Runtime**(spec 012) API를 §10에 추가했다 — 에이전트 정의·도구·세션 메모리·런(run)·RAG 코퍼스·faithfulness 평가·사용자 피드백(`routers/runtime/` 패키지).
 
 이번 개정(2026-12-10)에서 `/collector/installer`는 install key 내장을 중단하고 device-code enrollment를 사용하도록 바뀌었다. 또한 v1.0.4~v1.0.5 문서가 누락했던 기구현 표면을 코드 기준으로 보충했다: **스킬 액션 큐**(§11, `routers/skill_actions.py`), **로컬 스킬 매니저**(spec 010, §12, `routers/local_skills.py`), **토큰 사용량 HUD**(spec 011, §13, `routers/usage_hud.py`), **대화 턴 수집**(§6.1, `routers/conversation_ingest.py`), **스킬 리뷰·거버넌스 조회**(§3.1, `routers/assets.py`의 review-evidence·review·review-links·content·skill-candidates). 또한 스킬 install 계열의 현재 게이트(`skill-registration-v2` 승인 증거 + `AGENTCENTER_SKILL_PUBLICATION_V2` opt-in + 경로별 fail-closed 차단, §1.3)를 명시한다.
@@ -80,10 +80,10 @@ v1.0.5는 **Agent Runtime**(spec 012) API를 §10에 추가했다 — 에이전�
 | POST | `/install-keys` | operator+ | `{label?, ttl_days?, max_uses?}` → 201 `{install_key_id, label, key, expires_at, max_uses, created_at}`. `key`는 `acik_`+token_urlsafe(32) 평문 — **응답 1회만**, DB는 SHA-256 해시. `ttl_days` 생략/null=무기한(상한 3650일), `max_uses` 생략/null=무제한(상한 100000), bool·float·문자열은 422 |
 | GET | `/install-keys` | operator+ | → `{items[]}` — key_hash 제외 목록(`id,label,created_by,created_at,expires_at,revoked_at,last_used_at,use_count,max_uses`) |
 | POST | `/install-keys/{key_id}/revoke` | operator+ | 키 폐기 → `{install_key}`. 이후 enroll은 401. 타 조직/미존재 404 |
-| POST | `/collector/installer` | operator+ (세션/API 키, 조직당 30회/시간) | `{os: "macos"\|"windows"\|"linux", arch?: "x64"\|"arm"}` → 설치 스크립트 본문(macOS `.command`, Windows `.cmd`, Linux `.sh`). 스크립트에는 install key를 넣지 않는다 — 실행 시 `enroll --device`가 `/collector/device/start`를 호출해 승인 URL과 user code를 출력하고, operator가 `/collector/device/verify`로 승인하면 `/collector/device/token` 폴링이 credential을 받는다. 헤더: `Content-Disposition`, `X-AgentCenter-Filename`, `Cache-Control: no-store`. `base_url`·플랫폼 에셋 URL만 검증(422). 스크립트는 enrollment 성공 후 OS별 수집기 `collector.toml`의 최상위 `base_url`을 생성·갱신하며 기존 비`base_url` 설정과 TOML 테이블은 보존한다. 승인 실패 시 기존 서버 설정을 바꾸지 않는다. 성공 다운로드는 감사 `collector_installer_downloaded`에 기록한다. |
+| POST | `/collector/installer` | 조직 멤버 viewer+ (세션/API 키, 조직당 30회/시간) — member-self-install-v1(2026-12-14) | `{os: "macos"\|"windows"\|"linux", arch?: "x64"\|"arm"}` → 설치 스크립트 본문(macOS `.command`, Windows `.cmd`, Linux `.sh`). 스크립트에는 install key를 넣지 않는다 — 실행 시 `enroll --device`가 `/collector/device/start`를 호출해 승인 URL과 user code를 출력하고, 조직 멤버가 `/collector/device/verify`로 승인하면 `/collector/device/token` 폴링이 credential을 받는다. 헤더: `Content-Disposition`, `X-AgentCenter-Filename`, `Cache-Control: no-store`. `base_url`·플랫폼 에셋 URL만 검증(422). 스크립트는 enrollment 성공 후 OS별 수집기 `collector.toml`의 최상위 `base_url`을 생성·갱신하며 기존 비`base_url` 설정과 TOML 테이블은 보존한다. 승인 실패 시 기존 서버 설정을 바꾸지 않는다. 성공 다운로드는 감사 `collector_installer_downloaded`에 기록한다. |
 | POST | `/collector/device/start` | **공개(무인증, IP 30/분)** | `{machine:{name,os}, fingerprint?}` → 201 `{device_code, user_code, verification_uri, expires_at, interval:5}`. TTL 600초, user_code `XXXX-XXXX`(혼동 문자 제외), device_code는 43자 URL-safe. |
-| GET | `/collector/device/verify?code=` | operator+ (세션/API 키) | 코드 상태·기기명·OS·만료 → 200, 미존재 404. |
-| POST | `/collector/device/verify` | operator+ (세션/API 키) | `{user_code}` → 200 `{status:"approved",...}`. 조직·승인자가 바인딩됨. 404/409(이미 처리)/410(만료). |
+| GET | `/collector/device/verify?code=` | 조직 멤버 viewer+ (세션/API 키) | 코드 상태·기기명·OS·만료 → 200, 미존재 404. |
+| POST | `/collector/device/verify` | 조직 멤버 viewer+ (세션/API 키, 승인 시도 IP 30/분) | `{user_code}` → 200 `{status:"approved",...}`. 조직·승인자가 바인딩됨. 등록 토큰 발급(`POST /connector-enrollments`)은 operator+ 유지. 404/409(이미 처리)/410(만료). |
 | POST | `/collector/device/token` | **공개(무인증, 실패 폴 60/분)** | `{device_code, credential?}` → 202 `{status:"pending"}` 또는 200 `{status:"approved", connector_id, machine_id, organization_id, recovery_epoch, credential?}`. `credential`(클라이언트 생성 `ac_`+20~64자)을 보내면 응답에서 생략되고, 소비된 코드도 같은 credential이면 ids를 200으로 멱등 재생한다(해시 일치, 응답 유실 복구). 불일치·무효·만료 400 `device_invalid`, 형식 오류 422. 같은 fingerprint의 기존 머신 소유자와 승인자가 다르면 422 `validation_failed`(`details.field=machine.fingerprint`)를 반환하고 소비 트랜잭션은 롤백된다 — 수집기는 만료까지 재폴링하지 않고 즉시 실패한다. 소유자가 아직 비어 있는 레거시 머신은 승인자를 소유자로 기록한 뒤 재사용한다. |
 | POST | `/connectors/{connector_id}/revoke` | operator+ + Idempotency-Key | credential 철회 → `{connector_id, revoked, revoked_at}`. 재호출 200 수렴 |
 
@@ -147,15 +147,15 @@ v1.0.5는 **Agent Runtime**(spec 012) API를 §10에 추가했다 — 에이전�
 
 | Method | 경로 | 권한·멱등 | 계약 |
 |---|---|---|---|
-| POST | `/operations` | operator+ + Idempotency-Key | `{action, asset_version_id, expected_snapshot_id, targets[], merge_proposal_id?}` → 201 planned + `plan_hash` + `version` + `targets[]`. action은 `install`/`remove`/`enable`/`disable`/`disconnect`/`merge_apply` |
+| POST | `/operations` | 조직 멤버(viewer+) + Idempotency-Key — skill-ops-authz-v2: 소유권·역할 무관, 대상 머신의 조직 멤버십만 검사 | `{action, asset_version_id, expected_snapshot_id, targets[], merge_proposal_id?}` → 201 planned + `plan_hash` + `version` + `targets[]`. action은 `install`/`remove`/`enable`/`disable`/`disconnect`/`merge_apply` |
 | GET | `/operations` | viewer+ | `?status&action&machine_id&project_id&cursor&limit` |
 | GET | `/operations/{operation_id}` | viewer+ | operation + targets + scan + approvals + 대상별 result |
 | POST | `/operations/{id}/scan` | operator+ + Idempotency-Key | planned → scanning, 대상 분석 job → 202 |
 | POST | `/operations/{id}/approval-requests` | operator+ + Idempotency-Key | `{purpose=apply/rollback, plan_hash}` → 201/200 pending approval. 검사 통과·계획 고정 필요 |
-| POST | `/operations/{id}/apply` | operator+ + Idempotency-Key | `{approval_id?, plan_hash, expected_version 필수}` → 202 applying. 유효 승인·capability·snapshot 재검사 |
-| POST | `/operations/{id}/cancel` | operator+ + Idempotency-Key | → cancelled 또는 실제 상태 반환 |
-| POST | `/operations/{id}/rollback` | operator+ + Idempotency-Key | `{mode=prepare/execute, approval_id?, plan_hash?, expected_version?}`. prepare는 purpose=rollback 승인 생성(외부 쓰기 없음), execute는 별도 승인 검증 후 복원 command 발행 → 202 rollback_pending |
-| POST | `/operations/{id}/retry` | operator+ + Idempotency-Key | failed/partial/cancelled/blocked 작업의 재시도 → `parent_operation_id`를 가진 **새 planned operation 201** — 원 작업·승인 기록은 불변 |
+| POST | `/operations/{id}/apply` | 조직 멤버(viewer+) + Idempotency-Key — v2: 소유권 검사 없음 | `{approval_id?, plan_hash, expected_version 필수}` → 202 applying. 유효 승인·capability·snapshot 재검사 |
+| POST | `/operations/{id}/cancel` | 조직 멤버(viewer+) + Idempotency-Key — v2: 소유권 검사 없음 | → cancelled 또는 실제 상태 반환 |
+| POST | `/operations/{id}/rollback` | 조직 멤버(viewer+) + Idempotency-Key — v2: 소유권 검사 없음 | `{mode=prepare/execute, approval_id?, plan_hash?, expected_version?}`. prepare는 purpose=rollback 승인 생성(외부 쓰기 없음), execute는 별도 승인 검증 후 복원 command 발행 → 202 rollback_pending |
+| POST | `/operations/{id}/retry` | 조직 멤버(viewer+) + Idempotency-Key — v2: 소유권 검사 없음 | failed/partial/cancelled/blocked 작업의 재시도 → `parent_operation_id`를 가진 **새 planned operation 201** — 원 작업·승인 기록은 불변 |
 | POST | `/approvals/{approval_id}/decisions` | **approver+** + Idempotency-Key | `{decision: approve/reject, plan_hash, expected_version}` → 200. 승인 CAS는 `decision='pending'` 조건 UPDATE |
 
 operation 상태: planned/scanning/awaiting_approval/applying/verifying/completed/blocked/failed/rollback_pending/rolled_back/partial/cancelled. 승인 상태: pending/approved/rejected/expired/invalidated — 계획 변경 시 승인 무효화 후 새 operation.
@@ -250,7 +250,7 @@ skillRadar에서 파생된 머신 측 스킬 액션 큐는 §11, radar↔자산 
 
 구현 위치: `routers/collector_config.py`, `routers/collector_status.py`,
 `services/collector_config.py`, `store/collector_config.py`·
-`store/connector_status.py`. 개인PC 통합 수집기(`connector/pc_collector.py`)가
+`store/connector_status.py`. Rust 수집기 `agentcenter-collector`가
 사용하는 서버↔수집기 전용 채널이다. self-enroll 확장은 §2 표를 참조한다.
 
 | Method | 경로 | 권한 | 계약 |
@@ -264,14 +264,14 @@ config 문서 스키마: `{min_agent_version, sources:{claude,codex,gemini,devin
 
 status 본문 스키마: `{agent_version, sources:{<tool>:{state,sessions,last_error}}, skill_actions:{pending,running,last_error}, host_label}`. sources 키는 알려진 5종만 저장, `state`는 `active|disabled|error|unknown` 외 값 `unknown` 정규화, `sessions`는 int≥0 또는 null(null 유지 — 0 변환 금지), 문자열 필드 ≤256자. `reported_at`은 서버 수신 시각으로 기록 — 클라이언트 주장 시각은 무시(heartbeat와 동일 원칙). 머신 상세/목록의 `collector_status`·`staleness`(fresh <10분, stale <1시간, 그 외/미보고 none)는 `collector_status_at` 기준으로 계산된다.
 
-수집기 측(`connector/pc_config.py`의 `PcConfigClient`)은 `AGENTCENTER_PC_CONFIG_SECONDS`(기본 300초)마다 self/config를 폴링하고 로컬 스키마로 재검증한 뒤 `state/pc-config.json`에 영속화한다 — 서버 불능 시 마지막 정상본으로 계속 동작(fail-safe)하고, version 증가 감지 시 소스 스레드·주기를 hot-reload한다. `AGENTCENTER_CONFIG_DISABLED=1`이면 채널을 완전히 비활성화한다.
+수집기 측(`v2/collector`의 `ac-config`/`ac-daemon`)은 주기적으로 self/config를 폴링하고 로컬 스키마로 재검증·클램프한 뒤 영속화한다 — 서버 불능 시 마지막 정상본으로 계속 동작(fail-safe)하고, version 증가 감지 시 소스·주기를 hot-reload한다.
 
 ## 9. 비기능·검수 메모
 
 - 권한·테넌트 필터는 목록·상세·SSE·artifact 다운로드·job 결과에 동일 적용. `GET /artifacts/{artifact_id}`와 `/artifacts/{artifact_id}/content`는 viewer+ 조직 scope 하에 sha256 검증된 blob만 반환(공개 직접 URL 없음).
 - 커넥터 credential은 `revoked_at IS NULL` 조건으로 조회 — revoke 즉시 인증 차단. 쓰기 경로(claim/authorize-write/results)는 철회 시 409 `connector_revoked`. 커넥터 전용 self 경로(§6.1·§8·§11·§12·§13)는 `_connector_caller`가 credential을 요구하며 철회된 credential은 401, 조직 멤버 세션은 인정하지 않는다.
 - 본문 상한 1MiB(`_RequestBodyLimitMiddleware`, Content-Length 선검사+스트림 계수 — 중복 Content-Length 값이 서로 다르면 smuggling 차단을 위해 거부), 레이트 리밋·목록 상한은 `Settings`로 관리. 커서 디코드 상한은 `_MAX_CURSOR_LEN=4096`, 파트당 512자·최대 8파트. 엔드포인트 전용으로 더 촘촘한 본문 상한이 있는 경로: collector self/status 64KB, usage/report·usage/prefs 256KB, review-evidence 16KB, review-links 8KB.
-- 인증 레이트리밋은 인메모리 버킷: enroll 실패 시도 IP당 30회/분, device/start IP당 30회/분, device/token 실패 폴링 IP당 60회/분, collector/installer 조직당 30회/시간, connector ingest 커넥터당 `observability_batch_per_minute`(기본 600/분). 모두 단일 프로세스 기준이다.
+- 인증 레이트리밋은 인메모리 버킷: enroll 실패 시도 IP당 30회/분, device/start IP당 30회/분, device/token 실패 폴링 IP당 60회/분, device/verify 승인 시도 IP당 30회/분, collector/installer 조직당 30회/시간, connector ingest 커넥터당 `observability_batch_per_minute`(기본 600/분). 모두 단일 프로세스 기준이다.
 - `/health/live`·`/health/ready`는 인증 예외 경로. ready는 DB/schema 준비만 최소 `{status, uptime_seconds}`로 반환하고 실패 시 503.
 - OpenAPI는 non-release 모드에서 `/docs`,`/openapi.json` 제공 — release에서는 비활성화. release 모드는 PostgreSQL DSN이 필수이며(`AGENTCENTER_MODE=release`에서 SQLite면 기동 중단 fail-fast), `AGENTCENTER_ENV=production|prod|ops`인데 mode가 release가 아니어도 기동이 중단된다.
 - 모든 응답에 최소 보안 헤더(`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`)를 붙이고, 1KB 이상 응답은 gzip 압축한다(GZipMiddleware).
@@ -290,10 +290,14 @@ corpus·feedback), `src/agentcenter/runtime/`(service·engine·tools·
 rag·memory), 스토어는 `store/runtime_domain/` 패키지. 계약 원문은
 `specs/012-agent-runtime/contracts/runtime-api.md`다.
 
-공통 규약(§1)이 그대로 적용된다 — GET은 viewer+, 변경는 operator+, 모든
-조직 데이터는 `scope.org_id`로 스코프(본문의 org_id는 신뢰하지 않음), 변경
-POST/PATCH/DELETE는 `Idempotency-Key` 필수, 목록은 `?limit&cursor` keyset
-(`{items, next_cursor}`). 조직 밖 자원은 404로 존재를 숨긴다.
+공통 규약(§1)이 적용된다 — GET은 viewer+지만 런타임 세션·run·피드백은
+operator 외 생성자 본인 범위로 제한된다. 변경은 대부분 operator+지만 run
+생성과 피드백 기록은 viewer+에서 도구·소유권 조건으로 허용된다. 모든 조직
+데이터는 `scope.org_id`로 스코프(본문의 org_id는 신뢰하지 않음), 변경
+POST/PATCH/DELETE는 대부분 `Idempotency-Key` 필수다 — 피드백 upsert와
+`conversation-agents/ensure`는 예외다. 목록은 기본적으로 `?limit&cursor`
+keyset(`{items, next_cursor}`)을 쓰지만 일부 런타임 뷰는 커서를 아직 제공하지
+않고 `next_cursor:null`을 반환한다. 조직 밖 자원은 404로 존재를 숨긴다.
 
 ### 10.1 에이전트 정의
 
@@ -327,8 +331,9 @@ JSON(선택 — 없으면 선형 tool-loop). 있으면 llm/tool/condition/approv
 | Method | 경로 | 권한·멱등 | 계약 |
 |---|---|---|---|
 | POST | `/runtime/sessions` | operator+ + Idempotency-Key | `{agent_id, title?}` → 201 세션. 타 조직 agent_id는 404. 감사 `runtime_session_created` |
-| GET | `/runtime/sessions` | viewer+ | `?agent_id&cursor&limit` → `{items, next_cursor}` |
-| GET | `/runtime/sessions/{session_id}/messages` | viewer+ | 세션 메시지(`seq` ASC) → `{items, next_cursor}`. 세션 미존재 404 |
+| GET | `/runtime/sessions` | viewer+ | `?agent_id&cursor&limit` → `{items, next_cursor}`. operator 외에는 `created_by`가 본인 principal인 세션만 반환 |
+| GET | `/runtime/sessions/{session_id}/messages` | viewer+ | 세션 메시지(`seq` ASC) → `{items, next_cursor}`. operator 외에는 본인 생성 세션만 조회할 수 있고 그 외는 404. 마지막 최종 assistant 답변에는 조건을 만족하는 저장 `skill_cards` 스냅샷과 인용 정보가 붙는다 |
+| GET | `/runtime/sessions/{session_id}/events` | viewer+ | 세션 메시지에 연결된 run들의 노드·도구 이벤트를 합쳐 반환 — `{items, next_cursor:null}`. operator 외에는 본인 생성 세션만 조회 |
 
 런타임 세션(`runtime_sessions`)은 관측용 `agent_sessions`(§6.2)와 별개다.
 
@@ -336,12 +341,15 @@ JSON(선택 — 없으면 선형 tool-loop). 있으면 llm/tool/condition/approv
 
 | Method | 경로 | 권한·멱등 | 계약 |
 |---|---|---|---|
+| GET | `/runtime/runs` | viewer+ | `?status&session_id&limit` → `{items, next_cursor:null}`. 런타임 origin run만 반환하고 operator 외에는 본인 생성 run만 보인다 |
 | POST | `/runtime/runs` | viewer+(에이전트별 최소 역할, 아래) + Idempotency-Key | `{agent_id, task(1~50000자), session_id?}` → **202** `{run_id, session_id, status}`(+ `agent_id:"auto"`이면 `route:{route, method}`). agent·session 존재·스코프 확인, 세션 미지정 시 새 세션 생성. job은 `kind='runtime_run'`으로 워커에 접수. 감사 `runtime_run_started`(auto면 route·method 포함). **시작 권한(SV08-2, `runtime/tool_policy.may_start`):** 에이전트가 가진 도구의 최소 역할 중 가장 높은 것을 요구한다 — 본인 범위 도구(`conversation_*_own`, `monitor_*_own`)는 viewer, 조직 범위 도구(`conversation_*_admin`, `monitor_*_admin`)·`rag_search`·기타 도구는 operator(미등록 도구는 operator). viewer는 내장 본인용 에이전트("Conversation Assistant"·"Monitoring Assistant")만 시작하고, 사용자 신원이 필요한 도구를 가진 에이전트는 로그인 세션에서만 시작한다(API 키 불가). 거부는 403. **자동 선택(SV08-3, `agent_id:"auto"`):** 호출자가 시작할 수 있는 후보(본인 범위 먼저: 개인 대화 `conversation_own` → 본인 관제 `monitoring_own` → 조직 관제 `monitoring_org` → 조직 대화 `conversation_org` 순, SV09-M1) 중에서 서버가 고른다 — 후보 1개면 모델 호출 없이 선택(`method:"single"`), 2개 이상이면 분류 모델(질문은 `wrap_untrusted`·2000자 제한, 모델 순서 `runtime_router_model` > `llm_model` > 후보 에이전트 모델, 출력 상한 1024토큰 — 추론형 모델의 보이지 않는 추론 토큰도 상한에 포함되기 때문, 재시도 1회)로 고르고 실패·비정상 출력은 가장 좁은 후보(`method:"fallback"`). 후보가 없으면 409 `no_routable_agent`. **자동 준비:** 라우팅 대상 기본 제공 에이전트(대화 2종·관제 2종) 중 조직에 **없는 것이 있고** 호출자가 로그인 세션 또는 operator면 서버가 한 번 준비(`ensure_builtin_agents`, 멱등·기존 설정 덮어쓰지 않음·꺼 둔 에이전트는 있는 것으로 봄, 감사 `conversation_agents_auto_ensured`·`details.missing`)한 뒤 다시 고른다. 같은 이름의 다른 설정이 있으면 덮어쓰지 않고 기존 후보로 진행(후보가 없으면 409). 선택된 `agent_id`는 `runs.runtime_agent_id`에 저장되어 워커가 그 에이전트로 실행한다(세션의 시작 에이전트와 달라도 된다). **SV08-4(D32):** `task`에 프롬프트 인젝션 패턴이 있으면 **막지 않고** 응답에 `injection:{source:"user_input", patterns:[패턴 이름]}`을 붙이고 감사 `runtime_injection_detected`(source·patterns·run_id·session_id·agent_id)를 남긴다. 원문은 응답·감사에 넣지 않는다. 탐지가 없으면 `injection` 키가 없다 |
-| GET | `/runtime/runs/{run_id}` | viewer+ | run 행(상태·usage·step 결과). 타 조직 404 |
+| GET | `/runtime/runs/{run_id}` | viewer+(실행 생성자 또는 operator) | run 행(상태·usage·step 결과). 타 조직·타 생성자 404 |
 | GET | `/runtime/runs/{run_id}/stream` | viewer+(실행 생성자 또는 operator) | SSE(SV06-S1-a). 프레임 `progress{code,label,step}`(서버 고정 진행 문구 — 모델 출력·도구 인자를 담지 않음)·`done{run_id,status,answer,error_code}`·`error{code}`(스트림 시간 초과). `id:`=events.receive_cursor라 `Last-Event-ID`로 이어받는다. 승인 대기(`waiting_approval`)에서는 닫고 재개 뒤 다시 연결. `done.answer`가 화면의 권위 있는 값(답변 조각 delta는 보류 D31). 그 외 사용자는 404. 감사에는 run_id만 기록 |
+| GET | `/runtime/runs/{run_id}/skill-cards` | viewer+(실행 생성자 또는 operator) | 완료된 run에 저장된 assistant skill 카드 스냅샷을 요청자 기준으로 다시 필터해 반환 — `{run_id,status,skill_cards,structured_contracts}`. 타 생성자 404 |
+| GET | `/runtime/skill-cards/install-status/{consent_id}` | viewer+(로그인 사용자 본인 동의만) | 개인 설치 동의 1건의 현재 상태를 읽기 전용으로 반환 — `{contract,snapshot:false,card}`. 동의자 본인이 아니면 404. 모델 호출·작업 생성·apply를 하지 않는다 |
 | GET | `/runtime/conversation-agents` | viewer+ | `{own, admin, monitor, monitor_admin, assistant, can_prepare, personal_available}` — 본인용(`own`·`monitor`)과 단일 챗봇(`assistant`) id는 모든 역할, 조직용(`admin`·`monitor_admin`) id는 operator에게만. API 키는 `personal_available:false`(D11) |
 | POST | `/runtime/conversation-agents/ensure` | operator+ | 내장 도우미 네 종(대화·관제 각각 본인용·조직용)과 단일 챗봇 `AgentCenter Assistant`를 조직에 멱등 준비 → 200 `{own, admin, monitor, monitor_admin, assistant}`. 같은 이름의 기존 설정이 다르면 409 `agent_conflict`(덮어쓰지 않음). 모델은 `llm_model` 또는 기본 `claude-haiku-5-5`. 감사 `conversation_agents_ensured` |
-| GET | `/runtime/runs/{run_id}/events` | viewer+ | run의 step 이벤트 — 관측 `events` 테이블과 동일 스키마, `receive_cursor` DESC keyset(`?cursor=<receive_cursor 정수>`). 항목은 `_event_view` 직렬화 |
+| GET | `/runtime/runs/{run_id}/events` | viewer+(실행 생성자 또는 operator) | run의 step 이벤트 — 관측 `events` 테이블과 동일 스키마, `receive_cursor` DESC keyset(`?cursor=<receive_cursor 정수>`). 항목은 `_event_view` 직렬화. 타 생성자 404 |
 | POST | `/runtime/runs/{run_id}/cancel` | operator+ + Idempotency-Key | → 200 run 행(상태 충돌은 service 예외 매핑). 감사 `runtime_run_cancelled` |
 | POST | `/runtime/runs/{run_id}/resume` | operator+ + Idempotency-Key | 대기가 풀린 run 재개 → 200. 감사 `runtime_run_resumed` |
 | POST | `/runtime/runs/{run_id}/evaluate` | operator+ + Idempotency-Key | faithfulness 채점. run 이벤트 payload·tool 메시지에서 answer/context를 best-effort 수집해 `judge.faithfulness_score`(claims=[answer], context) 호출 → 200 `{run_id, score, supported_lines, unsupported_lines, reason}`. 최종 답변 없으면 422, judge 모델 미설정 503 `llm_not_configured`, judge 실패·무점수 502 `judge_failed`(신뢰도 낮음을 reason이 아니라 score=None 경로로 보고). 응답에 `rubric`(멀티루브릭: `criteria{correctness,completeness,clarity,format_compliance}`, `weighted_score`, `passed`, `weakest`, `feedback`, `critical_fail`)을 함께 반환 — 가중치(0.4/0.25/0.2/0.15)와 과락(correctness<7)은 서버 코드에서 결정적으로 계산하며, rubric 실패는 `rubric:{error}`로만 보고한다. 감사 `runtime_run_evaluated` |
@@ -392,7 +400,7 @@ latency_ms}`, `runtime.error` `{step, code, message}`, 최종 답변은
 
 | Method | 경로 | 권한·멱등 | 계약 |
 |---|---|---|---|
-| POST | `/runtime/runs/{run_id}/feedback` | viewer+ | `{rating(1\|-1), message_id?, reason?, comment?, latency_ms?}` → 200 `runtime_feedback` 행. 동일 `(org, run_id, message_id)` 재전송은 upsert(중복 클릭 안전 — Idempotency-Key 불필요). rating이 1/-1 아니면 422, run 미존재·타 조직 404. 감사 `runtime_feedback_recorded` |
+| POST | `/runtime/runs/{run_id}/feedback` | viewer+(실행 생성자 또는 operator) | `{rating(1\|-1), message_id?, reason?, comment?, latency_ms?}` → 200 `runtime_feedback` 행. 동일 `(org, run_id, message_id)` 재전송은 upsert(중복 클릭 안전 — Idempotency-Key 불필요). rating이 1/-1 아니면 422, run 미존재·타 조직·타 생성자 404. 감사 `runtime_feedback_recorded` |
 | GET | `/runtime/feedback` | operator+ | `?run_id&rating&limit` → `{items, next_cursor: null}`. 커서 페이지네이션은 v2 |
 
 ### 10.7 감사 이벤트
@@ -420,10 +428,10 @@ commands(§5.2)의 operation_target UNIQUE·fencing·write_grant가 필요한 �
 | Method | 경로 | 권한·멱등 | 계약 |
 |---|---|---|---|
 | GET | `/radar/skill-targets` | viewer+ | 액션 수신 가능 머신(유효·미철회 커넥터 바인딩) → `{items:[{machine_id, connector_id, name, os, last_seen_at}]}` |
-| POST | `/radar/repos/{full_name:path}/skill-actions` | operator+ + Idempotency-Key | `{action: install\|delete\|scan, machine_id, commit_sha?}` → 201 액션 행. repo 이름은 세그먼트 규칙 검증(최대 3세그먼트, `.`/`..` 금지, ≤200자) + radar 수집 repo만 대상(아니면 404). `skills_dir`은 더 이상 받지 않음(비어있지 않은 값은 422 — 설치 경로는 커넥터 로컬 설정만 따른다). `commit_sha`는 install 전용 4~40자 hex 핀. 대상 머신에 유효 커넥터가 없으면 409 `no_connector`. 같은 (machine, repo, action)의 queued/running 행이 있으면 409(부분 UNIQUE 인덱스가 경합까지 원자 차단). install은 §1.3으로 항상 403. 감사 `skill_action_created` |
+| POST | `/radar/repos/{full_name:path}/skill-actions` | 조직 멤버(viewer+) + Idempotency-Key — skill-ops-authz-v2: 역할·소유권 무관, 대상 머신의 조직 멤버십만 검사 | `{action: install\|delete\|scan, machine_id, commit_sha?}` → 201 액션 행. repo 이름은 세그먼트 규칙 검증(최대 3세그먼트, `.`/`..` 금지, ≤200자) + radar 수집 repo만 대상(아니면 404). `skills_dir`은 더 이상 받지 않음(비어있지 않은 값은 422 — 설치 경로는 커넥터 로컬 설정만 따른다). `commit_sha`는 install 전용 4~40자 hex 핀. 대상 머신에 유효 커넥터가 없으면 409 `no_connector`. 같은 (machine, repo, action)의 queued/running 행이 있으면 409(부분 UNIQUE 인덱스가 경합까지 원자 차단). install은 §1.3으로 항상 403. 감사 `skill_action_created` |
 | GET | `/radar/skill-actions` | viewer+ | `?repo_full_name&machine_id&status(queued/running/succeeded/failed/cancelled)&limit` → `{items[]}`. 잘못된 status는 422 |
 | GET | `/radar/skill-actions/{action_id}` | viewer+ | 단건 상세 — `result`(result_json 파싱, scan findings 포함)까지 반환. 타 조직 404 |
-| POST | `/radar/skill-actions/{action_id}/cancel` | operator+ + Idempotency-Key | queued만 취소 → 200. 아니면 409. 감사 `skill_action_cancelled` |
+| POST | `/radar/skill-actions/{action_id}/cancel` | 조직 멤버(viewer+) + Idempotency-Key — v2: 소유권 검사 없음 | queued만 취소 → 200. 아니면 409. 감사 `skill_action_cancelled` |
 
 액션 행 직렬화: `{id, repo_full_name, action, machine_id, connector_id, params, status, error, created_at, updated_at, claimed_at, finished_at}` — 조직 응답에는 `claim_token`을 넣지 않는다(fencing 토큰은 커넥터 전용). result details의 로컬 절대경로(`/…`, `~…`, `C:\…`)는 서버가 basename으로 정규화해 viewer에게 머신 로컬 경로가 노출되지 않게 한다.
 
@@ -457,11 +465,24 @@ op 직렬화에는 서버 계산 필드가 붙는다: `inventory_state`(pending/
 | Method | 경로 | 권한 | 계약 |
 |---|---|---|---|
 | GET | `/skills` | viewer+ | `?q&source&enabled(true/false/all)&machine_id&user_id&email` → `{sources[], items[], ops_pending}` — 소스별 요약(machine_name·reachable·skill_count·disabled_count·synced_at) + 스킬 행(allowed_tools/frontmatter 파싱본, 최대 1000건) + pending op 수. 잘못된 enabled 값은 422. `user_id`/`email` 소유자 필터는 user_id 우선(빈 값은 미필터), 현재 조직 active 사용자만 허용 — 불명·조직 외 404, 이메일 모호 409, 소유자 없는 머신은 제외 |
-| GET | `/skills/history` | **operator+** | `?machine_id&limit(1~50, 기본 20)&cursor` → op 이력 `{items, next_cursor, observation:"stored_operation_results_not_live_filesystem", service_catalog_eligible:false}` — payload/result는 화이트리스트 필드만 노출하고, execution_receipt·receipt_state·manual_review_required·복구용 `recovery_status_request`/`reconciliation_request_template` 템플릿을 포함한다. **저장된 결과 기록이지 라이브 파일시스템 상태가 아니다** |
-| POST | `/skills/ops` | **operator+** (read_file 결과에 파일 본문이 실리므로 viewer 미개방) — Idempotency-Key 없음(§1.2) | `{op, machine_id, payload}` → 201 `{op}`. op는 `set_enabled/read_file/write_file/install_git/upload/uninstall/backup/restore/list_backups/recovery_status/reconcile` 11종 — `validate_op_payload`가 op별 스키마 검증(알 수 없는 op·필드 위반 422). machine_id는 같은 조직 머신 필수. install_git/upload는 §1.3으로 403. 감사 `skill_op_created` |
-| GET | `/skills/op/{op_id}` | operator+ | 단건 op 상세 `{op}` — 타 조직 404 |
+| GET | `/skills/history` | 조직 멤버(viewer+) — skill-ops-authz-v2: 멤버 세션은 조직 전체 이력을 본다(메타데이터). 비세션 principal은 operator+ 필요 | `?machine_id&limit(1~50, 기본 20)&cursor` → op 이력 `{items, next_cursor, observation:"stored_operation_results_not_live_filesystem", service_catalog_eligible:false}`. payload/result는 화이트리스트 필드만 노출하고, execution_receipt·receipt_state·manual_review_required·복구용 `recovery_status_request`/`reconciliation_request_template` 템플릿을 포함한다. **저장된 결과 기록이지 라이브 파일시스템 상태가 아니다** |
+| POST | `/skills/ops` | 조직 멤버(viewer+) — skill-ops-authz-v2: 역할·소유권 무관하게 install/delete/enable/disable/backup/restore/reconcile 등 mutation 가능. 단 `read_file/list_backups/recovery_status`는 operator+ 전용. Idempotency-Key 없음(§1.2) | `{op, machine_id, payload}` → 201 `{op}`. op는 `set_enabled/read_file/write_file/install_git/upload/uninstall/backup/restore/list_backups/recovery_status/reconcile` 11종 — `validate_op_payload`가 op별 스키마 검증(알 수 없는 op·필드 위반 422). machine_id는 같은 조직 머신 필수. install_git/upload는 §1.3으로 403. 감사 `skill_op_created` |
+| GET | `/skills/op/{op_id}` | 조직 멤버(viewer+) — v2: 조직 전체 조회, operator 미만은 파일 본문 redaction | 단건 op 상세 `{op}` — 타 조직 404. operator 미만 응답은 파일 본문을 숨긴다: payload의 `content`/`files`를 제거하고 READ_OPS·`read_skill_doc`의 result는 `{}`, 다른 op result의 `content`도 제거한다 |
 
-`services/local_skills.py`에는 읽기 계열(`READ_OPS = read_file/list_backups/recovery_status`)과 쓰기 계열의 구분 상수가 있으나, **현재 라우터는 op 종류와 무관하게 생성·조회 모두 operator+를 요구한다** — viewer 분리는 미구현이다.
+`services/local_skills.py`의 `READ_OPS`는 `read_file/list_backups/recovery_status`다. 이 세 op는 내용·복구 상태가 민감해 생성 권한이 operator+로 제한된다(2026-12-10 결정 유지). 나머지 mutation op은 **skill-ops-authz-v2(2026-12-14)**로 조직 멤버(viewer+)라면 역할·머신 소유권 무관하게 조직 내 모든 머신에 실행할 수 있다 — `machines.owner_user_id`는 표시·필터·감사 맥락 전용이며 권한 판정에 쓰이지 않는다. 거부는 머신 부재·타 조직뿐이고 둘 다 같은 403 `machine_out_of_scope`로 반환해 존재 여부를 구분하지 않으며, 거부 시도는 `machine_scope_denied` 감사 행을 남긴다.
+
+### 12.3 검토 큐·개인 설치 동의·한국어 콘텐츠
+
+| Method | 경로 | 권한 | 계약 |
+|---|---|---|---|
+| GET | `/skills/review-queue` | viewer+ | `?machine_id` → 정적 검사상 검토가 필요하고 아직 결정이 없는 로컬 스킬 `{items,count,truncated,current_rule_set_version}`. 읽기 전용 |
+| POST | `/skills/review-decisions` | operator+ | `{machine_id,source_id,name,package_sha256,rule_set_version,decision:keep\|dismiss}` → 201, 같은 결정 결합 키가 있으면 200 `created:false`. 현재 digest·rule version과 다르면 409 `inspection_changed`. 파일은 바꾸지 않는다. 감사 `skill_inspection_decision_created` |
+| POST | `/skills/personal-installs` | 로그인 세션 viewer+ 조직 멤버 — v2: 머신 소유권 검사 없음, 조직 경계만 강제 | 개인 설치 동의 생성. 서버 스위치 `AGENTCENTER_PERSONAL_SKILL_INSTALL`가 켜져 있어야 하고 `asset_version_id,machine_id,skill_source_id,consent`가 필요하다. 스캔 완료·현재값 일치·허용 소스·라이선스 확인을 검사하고 24시간 단발 동의를 만든다 |
+| GET | `/skills/personal-installs` | viewer+ | 로그인 사용자 본인의 최근 동의와 설치 상태 목록. 세션이 아니면 빈 목록 |
+| GET | `/skills/personal-installs/{consent_id}` | viewer+ | 같은 조직의 동의 상태와 설치 상태 조회 — `valid/used/expired` |
+| POST | `/skills/personal-installs/{consent_id}/operation` | 동의한 로그인 사용자 본인 — v2: 소유권 재유도 없음, 조직 경계만 검사 | 동의를 소비해 install operation과 동의 근거 승인을 만든다 → 201 `{operation_id,approval_id,apply_url,...}`. 실제 적용은 `POST /operations/{id}/apply`로 따로 요청 |
+| POST | `/skills/korean-content/generate` | operator+ | `{machine_id,source_id,name,package_sha256,consent}` → 202. 서버 스위치와 요청별 외부 모델 전송 동의가 필요하고, 수집기 `read_skill_doc` op로 SKILL.md를 읽어 비밀값을 가린 뒤 한국어 설명을 생성한다. high/critical 정보 접근 발견은 거부 |
+| GET | `/skills/korean-content` | viewer+ | `?machine_id&source_id&name` → 저장된 로컬 스킬 한국어 콘텐츠(모델 호출 없음). `model_host`는 operator에게만 보인다 |
 
 ## 13. 토큰 사용량 HUD (spec 011)
 

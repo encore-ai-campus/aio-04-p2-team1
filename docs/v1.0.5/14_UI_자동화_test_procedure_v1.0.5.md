@@ -6,24 +6,26 @@
 | 기준일 | 2026-12-11 |
 | 제품 | agentcenter |
 | 문서 상태 | AS-BUILT — 대상 UI 구현됐으나 브라우저 자동화 절차 미수행 |
-| 테스트 상태 | UI-001~UI-020 전부 **미실행**. vitest(model.test.ts 346건, 21 파일)는 있으나 e2e runner·테스트 코드·`tests/ui/` 없음 |
+| 테스트 상태 | UI-001~UI-020 전부 **미실행**. vitest **591건(63 파일)**은 있으나 실제 브라우저 e2e runner·테스트 코드·`tests/ui/` 없음 |
 
 ## 1. 목적과 준비
 
-13 문서 UI-001~UI-020의 실행 절차다. 대상인 `web/` React SPA는 11개 뷰로 확장됐고
+13 문서 UI-001~UI-020의 실행 절차다. 대상인 `web/` React SPA는 9개 실제 뷰를 가진다.
+`#device`는 인프라 별칭이고 `#runs`는 세션/실행 내역의 실행 모드 별칭이며,
+`#ops`·`#approvals`는 별도 뷰가 아니라 대시보드로 fallback한다.
 SSE 클라이언트(`web/src/hooks/useEventStream.ts`)·API 훅(`web/src/api/hooks.ts`)·
 페이지별 `features/<name>/{api,model,Page}.tsx` 구조가 존재한다.
 
 v1.0.3에서 `web/package.json`에 `test: vitest run`이 추가돼
-`src/features/*/model.test.ts` 11개 파일 256건이 순수 로직을 검증한다
-(`cd web && npm test`, `npm run typecheck`, `npm run build`도 사용 가능).
-v1.0.5에서는 `web/src/features/*/model.test.ts` 전체가 **346건(21 파일)**으로
-증가했다(`cd web && npm test` — `npm run typecheck`, `npm run build`도 사용 가능).
-그러나 Playwright·Cypress 등 **브라우저** 자동화 러너와 e2e 테스트 파일은 없다.
+`src/features/*/model.test.ts` 11개 파일 256건이 순수 로직을 검증했다.
+현재 vitest는 **591건(63 파일)**이며 model 순수 로직뿐 아니라 component/page를
+server-side static markup으로 검사하는 테스트도 포함한다
+(`cd web && npm test` — `npm run typecheck`, `npm run build`도 사용 가능).
+그러나 Playwright·Cypress 등 **실제 브라우저** 자동화 러너와 e2e 테스트 파일은 없다.
 
-따라서 본 문서의 절차는 **미수행 설계**다. 현재 실행 가능한 검증은
-백엔드 pytest(1616건 통과·0 failed·6 skipped)와 `web`의
-`npm test`·`npm run typecheck`·`npm run build`뿐이다.
+따라서 본 문서의 절차는 **미수행 설계**다. 최근 클린 워크트리에서 실행 가능한 검증은
+백엔드 pytest(**3418건 통과·0 failed·10 skipped**)와 `web`의
+`npm test`·`npm run typecheck`·`npm run build`다.
 
 향후 자동화 도입 시 준비물:
 
@@ -55,9 +57,10 @@ v1.0.5에서는 `web/src/features/*/model.test.ts` 전체가 **346건(21 파일)
 
 각 케이스는 현재 미실행이다. 아래는 runner 도입 후 수행할 절차이며
 UI-012~015·019는 `specs/005-agent-observability/ui_scenarios.md`의 행동 계약을 따른다.
-v1.0.3 화면 기준 경로(해시 라우트): 관제센터 `#`, 실행 내역 `#runs`, 세션 `#sessions`,
-실행 분석 `#monitor`, 변경 운영 `#ops`, 인프라 `#infra`,
+현재 화면 기준 경로(해시 라우트): 관제센터 `#`, 세션/실행 내역 `#sessions`(실행 모드 별칭 `#runs`),
+런타임 `#runtime`, 실행 분석 `#monitor`, 인프라 `#infra`(기기 코드 별칭 `#device`),
 활동 로그 `#audit`, 토큰 사용량 `#usage`, 스킬 매니저 `#skills`, Skill Radar `#radar`.
+변경 운영 `#ops`는 라우트 미연결이므로 이를 전제로 한 절차는 blocked로 기록한다.
 
 ### UI-001 로그인·권한 안내 — 미실행
 보호 라우트 진입 시 인증 유도 표시, viewer/approver/operator 각각의 변경 운영(`#ops`) 접근 결과를 확인한다.
@@ -159,7 +162,9 @@ request_id·행위·대상·해시 연결과 키·원문 대화·개인 경로 �
 response_model=null·confirmed_by/last_confirmed_at 표시를 대조한다.
 수동 변경이 실측 Run을 만들지 않고 확인자·시각을 클라이언트가 결정하지 않음을 확인한다.
 (백엔드 계약 자체는 IT-019 통합 테스트로 통과 — `test_manual_agents_lifecycle`)
-v1.0.4 기준 수동 에이전트 등록 **화면은 여전히 미구현** — `manual-agents` API만 존재한다(18 §8).
+현재 실행 분석 상단의 간단한 생성 폼은 machine/model만 입력하고 client/provider/surface를
+`codex`/`openai`/`cli`로 고정해 `POST /api/v1/manual-agents`를 보낸다. PATCH 수정 화면과
+ChatGPT/Gemini 웹 선택 UI는 없으므로 이 절차의 전체 요구사항은 현재 UI에서 blocked다(18 §3.10, §8).
 
 ## 4. 종료·기록·재검증
 
@@ -169,5 +174,5 @@ v1.0.4 기준 수동 에이전트 등록 **화면은 여전히 미구현** — `
 - 재검증: 결함 수정 후 해당 ID와 연결된 UI 회귀 + 관련 IT(IT-017~019 등) 회귀를 우선 수행한다.
   `web`의 model.ts 변경 시 `npm test`(vitest) 회귀를 함께 수행한다.
 - 정리 실패: 임시 fixture·브라우저 프로필 잔여와 수동 확인 필요 사항을 기록한다.
-- 현재 결과: 전 케이스 미실행, 브라우저 runner 미구축. vitest 346건은 순수 로직 계층으로
+- 현재 결과: 전 케이스 미실행, 브라우저 runner 미구축. vitest **591건(63 파일)**은 순수 로직·정적 렌더링 계층으로
   본 문서 판정과 별도 집계한다. 재개 조건은 §1의 준비물 충족.

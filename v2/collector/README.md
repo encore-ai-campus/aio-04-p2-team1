@@ -1,36 +1,30 @@
-# collector — Rust local collector (v2 수집 경로, macOS first)
+# collector — Rust local collector (v2 수집 경로)
 
 관제센터로 세션/상태 이벤트와 스킬 정보를 보내는 독립 실행 수집기.
-v1 수집 경로는 `connector/`(Python), v2는 이 Rust 워크스페이스 —
-같은 `/api/v1` ingest를 사용하므로 서버·UI는 공용이다.
+agentcenter의 유일한 로컬 수집기이며 서버 `/api/v1` ingest를 사용한다.
 설계 문서: [`docs/localcenter/`](../../docs/localcenter/README.md)
 
-## 구현 순서
+## 지원 플랫폼
 
-1. **macOS** ← 현재
-2. Windows
-3. Linux
+macOS universal, Windows x86_64, Linux x86_64/aarch64를 빌드 대상으로 한다.
+macOS 실환경 수집은 검증됐고, Windows·Linux 실기 E2E는 아직 미검증이다.
 
-## 현재 상태 (Phase 1)
+## 현재 상태
 
 | 영역 | 상태 |
 |---|---|
-| 워크스페이스·CI 골격 | ✅ (CI 워크플로는 후속) |
-| 이벤트 타입·id Python 패리티 | ✅ 골든 테스트 |
-| 로컬/서버 설정 병합·클램프 | ✅ |
+| 워크스페이스 골격 | ✅ |
+| 이벤트 타입·결정적 id | ✅ 골든 테스트 |
+| 로컬/서버 설정 병합·클램프·hot-reload | ✅ |
 | 상태 저장(원자적·손상 백업·락) | ✅ |
-| 자격증명 저장(0600 파일) | ✅ (Keychain 후속) |
+| 자격증명 저장(플랫폼 config dir의 0600 파일) | ✅ (OS 키체인 연동은 후속) |
 | HTTP 클라이언트·재시도·리다이렉트 거부 | ✅ |
-| Claude Code 소스(JSONL→이벤트 diff) | ✅ |
-| opencode 소스(session_v2 SQLite→이벤트 diff) | ✅ |
-| Codex 소스(rollout JSONL) | ✅ (core fields, tool-step pairing 후속) |
-| opencode 소스(session_v2 SQLite→이벤트 diff) | ✅ |
-| Codex 소스(rollout JSONL) | ✅ (core fields, tool-step pairing 후속) |
-| 스킬 인벤토리·경로 jail | ✅ (동기화 루프는 후속) |
-| 스킬 sync 루프(4개 소스) | ✅ |
-| 스킬 op 실행(install/uninstall/upload 등) | ✅ |
-| daemon: poll/heartbeat/status/config hot-reload/단일 인스턴스 | ✅ (poll 주기 변경은 재시작 필요) |
-| macOS launchd / Linux systemd / Windows 작업 스케줄러 | ✅ |
+| 세션 소스(claude/codex/devin/gemini/opencode/goose/crush/omp) | ✅ |
+| 프로세스 스캔·hosthealth·장기 실행 추적·작업 목록 수집 | ✅ |
+| 스킬 인벤토리·경로 jail·inspection | ✅ |
+| 스킬 sync/op 루프(claim→execute→result) | ✅ |
+| daemon: poll/heartbeat/status/config hot-reload/단일 인스턴스 | ✅ |
+| macOS launchd / Linux systemd user / Windows Startup 폴더 | ✅ |
 
 ## 빌드·테스트
 
@@ -42,15 +36,16 @@ cargo test --workspace
 cargo build --release
 ```
 
-현재 테스트: **32 passed**.
+현재 테스트 수는 이 README에 고정하지 않는다. clean checkout에서는 `.gitignore` 규칙(`*credential*`, `*.pem`) 때문에 `crates/ac-platform/src/credential.rs`와 `crates/ac-skills/tests/fixtures/edge-cases/keys.pem`이 저장소에 추적되지 않아 `cargo test --workspace`가 실패한다 — 추적 누락이 수정되기 전까지는 두 파일을 로컬에서 복원해야 한다.
 
 ## 사용
 
 ```bash
-# 1) 등록 (일회용 토큰)
+# 1) 등록 — 브라우저 승인(권장) 또는 일회용 토큰/install key
+agentcenter-collector enroll --url https://agentcenter.example.com --device
 agentcenter-collector enroll --url https://agentcenter.example.com --token <token>
 
-# 2) 설정 파일 (선택)
+# 2) 설정 파일 (선택, macOS 경로 예시)
 mkdir -p "$HOME/Library/Application Support/agentcenter"
 cat > "$HOME/Library/Application Support/agentcenter/collector.toml" <<'TOML'
 base_url = "https://agentcenter.example.com"
@@ -65,14 +60,14 @@ agentcenter-collector run
 agentcenter-collector status
 agentcenter-collector doctor
 
-# 4) 로그인 서비스 등록 (macOS)
+# 4) 로그인 서비스 등록 (macOS launchd / Linux systemd user / Windows Startup 폴더)
 agentcenter-collector install-service
 ```
 
 기본 경로:
-- config/credential: `~/Library/Application Support/agentcenter`
-- state: `~/.agentcenter/collector`
-- 로그(서비스): `~/.agentcenter/collector/collector.log`
+- config/credential: macOS `~/Library/Application Support/agentcenter`, Linux `$XDG_CONFIG_HOME/agentcenter`(보통 `~/.config/agentcenter`), Windows `%APPDATA%\agentcenter`
+- state: macOS `~/.agentcenter/collector`, 그 외 플랫폼 state dir의 `agentcenter/collector`
+- 로그(서비스): macOS `~/.agentcenter/collector/collector.log`
 
 ## 크레이트
 
@@ -81,25 +76,25 @@ agentcenter-collector install-service
 | `ac-core` | 이벤트/상태 타입, 결정적 이벤트 id, 오류 |
 | `ac-config` | 로컬 config + 서버 config 병합/클램프 |
 | `ac-state` | 소스별 상태, 원자적 저장, 인스턴스 락 |
-| `ac-net` | HTTP 클라이언트, 재시도, 리다이렉트 거부 |
-| `ac-sources` | 소스 trait/파서(현재 claude), diff |
-| `ac-skills` | 스킬 인벤토리, 경로 jail(후속 op) |
-| `ac-platform` | 자격증명·OS 경로(서비스는 후속) |
-| `ac-daemon` | poll/heartbeat 루프 |
-| `agentcenter-collector` | CLI |
+| `ac-net` | HTTP 클라이언트, 재시도, 리다이렉트 거부, enroll/device-code 채널 |
+| `ac-sources` | 세션 소스 파서, procscan/hosthealth/longrun, 작업 목록, diff |
+| `ac-rules` | 스킬 inspection 규칙 엔진 |
+| `ac-skills` | 스킬 인벤토리, 경로 jail, op 실행, 패키지 digest |
+| `ac-platform` | 자격증명 저장, OS 경로, 머신 fingerprint/호스트 정보 |
+| `ac-daemon` | poll/heartbeat/status/config/skills/host_metric 루프 |
+| `agentcenter-collector` | CLI와 OS별 로그인 서비스 등록 |
 
 ## 다음 단계
 
-1. 스킬 sync/op 루프 연결(claim→execute→result), 경로 jail 적용.
-2. 서버 config 폴링 hot-reload, 상태 보고(StatusReport).
-3. Codex/Gemini/Devin/local 소스.
-4. macOS Keychain 자격증명, 릴리스 패키징.
-5. Windows(작업 스케줄러·Credential Manager) → Linux(systemd·Secret Service).
+1. Windows·Linux 실기 enroll→수집 E2E.
+2. OS 비밀 저장소 연동(macOS Keychain, Windows Credential Manager, Linux Secret Service).
+3. clean checkout에서 깨지는 두 추적 누락 파일(`credential.rs`, `keys.pem`) 정리.
+4. CI의 전 플랫폼 빌드·테스트 자동화 확대.
 
 ## E2E 스모크
 
-가짜 서버(로컬)로 `enroll → heartbeat`를 확인했다. 실제 서버 E2E는 스테이징 토큰 발급 후
-`docs/localcenter/rollout.md` 절차로 수행한다.
+가짜 서버(로컬)로 `enroll → heartbeat`를 확인했고, macOS 실환경 수집은 검증됐다.
+Windows·Linux 실기 E2E는 아직 수행하지 않았다.
 
 ## Windows 크로스빌드 (macOS → x86_64-pc-windows-gnu)
 

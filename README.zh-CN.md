@@ -16,11 +16,10 @@
 > 控制中心的 Token 用量看板。
 
 - 后端：FastAPI + SQLite/PostgreSQL（`src/agentcenter`）
-- 前端：React SPA，12 个视图（`web`）
+- 前端：React SPA，9 个视图（`web`）
 - 采集器：Rust 单二进制，支持 macOS、Windows、Linux（`v2/collector`）
-- 旧版 Python 采集器：`connector/`（按平台采集日志与会话，正在迁移到 Rust）
 
-设计与验证状态以 [`docs/v1.0.4/`](docs/v1.0.4/README.md) 为准。
+设计与验证状态以 [`docs/v1.0.5/`](docs/v1.0.5/README.md) 为准。
 
 ## 主要功能
 
@@ -32,14 +31,13 @@
 | 用量 | 按 LLM 模型统计 Token 与成本、使用占比、30 天汇总、供应商账号状态 |
 | 审计与运维 | 访问、认证、管理员审计日志；备份与恢复；发布与恢复 epoch |
 | 多租户 | 组织隔离，角色顺序为 `viewer < approver < operator`，状态变更基于幂等键 |
-| 采集器安装 | 网页一键安装（仅 operator，内嵌组织 install key）、SHA-256 校验、注册 launchd/systemd/任务计划程序；手动注册使用设备码审批 |
+| 采集器安装 | 网页一键安装（任意组织成员）；脚本启动设备码注册，需在控制中心批准后完成。SHA-256 校验，注册 launchd/systemd/Windows 启动文件夹。无人值守的手动部署可使用 enrollment token 或组织 install key |
 
 ## 架构
 
 ```mermaid
 flowchart LR
   C[Rust 采集器<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
-  P[Python 采集器] -->|events| API
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: 分析 · 雷达]
@@ -51,9 +49,8 @@ flowchart LR
 | `src/agentcenter/services/` | 观测、技能、审批、冲突、用量、安装等业务服务 |
 | `src/agentcenter/store/` | SQLite/PostgreSQL 共用存储与迁移 |
 | `src/agentcenter/workers/` | 雷达、分析与后台任务 |
-| `web/src/` | React SPA：看板、运行、会话、监控、审批、设备、运维、审计、基础设施、技能、雷达、用量 |
+| `web/src/` | React SPA：看板、会话/运行、运行时、监控、基础设施/设备审批、审计、技能、雷达、用量 |
 | `v2/collector/` | Rust 工作区：采集器二进制与 `ac-*` crate |
-| `connector/` | 旧版 Python 采集器与平台适配器 |
 | `deploy/`、`scripts/` | Docker Compose、部署、备份与恢复 |
 | `tests/`、`web/**/*.test.ts(x)` | pytest、vitest、Rust 内联测试 |
 
@@ -79,8 +76,9 @@ uv run uvicorn agentcenter.api.app:app --host 0.0.0.0 --port 8000
 
 ## 安装采集器
 
-点击网页顶部的安装按钮，或直接调用安装 API（需要 operator 权限）。脚本内嵌组织
-install key（有效期 1 年），运行后机器会立即绑定到组织——请妥善保管该脚本。
+点击网页顶部的安装按钮，或直接调用安装 API（任意组织成员角色均可）。脚本不会内嵌组织
+install key。运行后，采集器会输出批准 URL 和 `user code` 并等待批准；在控制中心的
+设备审批界面输入相同代码后才完成注册。该代码有效期为 10 分钟。
 
 ```bash
 curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
@@ -92,7 +90,9 @@ curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
 - 支持：macOS universal、Windows x86_64、Linux x86_64/aarch64
 - 安装脚本会校验发布资源的 SHA-256，不一致时立即停止。
 - 远程服务器仅允许 HTTPS；HTTP 只用于 loopback 开发。
-- 会向 macOS launchd、Linux systemd（用户级）或 Windows 任务计划程序注册登录服务。
+- 会向 macOS launchd、Linux systemd（用户级）或 Windows 启动文件夹注册登录服务。
+- 脚本会在采集器的 `collector.toml` 中写入或更新服务器 `base_url`。缺少该值时，作为登录服务运行的采集器无法连接服务器。
+- 无需交互批准的无人值守部署，可另行签发 enrollment token 或组织 install key，并传给 `enroll --token`。
 
 ## 验证
 
@@ -113,7 +113,7 @@ uv run mypy src
 - 生产：Coolify 单容器。推送到 `develop` 后由 GitHub webhook 触发自动构建与部署。
   公开地址为 `https://agentcenter.tail9fdb3c.ts.net`。
 - 自托管：使用 `deploy/compose.yml`（api、worker、postgres、migration、proxy）与
-  `scripts/deploy.sh`。步骤见[部署安装指南](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md)。
+  `scripts/deploy.sh`。步骤见[部署安装指南](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md)。
 - 采集器发布标签与资源哈希固定在 `src/agentcenter/services/installer.py`。每次发布都必须同时更新
   `_PINNED_RELEASE` 与 `_ASSET_SHA256`，否则不会生成安装脚本。
 
@@ -128,11 +128,11 @@ uv run mypy src
 
 ## 文档
 
-- [v1.0.4 开发文档](docs/v1.0.4/README.md)：AS-BUILT 结构、API、数据库、测试、部署
-- [API 设计](docs/v1.0.4/06_API_설계서_v1.0.4.md)
-- [部署安装指南](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md)
-- [运维安全指南](docs/v1.0.4/17_운영_보안_가이드_v1.0.4.md)
-- [界面设计](docs/v1.0.4/18_화면설계서_v1.0.4.md)
+- [v1.0.5 开发文档](docs/v1.0.5/README.md)：AS-BUILT 结构、API、数据库、测试、部署
+- [API 设计](docs/v1.0.5/06_API_설계서_v1.0.5.md)
+- [部署安装指南](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md)
+- [运维安全指南](docs/v1.0.5/17_운영_보안_가이드_v1.0.5.md)
+- [界面设计](docs/v1.0.5/18_화면설계서_v1.0.5.md)
 
 未验证项目与已实现功能分开记录。目前 Windows/Linux 实机采集 E2E、完整浏览器 UI 自动化、
 外部平台写入能力仍未验证。

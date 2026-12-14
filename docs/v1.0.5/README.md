@@ -21,16 +21,16 @@ devin 루트 + `devin/{steps,sqlite,titles}.rs`, `web/src/styles.css` → `style
 SkillDetail,InstallDialog,UploadDialog}.tsx`.
 
 배포 쪽은 **수집기 원클릭 설치 엔드포인트 `POST /api/v1/collector/installer`**
-(operator+, 요청마다 TTL 1년 조직 install key 내장, 스크립트 자기 삭제)와
+(조직 멤버 viewer+, install key를 넣지 않는 device-code enrollment 스크립트, 성공 후에도 자기 삭제 없음)과
 **디바이스 코드 등록 `/collector/device/*`**(브라우저 승인 경로)가 반영됐다.
-**collector 릴리스 v0.1.1~v0.1.10**(macOS universal/Windows x86_64/Linux x86_64·aarch64
-+ SHA256SUMS, v0.1.3~v0.1.10 게시), macOS launchd 재설치 경로 수정(legacy disabled 해제 →
-bootstrap 재시도 → running 확인, 실패 시 이전 plist 복원)이 반영됐다.
+현재 설치 스크립트의 고정 collector 릴리스는 **collector-v0.2.3**(macOS universal/Windows x86_64/Linux x86_64·aarch64,
+서버 코드에 SHA-256 핀)이며 `AGENTCENTER_COLLECTOR_RELEASE`로 태그만 바꿔도 핀 해시가 없으면 422로 거부된다.
+macOS launchd 재설치 경로 수정(legacy disabled 해제 → bootstrap 재시도 → running 확인, 실패 시 이전 plist 복원)도 유지된다.
 화면은 대시보드 지표 패널 높이 186px·차트 박스 145px, 모델 범례 한 줄 ellipsis+title,
 3D 그래프 라벨 충돌 시 클램프/숨김, 측정 크기 기반 툴팁 클램프가 적용됐다.
 
-구현 근거는 `src/agentcenter/`, `connector/`, `v2/collector/`,
-`web/`, `deploy/`, `scripts/`, `tests/`와 `specs/001`~`011`의 spec·plan·tasks다.
+구현 근거는 `src/agentcenter/`, `v2/collector/`,
+`web/`, `deploy/`, `scripts/`, `tests/`와 `specs/001`~`015`의 spec·plan·tasks다.
 
 권장 순서는 기본기획서 → 시스템 상세설계서 → 개발 로드맵 → 기능별 상세설계서 → 상세기획서다.
 코드가 있는 기능은 `구현완료`, 외부 서비스·OS·클라이언트에서 재현하지 않은 조합은 `미검증`으로 쓴다.
@@ -56,8 +56,8 @@ bootstrap 재시도 → running 확인, 실패 시 이전 plist 복원)이 반�
 | 15 | [PostgreSQL 백업·복구 가이드](15_PostgreSQL_백업_복구_가이드_v1.0.5.md) | 백업 집합·격리 복원·epoch·삭제표식 |
 | 16 | [배포·설치 가이드](16_배포_설치_가이드_v1.0.5.md) | Coolify 단일 컨테이너 + compose self-hosted + collector 릴리스·원클릭 설치 |
 | 17 | [운영·보안 가이드](17_운영_보안_가이드_v1.0.5.md) | 신뢰 경계 통제·역할·멱등·설치 키 수명·관측 상한·사고 대응 |
-| 18 | [화면설계서](18_화면설계서_v1.0.5.md) | 11개 뷰·헤더 i18n·페이지별 데이터 계약·대시보드 지표 패널 규격 |
-| 19 | [플랫폼 연동 가이드](19_플랫폼_연동_가이드_v1.0.5.md) | 수집기 5종·enrollment·capability·검증 절차 |
+| 18 | [화면설계서](18_화면설계서_v1.0.5.md) | 9개 뷰·헤더 i18n·페이지별 데이터 계약·대시보드 지표 패널 규격 |
+| 19 | [플랫폼 연동 가이드](19_플랫폼_연동_가이드_v1.0.5.md) | 플랫폼별 수집기·enrollment·capability·검증 절차 |
 | 20 | [로컬 수집기 데모 기능 구현](20_로컬수집기_demo_기능구현.md) | Windows 데모 이력과 Codex·Claude CLI/데스크톱 실측·구현·남은 검증 |
 | 21 | [데모 검증 관리표](21_demo_verified_test.md) | CV(코드 점검), DOC(문서 정합성), PT(자동 검사) 항목과 검증 이력 |
 | 22 | [데모 TODO 리스트](22_demo_TODO_list.md) | 날짜별 할 일과 담당 모델 지정 |
@@ -68,7 +68,7 @@ API와 DB의 최종 사실은 현재 코드와 스키마가 우선한다.
 ## 3. 기준 계약과 우선순위
 
 1. 실행 계약은 FastAPI 라우터와 서비스·스토어 구현을 기준으로 한다.
-2. 요구 의도와 추적 ID는 `specs/001`~`011`를 기준으로 한다.
+2. 요구 의도와 추적 ID는 `specs/001`~`015`를 기준으로 한다.
 3. tasks 체크박스가 코드와 다르면 둘을 함께 기록한다.
 4. 실제 플랫폼 지원은 실측 증거가 있을 때만 검증 완료로 승격한다.
 5. 변경 API는 조직 scope, 역할(viewer < approver < operator), CSRF 또는 Bearer 인증과 `Idempotency-Key` 계약을 따른다.
@@ -86,13 +86,12 @@ API와 DB의 최종 사실은 현재 코드와 스키마가 우선한다.
 | 변경 작업 | operations, approvals, commands, write grants | 구현완료 |
 | 충돌·병합 | conflicts 라우터와 conflict/merge 서비스 | 구현완료, tasks 미정리 |
 | 관측 | agents/runs/events/sessions/usage/SSE/ingest 라우터 | 구현완료 |
-| 로컬 수집기 | `connector/{devin,claude_code,codex,gemini,local_agent}_collector.py` + `collector_common.py` + `adapters/` + 통합 수집기 `pc_collector.py`/`pc_config.py`(spec 009) | 구현완료(필드 대조 UNVERIFIED), 쓰기 capability와 무관 |
-| Rust 수집기 (v2) | `v2/collector/` Cargo 워크스페이스 — `agentcenter-collector` 바이너리, ac-{config,core,net,platform,sources,state,skills,daemon} 크레이트 | 구현완료 — macOS 실환경 검증, Linux·Windows 실기 E2E 미검증 |
+| 로컬 수집기 (Rust) | `v2/collector/` Cargo 워크스페이스 — `agentcenter-collector` 바이너리, ac-{config,core,net,platform,rules,sources,state,skills,daemon} 크레이트 | 구현완료 — macOS 실환경 검증, Linux·Windows 실기 E2E 미검증, 쓰기 capability와 무관 |
 | v2 대시보드 | v1.0.4에서 React SPA로 흡수·제거 — `/v2`는 `/app/#infra`로 307 | 제거 완료 |
-| 설치 키 | `install_keys` 테이블 + `/api/v1/install-keys` + enroll 폴백 + `/api/v1/collector/installer` 원클릭 스크립트 | 구현완료(프로덕션 키 발급·claim 실측) |
+| 설치·등록 | `install_keys` 테이블 + `/api/v1/install-keys` + enroll 폴백, `/api/v1/collector/installer` device-code 스크립트, `/collector/device/*` 승인 | 구현완료(프로덕션 키 발급·claim 실측) |
 | 파일럿 운영 | ops, deploy, scripts, runbook | 구현완료, 실환경 일부 미검증 |
 | Skill Radar | radar 수집·분석 API + `features/radar/` + worker 일일 자동 큐잉(06:00 KST) | 구현완료 |
-| 웹 UI | `web/` 11개 뷰 + vitest 323건(21 파일) | 구현완료(브라우저 e2e 미구축) |
+| 웹 UI | `web/` 9개 뷰 + vitest 591건(63 파일) | 구현완료(브라우저 e2e 미구축) |
 | 외부 플랫폼 쓰기 | `adapters/windows_skill.py`·`mcp_plugin.py`·`capability.py` | 계약 구현, verified_auto 0건(deny-by-default) |
 
 ## 5. 공통 불변 조건
@@ -111,10 +110,12 @@ API와 DB의 최종 사실은 현재 코드와 스키마가 우선한다.
 
 ## 6. 검증 현황
 
-2026-12-09 최종 실측: pytest(unit+integration) **1616 passed**, 0 failed, 6 skipped,
-`ruff check` clean. Rust 워크스페이스 `cargo test --workspace` → **137 passed**
-(3 ignored live 테스트), `clippy -D warnings`·`fmt` clean.
-웹: `cd web && npm test` → vitest **346 passed**(21 파일), `tsc`·`vite build` clean.
+2026-12-14 clean worktree 실측: pytest(unit+integration) **3418 passed**, 0 failed, 10 skipped,
+`ruff check src tests` clean. `mypy src`는 **33 errors / 14 files**로 아직 clean하지 않다.
+웹: `cd web && npm test` → vitest **591 passed**(63 파일), `npm run build`의 `tsc`·`vite build` clean.
+Rust 워크스페이스는 clean checkout에서 `.gitignore` 규칙(`*credential*`, `*.pem`) 때문에
+`ac-platform/src/credential.rs`와 `ac-skills/tests/fixtures/edge-cases/keys.pem`이 빠져
+`cargo test --workspace`를 끝까지 검증할 수 없다 — 따라서 과거의 누적 테스트 수를 현재 수치로 쓰지 않는다.
 
 미검증 항목은 실제 Claude·ChatGPT·Gemini·Devin 조합의 쓰기 capability,
 수집기 실 머신 필드 대조, **Windows 실기 수집 E2E**, 모바일 OS,

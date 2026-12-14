@@ -6,7 +6,7 @@
 | 기준일 | 2026-12-11 |
 | 제품 | agentcenter |
 | 문서 상태 | AS-BUILT — 실제 테스트 구조·실행 명령·검증 상태 반영 |
-| 테스트 상태 | 백엔드 1616건 통과·0 failed·6 skipped(2026-12-09 최종 실측), Rust 수집기 cargo test 137 passed(3 ignored live) 통과, 웹 vitest 323건 통과, ruff·mypy·tsc·vite build clean. 브라우저 UI 자동화 미구축 |
+| 테스트 상태 | 백엔드 1616건 통과·0 failed·6 skipped(2026-12-09 최종 실측), Rust 수집기 cargo test 137 passed(3 ignored live) 통과, 웹 vitest 591건 통과(63 파일, 2026-12-14), ruff·mypy·tsc·vite build clean. 브라우저 UI 자동화 미구축 |
 
 ## 1. 현재 상태와 적용 범위
 
@@ -17,8 +17,8 @@
 
 프런트엔드는 `web/`의 React+TypeScript SPA(Vite)로, `web/package.json`에
 `dev`/`build`/`preview`/`typecheck`/`test`(vitest run) 스크립트가 있다.
-vitest는 `src/**/*.test.ts` 21개 파일을 검증한다 — 그중 `src/features/*/model.test.ts` 11개 파일(256건)이 표시 포맷·집계·분류 순수 로직이고, 나머지는 API 훅·지표 헬퍼 등이다.
-컴포넌트 렌더링·네트워크·브라우저 동작은 커버하지 않는다.
+vitest는 `*.test.ts(x)` 63개 파일·591건을 검증한다(2026-12-14) — `src/features/*/model.test.ts`의 표시 포맷·집계·분류 순수 로직 외에 API 훅·지표 헬퍼와 여러 component/page의 정적 렌더링 테스트를 포함한다.
+실제 브라우저 DOM 상호작용·네트워크 동작은 커버하지 않는다.
 
 ## 2. 문서와 책임
 
@@ -30,7 +30,7 @@ vitest는 `src/**/*.test.ts` 21개 파일을 검증한다 — 그중 `src/featur
 | 계층 경계 | `tests/architecture/` | 1 | 통과 | store/services/workers 역참조 금지 AST 검사 (spec 008) |
 | 스모크·저장소 | `tests/test_*.py` | 19 | 통과 | 앱 조합·보안 기본·Store 계층 |
 | Rust 수집기 | `v2/collector/` (cargo) | 137 (3 ignored) | 통과 | ac-* 크레이트 스냅샷 diff·파서·네트워크·상태·스킬 pathjail |
-| 웹 단위 | `web/src/**/*.test.ts` | 323 (21 파일, 그중 model.test.ts 256/11) | 통과 | 표시 포맷·집계·분류·API 훅 순수 로직 (vitest) |
+| 웹 단위 | `web/src/**/*.test.ts(x)` | 591 (63 파일, 2026-12-14) | 통과 | 순수 로직·API 훅·component/page 정적 렌더링 (vitest) |
 | UI 브라우저 자동화 | (없음) | 0 | 미구축 | 행동·표시 계약 — 13/14 설계만 존재 |
 
 개발자는 fixture와 테스트를 작성하고, 검증자는 pytest/vitest 출력·게이트 문서의 증거로 판정한다.
@@ -46,10 +46,10 @@ spec·plan·tasks를 함께 갱신한다(`specs/004-conflict-merge/tasks.md` 미
 
 - 모든 데이터는 합성값이다. 실제 API 키·고객 대화·사용자 홈 경로를 fixture에 넣지 않는다.
 - `tests/conftest.py`가 테스트 DB·조직·역할·모형 의존성을 제공하고 각 테스트는 독립 상태를 만든다.
-- 커넥터 수집기 테스트(`test_*_collector.py`)는 tmp 디렉터리에 합성 transcript/db를 만들어
+- 수집기 테스트(`v2/collector/` Rust 인라인 `#[cfg(test)]`)는 tmp 디렉터리에 합성 transcript/db를 만들어
   스캔→이벤트 변환을 검증한다 — 실제 `~/.claude`·`~/.codex`·`~/.local/share/devin` 등을 읽지 않는다.
 - 비밀 canary는 `test_audit_trail.py`·`test_ops_secrets.py`가 마스킹을 검증하는 데 사용한다.
-- 수집기 payload의 비밀 마스킹(`connector/collector_common.py::_redact_secrets`)과
+- 수집기 payload의 비밀 마스킹(`v2/collector/crates/ac-sources/src/claude.rs::redact_secrets`)과
   감사 `redacted_details` 마스킹(`services/audit.py::sanitize_details`)은 UT-030 계열로 검증된다.
 - 모형 어댑터·가짜 시계·실패 주입은 spec 003~005 테스트가 커버한다. 실제 플랫폼 성공을
   모형 성공으로 승계하지 않는다(IT-020 모형 범위 표기, verified_auto deny-by-default).
@@ -70,7 +70,7 @@ uv run --python 3.12 --extra dev pytest tests/architecture -q   # 계층 경계 
 
 # 단일 파일·케이스 회귀
 uv run --python 3.12 --extra dev pytest tests/unit/test_tenancy_policy.py -q
-uv run --python 3.12 --extra dev pytest tests/unit/test_devin_collector.py -q
+uv run --python 3.12 --extra dev pytest tests/unit/test_device_enroll.py -q
 uv run --python 3.12 --extra dev pytest tests/integration/test_conflict_merge.py::test_merge_apply_plan_hash_binds_revision -q
 
 # 정적 검사
@@ -80,7 +80,7 @@ uv run --python 3.12 --extra dev mypy src/agentcenter
 
 # 웹 (web/ 디렉터리에서)
 cd web
-npm test            # vitest run — 전체 323건(21 파일)
+npm test            # vitest run — 전체 591건(63 파일)
 npm run typecheck   # tsc --noEmit
 npm run build       # tsc --noEmit && vite build → dist/
 
@@ -93,7 +93,7 @@ cargo check --target x86_64-pc-windows-gnu   # Windows 타겟 정적 검증
 ```
 
 실측(2026-12-09): pytest 1616 passed / 0 failed / 6 skipped / ruff All checks passed /
-mypy no issues / vitest 323 passed(21 files, ~0.4s) /
+mypy no issues / vitest 591 passed(63 files, 2026-12-14 재실측) /
 `npx tsc --noEmit` clean / `npx vite build` 성공(dist 약 362KB JS) /
 cargo test 137 passed(3 ignored live).
 
@@ -105,7 +105,7 @@ vitest의 model.test.ts 계층은 이 공백을 부분적으로만 메운다(렌
 
 - 모형 통과는 내부 계약 일치만 증명한다. 공식 플랫폼의 설치 허용 정책·실제 앱 인식은 증명하지 않는다.
 - IT-022(Windows Skill 옵트인)와 IT-023 전체 절차(전용 PG 복원)는 별도 승인·전용 환경이 필요하다.
-- `connector/` 수집기(devin·claude_code·codex·gemini/antigravity·local_agent)의 단위 테스트는
+- Rust 수집기(`v2/collector/`) 소스 파서의 단위 테스트는
   합성 fixture 기준이다 — 실 머신에서의 종단 수집 검증은 별도 opt-in 확인이 필요하다.
 - 실기기 커넥터 종단간 검증은 `specs/005-agent-observability/verification_record.md`의
   NOT RUN 절차를 동의된 환경에서 수행한다. fake adapter 성공만으로 `verified_auto`를 부여하지 않는다.
