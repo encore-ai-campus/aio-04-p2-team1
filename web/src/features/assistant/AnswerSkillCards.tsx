@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { apiGet, ApiError } from "../../api/client";
 import { fmtTime } from "../../components/common";
 import { t } from "../../i18n";
+import { ChatSkillActions } from "./ChatSkillActions";
 import { skillDetailHref, radarSelectionHref } from "./skill-navigation";
 import { cardCodeLabel, operationCodeLabel } from "./card-labels";
 import { cardInstallDisplay, decodeSkillCard, installRefreshPath, objectValue as obj, textValue as str, SKILL_CARDS_CONTRACT, type AnswerSkillCard, type SkillCardBundle } from "./skill-cards";
@@ -32,6 +33,7 @@ export function skillCardsIntro(bundle:SkillCardBundle):string {
   const kinds=new Set(bundle.cards.map(card=>card.kind));
   return t(kinds.size === 1 && kinds.has("own_skill") ? "inlineSkill.introOwn"
     : kinds.size === 1 && kinds.has("install_status") ? "inlineSkill.introStatus"
+    : kinds.size === 1 && kinds.has("install_target") ? "inlineSkill.introInstallTarget"
     : [...kinds].every(kind=>["radar_repo","catalog_candidate","candidate_comparison","install_target"].includes(kind)) ? "inlineSkill.introCandidates"
     : "inlineSkill.introMixed");
 }
@@ -44,7 +46,7 @@ function compactDescription(card:AnswerSkillCard):string {
   const original=str(obj(card.description).text) || str(card.description);
   return /[가-힣]/.test(original) ? original : t("inlineSkill.noKoreanDescription");
 }
-export function InlineSkillCard({card,snapshot,children}:{card:AnswerSkillCard;snapshot:boolean;children?:ReactNode}) {
+export function InlineSkillCard({card,snapshot,runId,children}:{card:AnswerSkillCard;snapshot:boolean;runId?:string;children?:ReactNode}) {
   const href=navHref(card);
   const identity=obj(card.identity), inspection=obj(card.inspection), description=obj(card.description_ko);
   const name=card.kind === "own_skill" ? identity.name : card.name || card.folder_name || card.planned_folder_name || card.repo || card.consent_id;
@@ -105,6 +107,7 @@ export function InlineSkillCard({card,snapshot,children}:{card:AnswerSkillCard;s
     </>}
     <p className="panel-sub">{t(snapshot ? "inlineSkill.snapshot" : "inlineSkill.currentRead")}</p>
     {href && <a href={href}>{t(card.kind === "install_target" && rows(card.blockers).some(v=>v.code === "operator_required") ? "inlineSkill.reviewOnly" : card.navigation && obj(card.navigation).target === "skill_manager" ? "assistantSkills.manager" : obj(card.navigation).target === "radar" ? "inlineSkill.browse" : "assistantSkills.radar")}</a>}
+    {card.kind !== "install_status" && <ChatSkillActions card={card} runId={runId}/>}
     {children}
       </div>
     </details>
@@ -138,7 +141,7 @@ export function AnswerSkillCards({runId,bundle}:{runId:string;bundle?:SkillCardB
     {bundle.notices.map((notice,i)=><p className="notice" key={i}>{shown(cardCodeLabel(notice.status))}{notice.reason ? ` · ${shown(cardCodeLabel(notice.reason))}` : ""}</p>)}
     <div className="as-inline-skill-grid">{bundle.cards.map(card=>card.kind === "install_status"
       ? <CurrentInstallCard key={`${runId}:${card.key}`} card={card} snapshot={bundle.snapshot}/>
-      : <InlineSkillCard key={`${runId}:${card.key}`} card={card} snapshot={bundle.snapshot}/>)}</div>
+      : <InlineSkillCard key={`${runId}:${card.key}`} card={card} snapshot={bundle.snapshot} runId={runId}/>)}</div>
     <details className="as-inline-skill-basis"><summary>{t("inlineSkill.queryBasis")}</summary><p className="panel-sub">{t(bundle.snapshot ? "inlineSkill.snapshot" : "inlineSkill.currentRead")} {bundle.observed_at ? fmtTime(bundle.observed_at) : ""}</p></details>
   </section>;
 }

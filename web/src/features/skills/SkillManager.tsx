@@ -591,7 +591,7 @@ export default function SkillManager() {
 
                           </div>
                           <SkillCardDescription item={it} />
-                          <SkillInspectionTags neutral inspection={it.inspection} integrity={it.integrity} review={it.review} upstream={it.upstream} />
+                          <SkillInspectionTags neutral showIntegrity={false} inspection={it.inspection} integrity={it.integrity} review={it.review} upstream={it.upstream} />
                           <footer className="skills-card-foot">
                             <span className="skills-card-actions">
                               <button

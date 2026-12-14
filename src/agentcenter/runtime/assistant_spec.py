@@ -425,12 +425,12 @@ TOOL_DESCRIPTIONS["skill_detail_own"] = (
 TOOL_DESCRIPTIONS["radar_search"] = (
     "[스킬레이더] 레이더 수집분(GitHub 공개 저장소)과 저장된 Skill 자산에서 검색어가 들어간 항목을 "
     "찾습니다. 설치할 스킬 후보를 찾을 때 씁니다. 결과의 출처·검색 범위·일치 필드를 그대로 밝히세요. "
-    "의미 검색이 아니며 같은 기능을 보장하지 않습니다. 다음 단계는 skill_compare_own입니다."
+    "의미 검색이 아니며 같은 기능을 보장하지 않습니다. 사용자가 설치본 비교를 요청한 경우에만 skill_compare_own을 호출하세요."
 )
 TOOL_DESCRIPTIONS["skill_compare_own"] = (
     "[스킬레이더] 레이더 저장소의 설치 후보를 본인 기기 설치본과 비교합니다. 분류는 동일 패키지 "
     "(SHA-256 일치), 같은 이름이지만 다른 내용(유사 가능성), 판단 불가(식별값 없음), 설치본 없음입니다. "
-    "repo는 owner/name, machine_id는 본인 기기여야 합니다."
+    "repo는 radar_search에서 확인한 owner/name이고 machine_id는 본인 기기의 실제 ID여야 합니다. 표시 이름을 ID로 추측하지 마세요."
 )
 TOOL_DESCRIPTIONS["skill_install_target_own"] = (
     "[스킬레이더] 레이더 후보 하나를 본인 기기·설치 소스에 설치하는 데 필요한 확인 정보를 조회합니다. "

@@ -377,6 +377,7 @@ class AssistantContext:
     radar_searched_before: bool = False  # 이 대화에서 이미 레이더를 검색함(주제 문맥 있음)
     topic_required: bool = False
     radar_results: list[dict[str, Any]] = field(default_factory=list)
+    asset_machine_pending: set[str] = field(default_factory=set)
 
     def emit(self, event_type: str, payload: dict[str, Any]) -> None:
         storeio.emit_run_event(
@@ -451,6 +452,106 @@ def _actor_role(store: Any, org: str, actor: str) -> str:
     if membership.get("status") != "active":
         return ""
     return str(membership.get("role") or "")
+
+
+def _is_radar_asset_id_as_machine(ctx: AssistantContext, tool: str, args: dict[str, Any]) -> bool:
+    """Identify IDs just returned by radar; never turn them into a guessed machine."""
+    if tool != "skill_compare_own":
+        return False
+    machine_id = args.get("machine_id")
+    if not isinstance(machine_id, str) or not machine_id:
+        return False
+    if ctx.store.get_machine(machine_id) is not None:
+        return False  # Real IDs still go through the ordinary ownership check.
+    for result in ctx.radar_results:
+        catalog = result.get("catalog")
+        if not isinstance(catalog, dict):
+            continue
+        for item in catalog.get("items") or []:
+            if isinstance(item, dict) and machine_id in (
+                item.get("asset_id"), item.get("version_id"), item.get("source_ref")
+            ):
+                return True
+    return False
+
+
+def _comparison_contradiction(draft: str, cards: list[dict[str, Any]]) -> bool:
+    """Do not convert a known undetermined candidate into an uninstalled claim."""
+    comparisons = [c for c in cards if c.get("kind") == "candidate_comparison"]
+    if not any(c.get("classification") == "undetermined" for c in comparisons):
+        return False
+    absent = re.compile(
+        r"설치(?:되지|되어 있지|돼 있지|\s*안\s*(?:되|돼|된|됨))|"
+        r"설치본(?:이|은|는)?\s*없|미설치|not\s+(?:installed|present)", re.I
+    )
+    unknown = re.compile(
+        r"판단\s*(?:불가|할 수 없)|확인\s*(?:불가|할 수 없)|undetermined|unknown", re.I
+    )
+    for line in draft.splitlines():
+        for part in re.split(r"\s+/\s+", line):
+            if not absent.search(part):
+                continue
+            named = [c for c in comparisons if str(c.get("folder_name") or "")
+                     and re.search(r"(?<![\w-])" + re.escape(str(c["folder_name"])) + r"(?![\w-])",
+                                   part, re.I)]
+            if named:
+                if all(c.get("classification") == "undetermined" for c in named):
+                    return True
+                continue
+            # Without a candidate name, only reject an explicit contradiction in
+            # one segment when there is a single possible candidate.
+            if len(comparisons) == 1 and unknown.search(part):
+                return True
+    return False
+
+
+def _radar_comparison_fallback(
+    ctx: AssistantContext, evidence: list[str], task: str
+) -> str | None:
+    """Return only matching, current-run radar/comparison evidence as a partial answer."""
+    if not re.search(r"레이더|radar|스킬|skill|비교", task, re.IGNORECASE):
+        return None
+    allowed = ("[radar_search]", "[skill_list_own]", "[skill_detail_own]", "[skill_compare_own]",
+               "[skill_install_target_own]")
+    if not evidence or not all(item.startswith(allowed) for item in evidence):
+        return None
+    if not any(result.get("status") == "completed" and result.get("query")
+               for result in ctx.radar_results):
+        return None
+    cards = list(ctx.cards.cards.values())
+    candidates = [card for card in cards if card.get("kind") in ("radar_repo", "catalog_candidate")]
+    repos = {str(card.get("repo") or "") for card in candidates} - {""}
+    comparisons = [card for card in cards if card.get("kind") == "candidate_comparison"]
+    compared = {str(card.get("repo") or "") for card in comparisons}
+    if not candidates or (compared and ("" in compared or not compared.issubset(repos))):
+        return None
+    labels = {"same_package": "동일 패키지", "possible_similar": "유사 가능성",
+              "undetermined": "판단 불가", "not_installed": "설치본 없음"}
+    lines = []
+    actor_id = ctx.actor.removeprefix("user:") if ctx.actor.startswith("user:") else ""
+    for card in comparisons:
+        label = labels.get(str(card.get("classification") or ""))
+        target = card.get("local_target") or {}
+        machine = ctx.store.get_machine(str(target.get("machine_id") or "")) if actor_id else None
+        if not label or not machine or str(machine.get("organization_id") or "") != ctx.org:
+            continue
+        if str(machine.get("owner_user_id") or "") != actor_id:
+            continue
+        repo = radar_routing._name(card.get("repo"))
+        name = radar_routing._name(machine.get("name"))
+        folder = radar_routing._name(card.get("folder_name")) or "후보"
+        where = f" (기기 {name})" if name else ""
+        lines.append(f"- {repo}: {folder} — {label}{where}")
+    if comparisons and not lines:
+        return None
+    prefix = ("확인된 검색과 비교 결과만 표시합니다. 다른 요청은 별도로 확인해 주세요."
+              if lines else "확인된 검색 결과만 표시합니다. 다른 요청은 별도로 확인해 주세요.")
+    answer = radar_routing.search_answer(
+        ctx.radar_results, candidates, other_cards=len(cards) > len(candidates)
+    )
+    if re.search(r"설치|install", task, re.I):
+        answer += "\n설치할 후보를 고른 뒤 사용할 기기를 알려주세요. 확인된 후보 경로만 사용합니다."
+    return prefix + "\n" + answer + (("\n" + "\n".join(lines)) if lines else "")
 
 
 def _verify_evidence(items: list[str]) -> str:
@@ -593,7 +694,8 @@ def _install_status_answer(
         queried_before=ctx.status_queried_before,
         other_evidence=bool(evidence),
         detail_evidence=any(
-            e.startswith(("[skill_list_own", "[skill_detail_own", "[skill_compare_own"))
+            e.startswith(("[skill_list_own", "[skill_detail_own", "[skill_compare_own",
+                          "[skill_install_target_own", "[radar_search"))
             for e in evidence
         ),
     ):
@@ -1072,6 +1174,7 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 },
             )
             auto_blocks: list[str] = []
+            asset_guarded = False
             if suppressed:
                 force_final = True
                 content, ok = _FAILED_AGAIN_NOTE, False
@@ -1083,8 +1186,22 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 if not ok:  # 실패한 같은 호출을 4번 반복했다(1213-LG24, 실행 28c6ee6d)
                     content = _FAILED_AGAIN_NOTE + content
             else:
-                outcome = registry.execute(call["name"], args, run_ctx=_run_ctx(ctx))
-                if outcome.needs_approval:  # 쓰기 도구는 이 그래프에 묶지 않는다
+                if _is_radar_asset_id_as_machine(ctx, call["name"], args):
+                    # Do not guess a machine or execute a comparison on this input.
+                    asset_guarded = True
+                    ctx.asset_machine_pending.add(str(args.get("repo") or ""))
+                    content = json.dumps({
+                        "status": "machine_required",
+                        "note": ("검색 결과의 자산·버전·원본 ID는 기기 ID가 아닙니다. "
+                                 "본인 기기 목록을 확인하고 기기 선택을 요청하세요."),
+                    }, ensure_ascii=False)
+                    ok = True
+                    outcome = None
+                else:
+                    outcome = registry.execute(call["name"], args, run_ctx=_run_ctx(ctx))
+                if outcome is None:
+                    pass
+                elif outcome.needs_approval:  # 쓰기 도구는 이 그래프에 묶지 않는다
                     content, ok = (
                         "error: tool requires approval (not available in this assistant)",
                         False,
@@ -1147,7 +1264,12 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 if call["name"] == radar_routing.SEARCH_TOOL:
                     parsed = storeio.loads_json(content, {}) if ok else {}
                     ctx.radar_results.append(parsed or {"status": "error"})
-                ctx.cards.add_result(call["name"], content, ok)
+                if not asset_guarded:
+                    ctx.cards.add_result(call["name"], content, ok)
+                if call["name"] == "skill_compare_own" and ok and not asset_guarded:
+                    result = storeio.loads_json(content, {})
+                    if isinstance(result, dict) and result.get("status") == "completed":
+                        ctx.asset_machine_pending.discard(str(args.get("repo") or ""))
                 if call["name"] == install_grounding.STATUS_TOOL:
                     ctx.status_tool_used = True
             # 결과 id — 모델이 최종 답 본문의 자리 표시({r1.totals.total_tokens})에 쓴다.
@@ -1366,17 +1488,18 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 "answer": "",
                 "retry": True,
             }
-        if ctx.radar_results and all(e.startswith("[radar_search]") for e in evidence):
-            node_event("verify", passed=True, category="server_search", attempt=corrections)
-            found = list(ctx.cards.cards.values())
-            picked = [c for c in found if c.get("kind") in ("radar_repo", "catalog_candidate")]
-            return {
-                "answer": radar_routing.search_answer(
-                    ctx.radar_results, picked, other_cards=len(found) > len(picked)
-                ),
-                "server_answer": True,
-                "retry": False,
-            }
+        # A positive installability claim is not supported by radar search alone,
+        # even if the LLM verifier would accept it. It is a failed deterministic check.
+        if (ctx.radar_results and evidence and all(e.startswith("[radar_search]") for e in evidence)
+                and re.search(r"설치(?:할\s*수\s*있|가\s*가능|\s*가능)|installable", draft, re.I)
+                and not re.search(r"아닙니다|않습니다|not\s+confirmed", draft, re.I)):
+            bad = Verdict(grounded=False, answers_question=True, category="unsupported_claim",
+                          problem="검색 결과만으로 설치 가능 여부를 확정할 수 없습니다.")
+            return conclude(state, ctx, draft, bad, False, evidence, corrections)
+        if _comparison_contradiction(draft, list(ctx.cards.cards.values())):
+            bad = Verdict(grounded=False, answers_question=True, category="unsupported_claim",
+                          problem="판단 불가인 후보를 설치되지 않았다고 단정했습니다.")
+            return conclude(state, ctx, draft, bad, False, evidence, corrections)
         if state.get("final"):
             answer, ruled, call_llm = verify_final(state, ctx, registry)
             return conclude(state, ctx, answer, ruled, call_llm, evidence, corrections)
@@ -1474,6 +1597,27 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         )
         if passed:
             return {"answer": answer, "retry": False}
+        # When the only evidence is a successful radar search, do not discard the
+        # results just because an unverifiable model draft was rejected.
+        if (ctx.radar_results and evidence and all(e.startswith("[radar_search]") for e in evidence)
+                and any(r.get("status") == "completed" for r in ctx.radar_results)):
+            found = list(ctx.cards.cards.values())
+            picked = [c for c in found if c.get("kind") in ("radar_repo", "catalog_candidate")]
+            if picked:
+                task = str(state.get("task") or "")
+                partial = bool(re.search(r"그리고|또한|함께|개수|몇\s*개|상태|how many|count| and ",
+                                         task, re.I))
+                prefix = ("확인된 검색 결과만 표시합니다. 다른 요청은 별도로 확인해 주세요.\n"
+                          if partial else "")
+                category = "server_search_fallback" if partial else "server_search"
+                node_event("verify", passed=True, category=category, attempt=corrections)
+                return {
+                    "answer": prefix + radar_routing.search_answer(
+                        ctx.radar_results, picked, other_cards=False
+                    ),
+                    "server_answer": True,
+                    "retry": False,
+                }
         problem = str(verdict.problem or "")
         similarity: float | None = None
         repeated = False
@@ -1485,6 +1629,29 @@ def compiled_graph(checkpointer: Any = None) -> Any:
             node_event(
                 "verify_giveup", category=verdict.category, repeated=repeated, similarity=similarity
             )
+            task = str(state.get("task") or "")
+            targets = [c for c in ctx.cards.cards.values() if c.get("kind") == "install_target"]
+            actor_id = ctx.actor.removeprefix("user:") if ctx.actor.startswith("user:") else ""
+            safe_targets = []
+            for card in targets:
+                machine = (ctx.store.get_machine(str(card.get("machine_id") or ""))
+                           if actor_id else None)
+                if (machine and str(machine.get("organization_id") or "") == ctx.org
+                        and str(machine.get("owner_user_id") or "") == actor_id):
+                    safe_targets.append(card)
+            only_skill = all(e.startswith(("[skill_", "[radar_")) for e in evidence)
+            if safe_targets and only_skill and re.search(r"설치|install", task, re.I):
+                node_event(
+                    "verify", passed=True, category="server_install_target", attempt=corrections
+                )
+                return {"answer": "설치 전 확인한 대상과 차단 사유를 아래 카드에서 확인해 주세요. "
+                        "아직 설치를 실행하지 않았습니다.", "server_answer": True, "retry": False}
+            fallback = _radar_comparison_fallback(ctx, evidence, task)
+            if fallback is not None:
+                node_event(
+                    "verify", passed=True, category="server_search_fallback", attempt=corrections
+                )
+                return {"answer": fallback, "server_answer": True, "retry": False}
             return {"answer": NOT_FOUND_ANSWER, "last_category": verdict.category, "retry": False}
         if similarity is not None:  # 같은 유형이지만 지적이 바뀌어 교정을 이어 감 — 기준 재조정용
             node_event("verify_continue", category=verdict.category, similarity=similarity)
@@ -1529,6 +1696,14 @@ def compiled_graph(checkpointer: Any = None) -> Any:
         answer = str(state.get("answer") or NOT_FOUND_ANSWER)
         if not state.get("server_answer"):  # 서버 작성 답은 본문 정리 대상이 아니다
             answer = _strip_body_refs(answer)
+        for repo in sorted(ctx.asset_machine_pending):
+            safe_repo = (
+                repo if len(repo) <= 64 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo)
+                else None
+            )
+            ctx.cards._notice({
+                "tool": "skill_compare_own", "status": "machine_required", "reason": safe_repo,
+            })
         if ctx.cards.used:
             # 검증을 통과한 답에만 카드를 붙인다.
             # 근거 없음·검증 불가 답에는 초안 카드를 남기지 않는다.
@@ -1538,6 +1713,8 @@ def compiled_graph(checkpointer: Any = None) -> Any:
                 ctx.cards.envelope(
                     ctx.run_id, attach=verified,
                     withheld_reason="" if verified else "answer_not_verified",
+                    answer_notices=skill_cards.server_answer_notices(answer)
+                    if state.get("server_answer") else None,
                 ),
             )  # fmt: skip
         ctx.emit(

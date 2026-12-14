@@ -5,7 +5,7 @@ export interface SkillCardBundle {
   contract: typeof SKILL_CARDS_CONTRACT; run_id: string; bundle_id: string;
   status: "attached" | "empty" | "withheld"; snapshot: boolean; observed_at?: string;
   cards: AnswerSkillCard[]; notices: {tool?: string; status?: string; reason?: string}[];
-  redacted_count: number; truncated: boolean;
+  redacted_count: number; truncated: boolean; answer_notices?: string[];
 }
 export const objectValue = (v: unknown): Record<string, unknown> => v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
 export const textValue = (v: unknown): string => typeof v === "string" ? v : "";
@@ -29,6 +29,7 @@ export function decodeSkillCards(v: unknown): SkillCardBundle | null {
     contract:SKILL_CARDS_CONTRACT,run_id:b.run_id,bundle_id:b.bundle_id,status:b.status as SkillCardBundle["status"],snapshot:b.snapshot,
     observed_at:textValue(b.observed_at), cards:b.status === "withheld" ? [] : cards,
     notices:b.status === "withheld" ? [] : b.notices.slice(0,12).map(v => {const n=objectValue(v);return {tool:textValue(n.tool),status:textValue(n.status),reason:textValue(n.reason)};}),
+    ...(Array.isArray(b.answer_notices) ? {answer_notices:b.status === "withheld" ? [] : b.answer_notices.slice(0,30).filter((n):n is string=>typeof n === "string" && n.length <= 8000)} : {}),
     redacted_count:typeof b.redacted_count === "number" ? Math.max(0,b.redacted_count) : 0,
     truncated:b.truncated === true || b.cards.length > 30,
   };

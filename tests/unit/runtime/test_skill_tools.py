@@ -263,6 +263,37 @@ def test_compare_refuses_machine_not_owned(store: Store, world: dict) -> None:
     assert out == {"status": "machine_not_found"}
 
 
+def test_compare_resolves_unique_owned_display_name(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+    def cards(_store, org, repo, machine_id):
+        seen.append(machine_id)
+        return {"discovery": {"status": "completed", "commit_sha": "f" * 40}, "items": []}
+    monkeypatch.setattr(radar_skill_cards, "candidate_cards", cards)
+    out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                 {"machine_id": "alice-pc", "repo": "acme/doc-helper"})
+    assert out["status"] == "completed"
+    assert out["machine_id"] == world["m_a"]
+    assert seen == [world["m_a"]]
+
+
+def test_compare_rejects_duplicate_or_other_users_display_names(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected(*args, **kwargs):
+        pytest.fail("ambiguous or unauthorized machine must not be compared")
+    monkeypatch.setattr(radar_skill_cards, "candidate_cards", unexpected)
+    for name in ("bob-pc", "unowned-pc", "xavier-pc", world["m_b"]):
+        out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                     {"machine_id": name, "repo": "acme/doc-helper"})
+        assert out == {"status": "machine_not_found"}
+    store.create_machine(world["org"], "alice-pc", owner_user_id=world["a"][5:])
+    out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                 {"machine_id": "alice-pc", "repo": "acme/doc-helper"})
+    assert out["status"] == "machine_required"
+
+
 def test_compare_reports_when_candidates_were_not_requested(
     store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -597,3 +628,34 @@ def test_install_target_checks_a_given_machine_before_filling_the_source(
         {"repo": "acme/doc-helper", "skill_path": "skills/a", "machine_id": world["m_a"]},
     )  # fmt: skip
     assert own["handoff"]["machine_id"] == world["m_a"] and own["handoff"]["source_id"] == "codex"
+
+
+def test_machine_display_name_resolves_consistently_for_list_detail_and_install(
+    store: Store, world: dict
+) -> None:
+    base = {"machine_id": "alice-pc"}
+    listed = st.run(store, world["org"], world["a"], "builtin:skill_list_own", base)
+    assert listed["total"] == 2
+    assert {row["machine_id"] for row in listed["items"]} == {world["m_a"]}
+    detail = st.run(store, world["org"], world["a"], "builtin:skill_detail_own",
+                    {**base, "source_id": "codex", "name": "doc-helper"})
+    assert detail["found"] and detail["machine_id"] == world["m_a"]
+    mid, source, pending = st._default_target(store, world["org"], world["a"][5:], "alice-pc", "")
+    assert (mid, source, pending) == (world["m_a"], "codex", None)
+
+
+def test_machine_display_names_are_scoped_and_ambiguous_names_require_selection(
+    store: Store, world: dict
+) -> None:
+    for name in ("bob-pc", "unowned-pc", "xavier-pc"):
+        out = st.run(store, world["org"], world["a"], "builtin:skill_list_own",
+                     {"machine_id": name})
+        assert out["machine_found"] is False
+        assert st._default_target(store, world["org"], world["a"][5:], name, "")[2] == {
+            "status": "machine_not_found"}
+    store.create_machine(world["org"], "alice-pc", owner_user_id=world["a"][5:])
+    out = st.run(store, world["org"], world["a"], "builtin:skill_list_own",
+                 {"machine_id": "alice-pc"})
+    assert out["status"] == "machine_required" and out["items"] == []
+    assert st._default_target(store, world["org"], world["a"][5:], "alice-pc", "")[2][
+        "status"] == "machine_required"
