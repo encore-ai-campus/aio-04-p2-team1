@@ -1003,3 +1003,29 @@ def test_install_git_payload_contract() -> None:
             "install_git",
             {"source_id": "s1", "url": "https://github.com/o/r", "name": "../escape"},
         )
+
+
+def test_chat_skill_actions_require_operator_and_current_selection(api_env) -> None:
+    store, app = api_env
+    _oid, mid, _cid, cred, operator, viewer = _seed(store)
+    with TestClient(app) as c:
+        assert _sync(c, cred, _sync_body(_source("agents", [_skill("alpha")]))).status_code == 200
+        row = store.get_local_skill(_oid, machine_id=mid, source_id="agents", name="alpha")
+        selected = {"enabled": bool(row["enabled"]), "package_sha256": row.get("package_sha256") or ""}  # noqa: E501
+        body = {"op": "set_enabled", "machine_id": mid,
+                "payload": {"source_id": "agents", "name": "alpha", "enabled": False},
+                "selected": selected}
+        assert c.post("/api/v1/skills/chat-ops", json=body, headers=_cookie(viewer)).status_code == 403  # noqa: E501
+        stale = {**body, "selected": {**selected, "enabled": not selected["enabled"]}}
+        assert c.post("/api/v1/skills/chat-ops", json=stale,
+                      headers={**_cookie(operator), "Idempotency-Key": "stale-1"}).status_code == 409  # noqa: E501
+        missing = {**body, "payload": {**body["payload"], "name": "missing"}}
+        assert c.post("/api/v1/skills/chat-ops", json=missing,
+                      headers={**_cookie(operator), "Idempotency-Key": "missing-1"}).status_code == 409  # noqa: E501
+        accepted = c.post("/api/v1/skills/chat-ops", json=body,
+                          headers={**_cookie(operator), "Idempotency-Key": "accept-1"})
+        assert accepted.status_code == 201
+        deletion = {**body, "op": "uninstall", "payload": {"source_id": "agents", "name": "alpha"}}
+        deleted = c.post("/api/v1/skills/chat-ops", json=deletion,
+                         headers={**_cookie(operator), "Idempotency-Key": "delete-1"})
+        assert deleted.status_code == 201

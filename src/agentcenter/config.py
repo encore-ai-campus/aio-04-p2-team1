@@ -152,6 +152,10 @@ class Settings(BaseSettings):
     # radar-install-v1: 기기 소유자 본인의 개인 스킬 설치(관리자 승인 없음). 기본 꺼짐,
     # 팀 승인·Freebuff 검증 후에만 운영에서 켠다(R4).
     personal_skill_install: bool = False  # AGENTCENTER_PERSONAL_SKILL_INSTALL=1
+    # 어시스턴트 실행의 단계별 상태(초안·검증 판정)를 기록용 체크포인트로 남긴다 — 재개에는
+    # 쓰지 않는다. 기본 꺼짐(켜면 실행마다 DB 쓰기가 늘어난다). 보관 일수가 지나면 워커가 지운다.
+    assistant_checkpoint: bool = False  # AGENTCENTER_ASSISTANT_CHECKPOINT=1
+    assistant_checkpoint_days: int = 7  # AGENTCENTER_ASSISTANT_CHECKPOINT_DAYS
 
     # 가입/로그인 허용 이메일 allowlist — 비어 있으면 전체 허용
     # (services.oidc가 아니라 security.email_allowed가 os.environ을 읽는다)

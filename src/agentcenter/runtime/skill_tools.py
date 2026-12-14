@@ -90,6 +90,28 @@ def _owned_machine(store: Any, org: str, machine_id: str, user_id: str) -> dict[
     return machine
 
 
+def _resolve_owned_machine(
+    store: Any, org: str, user_id: str, value: str
+) -> tuple[dict[str, Any] | None, bool]:
+    """Resolve an ID or unique own display name without exposing foreign machines."""
+    machine = _owned_machine(store, org, value, user_id)
+    if machine is not None or store.get_machine(value) is not None:
+        return machine, False
+    matches = []
+    cursor = None
+    while True:
+        page = store.list_machines(org, limit=1000, cursor=cursor)
+        matches.extend(m for m in page if m.get("name") == value
+                       and str(m.get("owner_user_id") or "") == user_id)
+        if len(matches) > 1:
+            return None, True
+        if len(page) < 1000:
+            break
+        last = page[-1]
+        cursor = (str(last["created_at"]), str(last["id"]))
+    return (matches[0] if matches else None), False
+
+
 def _short(value: Any, limit: int = DESC_LIMIT) -> str:
     return str(value or "")[:limit]
 
@@ -131,18 +153,42 @@ def _skill_brief(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_NAME_FILLER = re.compile(r"스킬|skills?|[^0-9a-z가-힣]+")
+
+
+def _loose(value: Any) -> str:
+    return _NAME_FILLER.sub("", str(value or "").lower())
+
+
+def _near_names(query: str, rows: list[Any]) -> list[Any]:
+    """정확히 말하지 않은 이름 — 띄어쓰기·기호·'스킬'을 빼고 이름과 겹치는 본인 Skill."""
+    needle = _loose(query)
+    words = [w for w in (_loose(p) for p in re.split(r"[\s_\-./]+", query)) if len(w) >= 2]
+    found = []
+    for row in rows:
+        name = _loose(row["name"])
+        if name and (
+            (len(needle) >= 2 and (needle in name or name in needle))
+            or any(w in name for w in words)
+        ):
+            found.append(row)
+    return found
+
+
 def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
     user_id = _user_id(store, org, actor)
     query = _text(args, "query", limit=MAX_QUERY)
     machine_id = _text(args, "machine_id", limit=128)
-    if machine_id and _owned_machine(store, org, machine_id, user_id) is None:
-        return {
-            "scope": "own_machines",
-            "total": 0,
-            "shown": 0,
-            "items": [],
-            "machine_found": False,
-        }
+    if machine_id:
+        machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+        if ambiguous:
+            return {"status": "machine_required", "scope": "own_machines",
+                    "total": 0, "shown": 0, "items": [],
+                    "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
+        if machine is None:
+            return {"scope": "own_machines", "total": 0, "shown": 0,
+                    "items": [], "machine_found": False}
+        machine_id = str(machine["id"])
     limit = _limit(args)
     # owner_user_id가 비어 있으면 필터가 꺼지므로 user_id는 항상 채워진 값만 쓴다.
     rows = store.list_skills(
@@ -152,11 +198,16 @@ def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> di
         owner_user_id=user_id,
         limit=1000,
     )
+    approximate = False
+    if query and not rows:
+        rows = _near_names(query, store.list_skills(
+            org, machine_id=machine_id or None, owner_user_id=user_id, limit=1000))
+        approximate = bool(rows)
     skill_inspection.attach_inspection(store, org, rows)
     korean_generation.attach_korean(store, org, rows)
     rows = [dict(r) for r in rows]
     items = [_skill_brief(r) for r in rows[:limit]]
-    return {
+    out = {
         "scope": "own_machines",
         "basis": "owner_user_id = requesting user",
         "total": len(rows),
@@ -165,6 +216,13 @@ def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> di
         "note": "같은 이름이라도 machine_id·source_id로 구분된다. "
         "설명은 원문 요약이며 검사 결과는 안전 보증이 아니다.",
     }
+    if approximate:
+        out["name_match"] = "approximate"
+        out["note"] += (
+            " 말한 이름과 정확히 같은 Skill은 없어 비슷한 이름을 찾았다. 실제 이름을 밝혀 답하고, "
+            "여러 개면 어느 것인지 되묻는다."
+        )
+    return out
 
 
 def skill_detail_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -172,8 +230,12 @@ def skill_detail_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> 
     machine_id = _text(args, "machine_id", required=True, limit=128)
     source_id = _text(args, "source_id", required=True, limit=256)
     name = _text(args, "name", required=True, limit=128)
-    if _owned_machine(store, org, machine_id, user_id) is None:
+    machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+    if ambiguous:
+        return {"status": "machine_required", "found": False, "reason": "machine_required"}
+    if machine is None:
         return {"found": False, "reason": "not_found_in_own_machines"}
+    machine_id = str(machine["id"])
     row = store.get_local_skill(org, machine_id=machine_id, source_id=source_id, name=name)
     if row is None:
         return {"found": False, "reason": "not_found_in_own_machines"}
@@ -208,6 +270,34 @@ def _terms(query: str) -> list[str]:
     return list(dict.fromkeys(terms))[:8]
 
 
+_ASCII_TERM = re.compile(r"[a-z0-9+#.]+")
+
+
+def _term_in(term: str, text: str) -> bool:
+    """검색어가 본문에 있는가. 영문·숫자 검색어는 단어 단위로만 맞춘다 — 글자 조각으로 맞추면
+    "ui"가 build·guide·quick에 걸려 무관한 저장소가 섞였다(2026-12-13 배포 확인). 복수형(s·es)은
+    같은 단어로 본다. 한글 등은 조사가 붙으므로 포함 여부로 맞춘다. 대소문자는 구분하지 않는다."""
+    term, text = term.casefold(), text.casefold()
+    if _ASCII_TERM.fullmatch(term):
+        pattern = rf"(?<![a-z0-9]){re.escape(term)}(?:s|es)?(?![a-z0-9])"
+        return re.search(pattern, text) is not None
+    return term in text
+
+
+_GITHUB_REPO = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:[#?/]|$)", re.I)
+
+
+def _asset_repo(store: Any, asset_id: Any) -> str | None:
+    """owner/name of the GitHub repository a catalog asset was imported from."""
+    asset = store.get_asset(str(asset_id or "")) or {}
+    source = store.get_source(str(asset.get("source_id") or "")) or {}
+    for url in (asset.get("upstream_id"), source.get("source_url")):
+        found = _GITHUB_REPO.search(str(url or ""))
+        if found:
+            return found.group(1)
+    return None
+
+
 def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
     from datetime import UTC, datetime, timedelta
 
@@ -234,8 +324,8 @@ def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
                 str(row.get(k) or "") for k in ("summary_ko", "summary_en")
             ).lower(),
         }
-        matched = {f for f, text in fields.items() for t in terms if t in text}
-        hits = sum(1 for t in terms if any(t in text for text in fields.values()))
+        matched = {f for f, text in fields.items() for t in terms if _term_in(t, text)}
+        hits = sum(1 for t in terms if any(_term_in(t, text) for text in fields.values()))
         if not hits:
             continue
         scored.append((-hits, -int(row.get("stars") or 0), repo, row, sorted(matched)))
@@ -256,6 +346,19 @@ def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+def _example_topics(store: Any, limit: int = 3) -> list[str]:
+    """결과가 없을 때 예시로 보여 줄, 최근 수집분에서 많이 나온 주제."""
+    from datetime import UTC, datetime, timedelta
+
+    since = (datetime.now(UTC) - timedelta(days=RADAR_WINDOW_DAYS)).date().isoformat()
+    counts: dict[str, int] = {}
+    for row in store.radar_items_since(since):
+        for topic in set(json.loads(row.get("topics_json") or "[]")):
+            if str(topic).lower() not in {"skill", "skills", "agent-skills"}:
+                counts[str(topic)[:40]] = counts.get(str(topic)[:40], 0) + 1
+    return sorted(counts, key=lambda t: (-counts[t], t))[:limit]
 
 
 def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -289,15 +392,18 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
                 "asset_id": c.get("asset_id"),
                 "version_id": c.get("version_id"),
                 "source_ref": c.get("source_ref"),
+                "repo": _asset_repo(store, c.get("asset_id")),
                 "keyword_rank": c.get("rank"),
             }
             for c in found.get("items", [])
         ]
     except skill_candidates.CandidateError as error:
         catalog_status = f"unavailable:{error.code}"
+    topics = [] if radar or catalog else _example_topics(store)
     return {
         "status": "completed",
         "query": query,
+        "example_topics": topics,
         "radar": {
             "source": "radar_items (GitHub 공개 메타데이터)",
             "search_scope": f"최근 {RADAR_WINDOW_DAYS}일 수집분의 저장소별 최신 항목",
@@ -334,9 +440,13 @@ def skill_compare_own(store: Any, org: str, actor: str, args: dict[str, Any]) ->
     repo = _text(args, "repo", required=True, limit=200)
     if repo.count("/") != 1 or not all(repo.split("/")):
         raise ToolInputError("repo must be owner/name")
-    machine = _owned_machine(store, org, machine_id, user_id)
+    machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+    if ambiguous:
+        return {"status": "machine_required",
+                "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
     if machine is None:
         return {"status": "machine_not_found"}
+    machine_id = str(machine["id"])
     data = radar_skill_cards.candidate_cards(store, org, repo, machine_id)
     discovery = data.get("discovery") or {}
     if discovery.get("status") in (None, "not_requested"):
@@ -392,16 +502,64 @@ def _blocker(code: str, detail: str = "") -> dict[str, str]:
     return {"code": code, "detail": detail}
 
 
+def _default_target(
+    store: Any, org: str, user_id: str, machine_id: str, source_id: str
+) -> tuple[str, str, dict[str, Any] | None]:
+    """기기·소스를 말하지 않았을 때 본인 기기가 1대·설치 가능 소스가 1개면 그것을 쓴다.
+
+    여럿이면 고를 수 있는 본인 목록만 돌려준다(2026-12-13 배포 #9: 기기 1대인데 되물음).
+    다른 사람·소유자 없는 기기는 후보에 넣지 않는다."""
+    if not machine_id:
+        own = [
+            m for m in store.list_machines(org, limit=1000)
+            if str(m.get("owner_user_id") or "") == user_id
+        ]  # fmt: skip
+        if len(own) != 1:
+            return "", "", {
+                "status": "machine_required",
+                "machines": [{"machine_id": m["id"], "name": m.get("name")} for m in own],
+                "note": "본인 기기가 여러 대이거나 없다. 설치할 기기를 사용자에게 물어본다.",
+            }
+        machine_id = str(own[0]["id"])
+    else:
+        machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+        if ambiguous:
+            return machine_id, source_id, {"status": "machine_required",
+                "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
+        if machine is None:
+            return machine_id, source_id, {"status": "machine_not_found"}
+        machine_id = str(machine["id"])
+    if not source_id:
+        usable = [
+            str(s.get("source_id") or "")
+            for s in store.list_skill_sources(org, machine_id=machine_id, owner_user_id=user_id)
+            if int(s.get("reachable") or 0)
+            and s.get("source_id") in personal_install.ALLOWED_SOURCES
+        ]  # fmt: skip
+        if len(usable) != 1:
+            return machine_id, "", {
+                "status": "source_required",
+                "machine_id": machine_id,
+                "sources": usable,
+                "note": "설치할 소스가 여럿이거나 없다. 사용자에게 소스를 물어본다.",
+            }
+        source_id = usable[0]
+    return machine_id, source_id, None
+
+
 def skill_install_target_own(
     store: Any, org: str, actor: str, args: dict[str, Any]
 ) -> dict[str, Any]:
     user_id = _user_id(store, org, actor)
     repo = _text(args, "repo", required=True, limit=200)
     skill_path = _text(args, "skill_path", required=True, limit=300)
-    machine_id = _text(args, "machine_id", required=True, limit=128)
-    source_id = _text(args, "source_id", required=True, limit=64)
+    machine_id = _text(args, "machine_id", limit=128)
+    source_id = _text(args, "source_id", limit=64)
     if repo.count("/") != 1 or not all(repo.split("/")):
         raise ToolInputError("repo must be owner/name")
+    machine_id, source_id, pending = _default_target(store, org, user_id, machine_id, source_id)
+    if pending is not None:
+        return pending
     machine = _owned_machine(store, org, machine_id, user_id)
     if machine is None:
         return {"status": "machine_not_found"}

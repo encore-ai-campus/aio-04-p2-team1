@@ -55,7 +55,9 @@
   display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px; margin-bottom: 12px;
 }
-.radar-field-search, .radar-field-machine, .radar-field-stars { grid-column: span 2; }
+.radar-field-search { grid-column: span 2; }
+.radar-field-machine[hidden] { display: none; }
+.radar-field-stars { grid-column: span 4; }
 .radar-target-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 12px; overflow-wrap: anywhere; }
 .radar-target-status p { margin: 4px 0; }
 .radar-selected-machine { font-size: 13px; }
@@ -138,7 +140,7 @@
 .radar-action-context { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .radar-action-context .panel-sub { display: block; margin-top: 6px; }
 .radar-detail-modal .skill-actions button { min-height: 44px; }
-@media (max-width: 1100px) { .radar-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .radar-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); } .radar-field-stars { grid-column: span 1; } }
 @media (max-width: 600px) {
   .radar-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .radar-field-stars { grid-column: span 1; }

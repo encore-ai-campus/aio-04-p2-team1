@@ -1,3 +1,5 @@
+import { localReadBridge } from "./localReadBridge";
+
 const DEFAULT_TIMEOUT_MS = 8000;
 
 export class ApiError extends Error {
@@ -44,12 +46,13 @@ export function newIdempotencyKey(): string {
 
 export async function apiGet<T>(path: string, timeoutMs = DEFAULT_TIMEOUT_MS, signal?: AbortSignal): Promise<T> {
   const timeout = timeoutSignal(timeoutMs);
-  const res = await fetch(path, {
+  const requestSignal = signal ? anySignal([signal, timeout]) : timeout;
+  const res = await (localReadBridge(path, requestSignal) ?? fetch(path, {
     method: "GET",
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-    signal: signal ? anySignal([signal, timeout]) : timeout,
-  });
+    signal: requestSignal,
+  }));
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const error = new ApiError(res.status, `GET ${path} -> HTTP ${res.status}`, body?.error?.code, body?.error?.details);

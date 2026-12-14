@@ -314,6 +314,14 @@ LEGACY_PROMPT_SHA256 = frozenset(
         "335aa9f508138f4cd3b0a4cfd2d52a49f4ce9b009cf3ef169528a7b95538265e",
         # 2026-12-13 판 — 여러 세션 답 예시·이어지는 질문은 물은 것만 추가 전(1213-LG28 S4·S5)
         "1491bda4007ce715957bd97fb962c9c35bcac1636b1a7b4d6f98cb9bdf997531",
+        # 아래 4개는 목록에 빠져 ensure가 저장 프롬프트를 올리지 못했다(2026-12-13 배포 확인:
+        # 운영 저장본이 5ebcfdb0 판에 머물러 스킬 상세 안내·Skill 주제 설명이 반영되지 않음).
+        # 2026-12-13 판 — 레이더 주제 되묻기·미연결 오안내 차단(fbf6828) 뒤, LG28 병합 전
+        "e7d09aa6c1536eaf4fe990bc1dc58266dd09567d63d1334b4bdd509bc64342ef",
+        # 2026-12-13 판 — develop·khj 병합(86b9895) 판. 운영 저장본
+        "5ebcfdb0e092ec403c375171bf454849eb74e2b2963b3c1759de40b092a9cb69",
+        # 2026-12-13 판 — Skill 주제·본인 Skill 상세 안내 추가(69f80cb) 판, khj 병합 전
+        "1cd6736fdda9ac3e603dd5de97bbdd4070ce36dcd0be5264d035e990d0b63c58",
     }
 )
 
@@ -414,6 +422,9 @@ TOOL_DESCRIPTIONS["skill_list_own"] = (
     "씁니다. 결과는 이름·설명 요약·기기·소스·검사 상태를 돌려주며, 같은 이름도 machine_id·source_id로 "
     "구분됩니다. 상세는 skill_detail_own으로 봅니다."
 )
+TOOL_DESCRIPTIONS["skill_list_own"] += (
+    " 이름이 정확하지 않아도 들은 대로 query에 넣으면 비슷한 이름을 찾아 줍니다."
+)
 TOOL_DESCRIPTIONS["skill_detail_own"] = (
     "[스킬레이더] 본인 기기의 Skill 한 건 상세(설명·버전·파일 수·허용 도구·검사 상태)를 조회합니다. "
     "machine_id·source_id·name은 skill_list_own 결과에서 가져오세요. 본문(SKILL.md 원문)은 주지 않습니다."
@@ -421,12 +432,12 @@ TOOL_DESCRIPTIONS["skill_detail_own"] = (
 TOOL_DESCRIPTIONS["radar_search"] = (
     "[스킬레이더] 레이더 수집분(GitHub 공개 저장소)과 저장된 Skill 자산에서 검색어가 들어간 항목을 "
     "찾습니다. 설치할 스킬 후보를 찾을 때 씁니다. 결과의 출처·검색 범위·일치 필드를 그대로 밝히세요. "
-    "의미 검색이 아니며 같은 기능을 보장하지 않습니다. 다음 단계는 skill_compare_own입니다."
+    "의미 검색이 아니며 같은 기능을 보장하지 않습니다. 사용자가 설치본 비교를 요청한 경우에만 skill_compare_own을 호출하세요."
 )
 TOOL_DESCRIPTIONS["skill_compare_own"] = (
     "[스킬레이더] 레이더 저장소의 설치 후보를 본인 기기 설치본과 비교합니다. 분류는 동일 패키지 "
     "(SHA-256 일치), 같은 이름이지만 다른 내용(유사 가능성), 판단 불가(식별값 없음), 설치본 없음입니다. "
-    "repo는 owner/name, machine_id는 본인 기기여야 합니다."
+    "repo는 radar_search에서 확인한 owner/name이고 machine_id는 본인 기기의 실제 ID여야 합니다. 표시 이름을 ID로 추측하지 마세요."
 )
 TOOL_DESCRIPTIONS["skill_install_target_own"] = (
     "[스킬레이더] 레이더 후보 하나를 본인 기기·설치 소스에 설치하는 데 필요한 확인 정보를 조회합니다. "
@@ -437,7 +448,8 @@ TOOL_DESCRIPTIONS["skill_install_status_own"] = (
     "[스킬레이더] 본인이 동의한 개인 설치 요청의 상태를 읽기만 합니다(재시도·실행 없음). consent_id를 "
     "주면 그 요청을, 생략하면 본인 최근 요청 목록을 줍니다. '내 설치 상태'·'설치 어떻게 됐어'에 "
     "씁니다(설치된 Skill 목록이 아니라 설치 요청의 진행). 요청마다 install.meaning대로만 말하고 "
-    "verified_installed가 아닌 요청을 설치 완료라고 하지 마세요."
+    "verified_installed가 아닌 요청을 설치 완료라고 하지 마세요. "
+    "특정 Skill의 상세·설명·활성 여부·설치돼 있는지를 물으면 이 도구가 아니라 skill_list_own을 씁니다."
 )
 TOOL_DESCRIPTIONS["monitor_session_detail_own"] = (
     "본인 소유 머신의 세션 하나를 자세히 조회합니다. 실행 상태 건수·쓴 모델·도구 단계(이름·실패 수·"

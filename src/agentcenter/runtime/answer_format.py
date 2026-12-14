@@ -316,6 +316,43 @@ def _numbers_in(results: list[dict[str, Any]]) -> set[str]:
     return {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", blob)}
 
 
+# 1~10은 "한 개·두 건·세 가지"처럼 한글 수사로 쓰는 게 자연스럽다 — 숫자만 받으면 실제 모델이
+# "설치된 스킬은 한 개입니다"를 두 번 내고 검증을 포기했다(2026-12-14 로컬 확인, r1.total 1).
+# "한국어"의 "한"처럼 우연히 겹치지 않게 단위 명사가 바로 뒤따를 때만 인정한다.
+_KOREAN_COUNTS = {
+    1: ("하나", "한"), 2: ("둘", "두"), 3: ("셋", "세"), 4: ("넷", "네"), 5: ("다섯",),
+    6: ("여섯",), 7: ("일곱",), 8: ("여덟",), 9: ("아홉",), 10: ("열",),
+}  # fmt: skip
+_COUNT_UNITS = r"(?:개|건|가지|명|번|대|종|종류|곳|회|세션|요청)"
+
+
+def _korean_count_in(value: int, body: str) -> bool:
+    words = _KOREAN_COUNTS.get(value)
+    if not words:
+        return False
+    alone = words[0]  # "하나·둘·셋·넷"은 단위 없이도 쓰인다(다섯 이상은 단위가 필요)
+    # "두 번째"처럼 순서를 뜻하는 "째"가 붙으면 개수가 아니다.
+    pattern = "|".join(rf"(?<![가-힣]){re.escape(w)}\s?{_COUNT_UNITS}(?!째)" for w in words)
+    if value <= 4:
+        pattern += rf"|(?<![가-힣]){alone}(?=$|[^가-힣]|[이가도뿐만]|입니|이에|예요)"
+    return re.search(pattern, body) is not None
+
+
+# 본문에 단독으로 쓴 수(이름·버전·날짜 안의 숫자 제외).
+_NONE_WORD = re.compile(r"없(?:습니|어|음|다|는)|하나도|아무것도")
+_STANDALONE_NUMBER = re.compile(r"(?<![A-Za-z0-9_.\-])\d[\d,]*(?![A-Za-z0-9_\-])")
+
+
+def _states_a_count(body: str) -> bool:
+    """본문이 개수를 말하는가 — 단독 숫자나 1~10 한글 수사. 목록만 보여 주고 개수를 말하지 않은
+    답에 붙은 total 주장은 쓰이지 않은 근거라 막지 않는다(2026-12-14 로컬: find-skills 목록 답이
+    r1.total 1로 두 번 거절돼 포기). 개수를 썼는데 값이 다르면 그대로 거절한다(1213-LG26)."""
+    # "없습니다"는 0개라고 말한 것이다 — 값이 76인데 "없다"고 한 답은 계속 거절해야 한다.
+    if _STANDALONE_NUMBER.search(body) or _NONE_WORD.search(body):
+        return True
+    return any(_korean_count_in(n, body) for n in _KOREAN_COUNTS)
+
+
 def check_claims(
     body: str, claims: list[dict[str, Any]], results: list[dict[str, Any]]
 ) -> list[str]:
@@ -367,6 +404,8 @@ def check_claims(
             and f"{{{ref}}}" not in body
             and not re.search(rf"(?<![\d,.]){value:,}(?![\d,])|(?<![\d,.]){value}(?![\d,])",
                               _PLACEHOLDER.sub("", body))
+            and not _korean_count_in(value, _PLACEHOLDER.sub("", body))
+            and _states_a_count(_PLACEHOLDER.sub("", body))
         ):  # fmt: skip
             problems.append(f"{ref}: 값 {value:,}이(가) 본문에 없습니다 — 자리 표시로 쓰세요")
         conditions = c.get("conditions")

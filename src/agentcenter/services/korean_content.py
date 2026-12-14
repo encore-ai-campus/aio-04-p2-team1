@@ -8,7 +8,7 @@ from typing import Any
 
 from ..radar.pipeline import _SUMMARY_PROMPT, content_hash, normalize_summary
 from .conflict_rules import manifest_of
-from .korean_contract import MAX_RESPONSE_BYTES, Violation, decode, require, text
+from .korean_contract import MAX_RESPONSE_BYTES, Violation, decode, decode_list, require, text
 from .readme_analysis import (
     _BULK_RE,
     _HANGUL_RE,
@@ -377,7 +377,7 @@ def _radar_content_with_details(row: dict, detail: dict) -> dict:
     if snapshot_binding != "source_matches_snapshot":
         reasons.append(snapshot_binding)
     try:
-        stored = decode(str(detail.get("validation_reasons_json") or "[]"))
+        stored = decode_list(str(detail.get("validation_reasons_json") or "[]"))
     except (Violation, UnicodeError):
         stored = ["stored_validation_invalid_json"]
     reasons.extend(r for r in (stored if isinstance(stored, list) else []) if isinstance(r, str))

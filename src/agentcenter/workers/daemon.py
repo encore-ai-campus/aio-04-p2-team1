@@ -19,7 +19,7 @@ import signal
 import sys
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import time as dtime
 
 from ..config import Settings, configure_logging, database_dsn, get_settings
@@ -157,6 +157,31 @@ def _maybe_purge_conversations(store: Store, state: dict) -> None:
         logger.info("runtime messages purged count=%d", runtime_deleted)
 
 
+CHECKPOINT_PURGE_SECONDS = 3600.0
+
+
+def _maybe_purge_assistant_checkpoints(store: Store, settings: Settings, state: dict) -> None:
+    """기록용 어시스턴트 체크포인트를 보관 일수가 지나면 1시간에 한 번 지운다.
+
+    스위치가 꺼져 있어도 지운다 — 켰다 끈 뒤 남은 기록이 무한히 쌓이지 않게."""
+    now = time.monotonic()
+    if now - state.get("ckpt_purge_at", -CHECKPOINT_PURGE_SECONDS) < CHECKPOINT_PURGE_SECONDS:
+        return
+    state["ckpt_purge_at"] = now
+    try:
+        from ..runtime.assistant_graph import CHECKPOINT_THREAD_PREFIX
+
+        days = max(1, int(getattr(settings, "assistant_checkpoint_days", 7) or 7))
+        cutoff = _iso(datetime.now(UTC) - timedelta(days=days))
+        deleted = store.purge_runtime_checkpoints(
+            thread_prefix=CHECKPOINT_THREAD_PREFIX, before_iso=cutoff or ""
+        )
+        if deleted:
+            logger.info("assistant checkpoints purged threads=%d", deleted)
+    except Exception:
+        logger.exception("assistant checkpoint purge failed")
+
+
 EMBED_BACKOFF_MAX_SECONDS = 300.0
 EMBED_DEFER_SECONDS = 30.0
 
@@ -258,6 +283,7 @@ def run_forever(
                 if housekeeping:
                     _maybe_enqueue_daily_radar(store, settings, state)
                     _maybe_purge_conversations(store, state)
+                    _maybe_purge_assistant_checkpoints(store, settings, state)
                     _maybe_embed_conversations(store, settings, state)
                     _maybe_lookup_skill_licenses(store, settings, state)
                     _maybe_sweep_upstream_verifications(store, state)

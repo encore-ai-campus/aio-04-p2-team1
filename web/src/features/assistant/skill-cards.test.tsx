@@ -58,7 +58,7 @@ it("deduplicates keys, drops unknown kinds, and hides withheld or other-run data
 });
 it("shows empty notices and redaction without inventing content",()=>{
   const html=renderToStaticMarkup(<AnswerSkillCards runId="r1" bundle={{...bundle(),status:"empty",redacted_count:2,truncated:true,notices:[{tool:"radar_search",status:"collector_required",reason:"collector_offline"}]}}/>);
-  expect(html).toContain("답변 당시");expect(html).toContain("표시할 결과가 없습니다");expect(html).toContain("일부 결과가 숨겨");expect(html).toContain("collector_offline");
+  expect(html).toContain("답변 당시");expect(html).toContain("표시할 결과가 없습니다");expect(html).toContain("일부 결과가 숨겨");expect(html).toContain("수집기가 오프라인입니다");expect(html).not.toContain("collector_offline");
 });
 it("escapes external text and blocks changed/mismatched local navigation",()=>{
   const html=renderToStaticMarkup(<InlineSkillCard card={own} snapshot/>);
@@ -82,4 +82,27 @@ it("requires exact own GET refresh and inventory confirmation for completion",()
   expect(installRefreshPath({...card,refresh:{method:"GET",path:"https://evil.example"}})).toBeNull();
   renderToStaticMarkup(<AnswerSkillCards runId="r1" bundle={bundle([card])}/>);
   expect(apiPost).not.toHaveBeenCalled();
+});
+
+it("shows a device selection notice instead of a missing device error",()=>{
+  const data={...bundle([own]),notices:[{tool:"skill_compare_own",status:"machine_required"}]};
+  const html=renderToStaticMarkup(<AnswerSkillCards runId="r1" bundle={data}/>);
+  expect(html).toContain("비교할 기기를 선택해 주세요"); expect(html).not.toContain("기기를 찾을 수 없음");
+});
+
+it("translates missing-own-machine reason in Korean and English",async()=>{
+  const data={...bundle([own]),notices:[{tool:"skill_detail_own",status:"not_found",reason:"not_found_in_own_machines"}]};
+  try{
+    const ko=renderToStaticMarkup(<AnswerSkillCards runId="r1" bundle={data}/>);
+    expect(ko).toContain("본인 기기에서 대상을 찾지 못했습니다"); expect(ko).not.toContain("not_found_in_own_machines");
+    await ensureLang("en");setLang("en");
+    const en=renderToStaticMarkup(<AnswerSkillCards runId="r1" bundle={data}/>);
+    expect(en).toContain("Not found on your devices"); expect(en).not.toContain("not_found_in_own_machines");
+  }finally{setLang("ko");}
+});
+
+it("decodes structured server lines only for non-withheld bundles",()=>{
+  const input={...bundle([own]),answer_notices:["서버 안내",123]};
+  expect(decodeSkillCards(input)?.answer_notices).toEqual(["서버 안내"]);
+  expect(decodeSkillCards({...input,status:"withheld"})?.answer_notices).toEqual([]);
 });
