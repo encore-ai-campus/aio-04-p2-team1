@@ -47,7 +47,7 @@ export function InstallExecution({ consentId, initial, auto }: {consentId: strin
         const next=await apiGet<PersonalInstall>(`/api/v1/skills/personal-installs/${encodeURIComponent(consentId)}`);
         if(!alive.current)return;
         setConsent(next);
-        if(["verified_installed","inventory_mismatch","failed","cancelled","rejected","timed_out"].includes(next.install?.state ?? "")){setMessage("");return;}
+        if(["verified_installed","inventory_mismatch","failed","blocked","partial","rolled_back","cancelled","rejected","timed_out"].includes(next.install?.state ?? "")){setMessage("");return;}
       }
     } catch(e) {if(alive.current)setMessage(errorText(e));}
     finally {if(alive.current)setBusy(false);}

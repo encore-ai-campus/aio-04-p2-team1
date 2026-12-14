@@ -82,7 +82,7 @@ export async function install(repo:string,machine:string,row:SkillRow,source:str
     || plan.apply_url!==`/api/v1/operations/${encodeURIComponent(plan.operation_id)}/apply`)throw new Error("invalid_plan");
   await write(plan.apply_url,{expected_version:plan.expected_version,approval_id:plan.approval_id});
   const state=await poll(()=>apiGet<{install:{state:string}}>(`/api/v1/skills/personal-installs/${encodeURIComponent(consent.id)}`),
-    value=>["verified_installed","failed","blocked","cancelled","inventory_mismatch","partially_failed","rolled_back"].includes(value.install.state));
+    value=>["verified_installed","failed","blocked","cancelled","inventory_mismatch","partial","partially_failed","rolled_back"].includes(value.install.state));
   if(state.install.state!=="verified_installed")throw new Error(state.install.state);
   return consent.id;
 }

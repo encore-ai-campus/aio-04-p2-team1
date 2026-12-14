@@ -69,7 +69,9 @@ impl JsonlMemory {
         file.seek(SeekFrom::Start(self.offset))?;
         let mut appended = Vec::new();
         file.read_to_end(&mut appended)?;
-        self.offset = len;
+        // metadata로 잡은 len은 read 사이에 자란 만큼 낡았다 — 실제로 소비한
+        // 바이트만큼 전진해야 append 경합에서 꼬리를 다시 읽지 않는다(중복 턴 방지).
+        self.offset += appended.len() as u64;
         if appended.is_empty() && self.partial.is_empty() {
             return Ok(false);
         }

@@ -30,6 +30,13 @@ TURN_STATUSES = frozenset(
     }
 )
 _ID_MAX = 256
+# 에이전트/세션 라벨 상한 — client_name·surface·provider_family는 agents 행에
+# 그대로 저장되고 agent 행은 purge되지 않는다. 상한이 없으면 커넥터 하나가
+# 긴 이름을 계속 바꿔 DB를 고갈시킬 수 있다(스토리지 증폭).
+_LABEL_MAX = 128
+# turn_no 상한 — SQLite INTEGER(64비트) 넘침을 사전 차단하고 JS 안전 정수 범위에
+# 머문다. 위반은 500(internal_error)이 아니라 턴 단위 validation 거부다.
+_TURN_NO_MAX = 2_147_483_647
 
 
 class ConversationEnvelopeError(ValueError):
@@ -72,8 +79,12 @@ def _validate_turn(item: Any, max_chars: int) -> tuple[str, dict[str, Any]]:
     if len(turn_key) > _ID_MAX:
         raise ValueError(f"turn_key exceeds {_ID_MAX} chars")
     turn_no = item.get("turn_no")
-    if isinstance(turn_no, bool) or not isinstance(turn_no, int) or turn_no < 1:
-        raise ValueError("turn_no must be a positive integer")
+    if (
+        isinstance(turn_no, bool)
+        or not isinstance(turn_no, int)
+        or not 1 <= turn_no <= _TURN_NO_MAX
+    ):
+        raise ValueError(f"turn_no must be an integer in 1..{_TURN_NO_MAX}")
     status = item.get("status", "complete")
     if status not in TURN_STATUSES:
         raise ValueError("status is not a known turn status")
@@ -92,9 +103,11 @@ def _validate_turn(item: Any, max_chars: int) -> tuple[str, dict[str, Any]]:
         raise ValueError("occurred_at must be a string up to 64 chars")
     branch_turn_no = item.get("branch_turn_no")
     if branch_turn_no is not None and (
-        isinstance(branch_turn_no, bool) or not isinstance(branch_turn_no, int)
+        isinstance(branch_turn_no, bool)
+        or not isinstance(branch_turn_no, int)
+        or not 1 <= branch_turn_no <= _TURN_NO_MAX
     ):
-        raise ValueError("branch_turn_no must be an integer")
+        raise ValueError(f"branch_turn_no must be an integer in 1..{_TURN_NO_MAX}")
     version = item.get("extractor_version", "")
     if not isinstance(version, str) or len(version) > 64:
         raise ValueError("extractor_version must be a string up to 64 chars")
@@ -140,6 +153,8 @@ def process_turns(
     client_name = payload.get("client_name")
     if not isinstance(client_name, str) or not client_name.strip():
         raise ConversationEnvelopeError("client_name must be a non-empty string")
+    if len(client_name.strip()) > _LABEL_MAX:
+        raise ConversationEnvelopeError(f"client_name exceeds {_LABEL_MAX} chars")
     turns = payload.get("turns")
     if not isinstance(turns, list):
         raise ConversationEnvelopeError("turns must be an array")
@@ -171,10 +186,10 @@ def process_turns(
             event={
                 "agent_id": payload.get("agent_id"),
                 "_payload_dict": {
-                    "client_name": client_name.strip(),
-                    "surface": str(payload.get("surface") or ""),
-                    "provider_family": str(payload.get("provider_family") or ""),
-                    "display_name": str(payload.get("display_name") or ""),
+                    "client_name": client_name.strip()[:_LABEL_MAX],
+                    "surface": str(payload.get("surface") or "")[:_LABEL_MAX],
+                    "provider_family": str(payload.get("provider_family") or "")[:_LABEL_MAX],
+                    "display_name": str(payload.get("display_name") or "")[:_LABEL_MAX],
                 },
                 "_received_at": _iso(_now()),
             },

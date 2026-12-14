@@ -30,19 +30,25 @@ export function ConversationThreadView({
   const items = page?.items ?? [];
   if (items.length === 0) return <p className="empty">{t("conv.empty")}</p>;
   return (
-    <ol className="conv-thread" aria-label={t("conv.title")}>
-      {items.map((turn) => (
-        <li key={turn.id} className="conv-turn">
-          <div className="conv-meta">
-            #{turn.turn_no} · {fmtTime(turn.occurred_at || turn.updated_at)}
-            {turn.status !== "complete" && <span className="pill"> {turn.status}</span>}
-          </div>
-          {turn.user_text && <Bubble role="user" text={turn.user_text} />}
-          {turn.commentary_text && <Bubble role="commentary" text={turn.commentary_text} />}
-          {turn.final_answer_text && <Bubble role="assistant" text={turn.final_answer_text} />}
-        </li>
-      ))}
-    </ol>
+    <>
+      {/* 갱신 실패 시 이전 데이터를 새 데이터처럼 보여주지 않는다 — SessionsPage와 같은 관례. */}
+      {error && <p className="notice" role="status">{t("common.staleList")}</p>}
+      <ol className="conv-thread" aria-label={t("conv.title")}>
+        {items.map((turn) => (
+          <li key={turn.id} className="conv-turn">
+            <div className="conv-meta">
+              #{turn.turn_no} · {fmtTime(turn.occurred_at || turn.updated_at)}
+              {turn.status !== "complete" && (
+                <span className="pill"> {t(`conv.status.${turn.status}`)}</span>
+              )}
+            </div>
+            {turn.user_text && <Bubble role="user" text={turn.user_text} />}
+            {turn.commentary_text && <Bubble role="commentary" text={turn.commentary_text} />}
+            {turn.final_answer_text && <Bubble role="assistant" text={turn.final_answer_text} />}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -105,7 +111,10 @@ export function RecentConversationsView({
         <h2>{t("conv.recentTitle")} <small>{t("conv.recentSub")}</small></h2>
         <a className="panel-link" href="#sessions">{t("conv.recentMore")}</a>
       </header>
-      <div className="panel-body">{body}</div>
+      <div className="panel-body">
+        {error && items ? <p className="notice" role="status">{t("common.staleList")}</p> : null}
+        {body}
+      </div>
     </section>
   );
 }

@@ -83,10 +83,18 @@ def test_apply_contract_env_plain_contract_vars(monkeypatch) -> None:
     monkeypatch.delenv("AGENTCENTER_OIDC_ISSUER", raising=False)
     monkeypatch.setenv("ANALYSIS_MAX_FILES", "42")
     monkeypatch.delenv("AGENTCENTER_ANALYSIS_MAX_FILES", raising=False)
-    resolved = apply_contract_env(export=True)
-    assert resolved["OIDC_ISSUER_URL"] == "https://idp.example"
-    assert os.environ["AGENTCENTER_OIDC_ISSUER"] == "https://idp.example"
-    assert os.environ["AGENTCENTER_ANALYSIS_MAX_FILES"] == "42"
+    # apply_contract_env(export=True)는 os.environ에 직접 쓰므로 monkeypatch가
+    # 되돌리지 못한다 — 새로 생긴 이름을 직접 지워야 다른 테스트로 누수되지
+    # 않는다(누수 시 이후 스캔 테스트의 파일 상한이 42로 줄어든다).
+    before = set(os.environ)
+    try:
+        resolved = apply_contract_env(export=True)
+        assert resolved["OIDC_ISSUER_URL"] == "https://idp.example"
+        assert os.environ["AGENTCENTER_OIDC_ISSUER"] == "https://idp.example"
+        assert os.environ["AGENTCENTER_ANALYSIS_MAX_FILES"] == "42"
+    finally:
+        for name in set(os.environ) - before:
+            os.environ.pop(name, None)
 
 
 def test_apply_contract_env_missing_file_fails_closed(monkeypatch, tmp_path) -> None:

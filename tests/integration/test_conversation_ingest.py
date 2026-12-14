@@ -229,3 +229,29 @@ def test_migration_recorded_and_table_created(env):
     finally:
         con.close()
     assert {"user_text", "commentary_text", "final_answer_text", "expires_at"} <= cols
+
+def test_label_and_turn_no_bounds(env):
+    """라벨/턴번호 상한 — 적대적 리뷰 F-1 후속.
+
+    - client_name은 agents 행에 그대로 저장되고 agent 행은 purge되지 않는다.
+      상한을 넘으면 봉투 422로 거부해야 DB 증폭을 막는다.
+    - display_name 등 나머지 라벨은 잘라서 저장한다.
+    - turn_no는 64비트 넘침 전에 턴 단위로 거부돼야 한다(500 아님).
+    """
+    store, c, _ = env
+    _setup(store)
+    r = _post(c, _body([_turn(1)], client_name="x" * 500), "b1")
+    assert r.status_code == 422, r.text
+
+    r = _post(c, _body([_turn(1)], display_name="d" * 500), "b2")
+    assert r.status_code == 200, r.text
+    stored = store._conn.execute(
+        "SELECT length(client_name), length(display_name) FROM agents ORDER BY created_at DESC LIMIT 1"
+    ).fetchone()
+    assert tuple(stored) == (len("claude-code"), 128)
+
+    r = _post(c, _body([_turn(1, turn_no=2**63)]), "b3")
+    assert r.status_code == 200, r.text
+    result = r.json()["results"][0]
+    assert result["status"] == "rejected"
+    assert "turn_no" in result["reason"], result

@@ -26,7 +26,9 @@ export function personalInstallPresentation(state?: string): "confirmed" | "chec
   if (state === "awaiting_inventory") return "checking";
   if (state === "inventory_mismatch") return "mismatch";
   if (state === "not_started") return "not_started";
-  if (["failed", "cancelled", "rejected", "timed_out"].includes(state ?? "")) return "failed";
+  // 백엔드 operations 상태 기계에서 나가는 전이가 없는 상태는 종결이다 —
+  // blocked/partial/rolled_back을 "진행 중"으로 두면 실패가 성공 대기처럼 보인다.
+  if (["failed", "cancelled", "rejected", "timed_out", "blocked", "partial", "rolled_back"].includes(state ?? "")) return "failed";
   return !state || state === "unknown" ? "unknown" : "processing";
 }
 export function PersonalInstallStatus({ item }: { item: PersonalInstall }) {

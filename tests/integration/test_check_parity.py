@@ -69,10 +69,13 @@ def test_local_and_radar_produce_identical_check_results(tmp_path: Path) -> None
         for rel, text in _SKILL_FILES.items():
             zf.writestr(rel, text)
     store = Store(tmp_path / "parity.db")
+    # 스캔 상한을 명시한다 — 다른 테스트가 ANALYSIS_MAX_FILES env를 누수해도
+    # 결과가 흔들리지 않게 한다(전체 스위트 순서 의존 방지).
     settings = Settings(
         mode="debug",
         db_path=tmp_path / "parity.db",
         artifact_root=tmp_path / "artifacts",
+        analysis_max_files=2000,
     )
     try:
         org = store.create_organization("OrgParity")
@@ -179,6 +182,7 @@ def test_truncation_preserves_total_count_and_same_visible_set(tmp_path: Path) -
         mode="debug",
         db_path=tmp_path / "parity-cap.db",
         artifact_root=tmp_path / "artifacts-cap",
+        analysis_max_files=2000,
     )
     try:
         radar = _run_radar(store, settings, files, tmp_path)
