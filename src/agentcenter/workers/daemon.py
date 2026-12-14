@@ -144,7 +144,7 @@ CONVERSATION_PURGE_SECONDS = 3600.0
 
 
 def _maybe_purge_conversations(store: Store, state: dict) -> None:
-    """만료된 대화 턴과 파생 벡터를 1시간에 한 번 삭제한다(1209-SV02)."""
+    """만료된 대화 원문을 1시간에 한 번 삭제한다(1209-SV02 + runtime retention)."""
     now = time.monotonic()
     if now - state.get("conv_purge_at", -CONVERSATION_PURGE_SECONDS) < CONVERSATION_PURGE_SECONDS:
         return
@@ -152,6 +152,9 @@ def _maybe_purge_conversations(store: Store, state: dict) -> None:
     deleted = store.purge_expired_conversation_turns()
     if deleted:
         logger.info("conversation turns purged count=%d", deleted)
+    runtime_deleted = store.purge_expired_runtime_messages()
+    if runtime_deleted:
+        logger.info("runtime messages purged count=%d", runtime_deleted)
 
 
 EMBED_BACKOFF_MAX_SECONDS = 300.0
@@ -303,7 +306,10 @@ def main() -> int:
     apply_contract_env()
     settings = get_settings()
     configure_logging(settings)
-    store = Store(database_dsn(settings))
+    store = Store(
+        database_dsn(settings),
+        runtime_message_retention_days=int(settings.conversation_retention_days),
+    )
 
     stopping = {"flag": False}
 

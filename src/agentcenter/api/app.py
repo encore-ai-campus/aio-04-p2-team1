@@ -189,15 +189,20 @@ def create_app(
             "production hardening (secret enforcement, fail-closed host checks, "
             "docs disabled) requires AGENTCENTER_MODE=release"
         )
+    runtime_retention_days = int(settings.conversation_retention_days)
     if store is None:
         try:
-            store = Store(database_dsn(settings))
+            store = Store(
+                database_dsn(settings), runtime_message_retention_days=runtime_retention_days
+            )
         except Exception:
             logger.exception(
                 "database connect failed db=%s",
                 "postgres" if settings.database_url else settings.db_path,
             )
             raise
+    # 외부 주입 store도 이 앱의 retention 설정으로 실행 메시지를 보관한다.
+    store.runtime_message_retention_days = runtime_retention_days
     # 라우터에 주입할 요청 컨텍스트 — 인스턴스별 상태(레이트리밋)는
     # 여기서 생성돼 create_app 호출마다 격리된다.
     ctx = build_app_context(store=store, settings=settings)

@@ -796,7 +796,9 @@ def main() -> int:
     apply_contract_env()
     settings = Settings()
     dsn = _resolve_dsn(settings)
-    store = Store(dsn)
+    store = Store(
+        dsn, runtime_message_retention_days=int(settings.conversation_retention_days)
+    )
     try:
         report = run_post_restore(
             store,
