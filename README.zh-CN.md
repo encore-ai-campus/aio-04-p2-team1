@@ -3,7 +3,8 @@
 [한국어](README.md) · [English](README.en.md) · [中文](README.zh-CN.md)
 
 **AI 智能体控制中心（Agent Office）**。这是一个可自托管的工具，在同一个界面中监控并控制
-多台机器上 Claude Code、Codex、Gemini、Devin、OpenCode 的运行流程、技能、成本、审批与审计事件。
+多台机器上 Claude Code、Codex、Gemini、Antigravity、Devin、OpenCode、omp、Goose、Crush 的
+运行流程与对话内容、技能、成本、审批与审计事件。
 
 ![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
@@ -26,18 +27,19 @@
 | 领域 | 内容 |
 |---|---|
 | 监控 | 机器、连接器、智能体、会话、运行（run）状态；SSE 事件流；延迟与状态面板 |
-| 技能管理 | 已安装技能列表、版本与来源；启用、安装、上传；技能雷达采集与分析 |
+| 对话查看 | 采集器上传的会话对话内容——控制中心“最近对话”面板（预览）与会话详情中的完整对话线程。operator 可看全组织，普通成员仅可看本人所有设备的对话 |
+| 技能管理 | 已安装技能列表、版本与来源；启用/禁用/安装/删除/上传——组织成员无论角色与所有权，均可对组织内全部机器操作；技能雷达采集与分析 |
 | 审批与操作 | 审批请求、命令执行、写入授权、冲突检查与合并建议 |
 | 用量 | 按 LLM 模型统计 Token 与成本、使用占比、30 天汇总、供应商账号状态 |
 | 审计与运维 | 访问、认证、管理员审计日志；备份与恢复；发布与恢复 epoch |
-| 多租户 | 组织隔离，角色顺序为 `viewer < approver < operator`，状态变更基于幂等键 |
+| 多租户 | 组织隔离，角色顺序为 `viewer < approver < operator`——审计日志与全组织对话查看仍限 operator，但技能变更、采集器安装、设备审批对所有组织成员开放（基于成员身份的扁平模型）；状态变更基于幂等键 |
 | 采集器安装 | 网页一键安装（任意组织成员）；脚本启动设备码注册，需在控制中心批准后完成。SHA-256 校验，注册 launchd/systemd/Windows 启动文件夹。无人值守的手动部署可使用 enrollment token 或组织 install key |
 
 ## 架构
 
 ```mermaid
 flowchart LR
-  C[Rust 采集器<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
+  C[Rust 采集器<br/>macOS · Windows · Linux] -->|events · usage · conversations · skills| API[FastAPI]
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: 分析 · 雷达]
@@ -93,6 +95,14 @@ curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
 - 会向 macOS launchd、Linux systemd（用户级）或 Windows 启动文件夹注册登录服务。
 - 脚本会在采集器的 `collector.toml` 中写入或更新服务器 `base_url`。缺少该值时，作为登录服务运行的采集器无法连接服务器。
 - 无需交互批准的无人值守部署，可另行签发 enrollment token 或组织 install key，并传给 `enroll --token`。
+
+### 采集器发送的数据（v0.3.0）
+
+- 事件、会话与运行状态、用量指标、技能清单、主机健康状态
+- **对话内容**——claude、codex、antigravity、devin、opencode、omp 六种客户端的用户/智能体对话轮次。
+  默认开启；如需关闭请设置环境变量 `AGENTCENTER_CONV_UPLOAD=0`。
+- 对话原文在上传前由采集器在本地进行脱敏（密码、令牌、私钥、JWT、云密钥等模式），
+  服务器端保留 30 天后自动清除。
 
 ## 验证
 
