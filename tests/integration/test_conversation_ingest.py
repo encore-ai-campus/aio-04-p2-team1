@@ -246,7 +246,8 @@ def test_label_and_turn_no_bounds(env):
     r = _post(c, _body([_turn(1)], display_name="d" * 500), "b2")
     assert r.status_code == 200, r.text
     stored = store._conn.execute(
-        "SELECT length(client_name), length(display_name) FROM agents ORDER BY created_at DESC LIMIT 1"
+        "SELECT length(client_name), length(display_name) FROM agents"
+        " ORDER BY created_at DESC LIMIT 1"
     ).fetchone()
     assert tuple(stored) == (len("claude-code"), 128)
 
