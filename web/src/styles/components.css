@@ -785,3 +785,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .72); }
 @media (max-width: 560px) {
   .kpi-grid.kpi-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* 대화 내용(conversation-read-v1) — 사용자/에이전트 말풍선. 본문은 텍스트 노드라 pre-wrap으로 줄바꿈만 살린다. */
+.conv-thread, .conv-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.conv-turn, .conv-recent > li { display: flex; flex-direction: column; gap: 6px; }
+.conv-meta { color: var(--on-surface-variant); font-size: 12px; font-family: var(--font-mono); }
+.conv-bubble { max-width: 85%; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--outline-variant); background: var(--surface-container); }
+.conv-bubble.conv-user { align-self: flex-end; background: var(--surface-high); }
+.conv-bubble.conv-assistant { align-self: flex-start; }
+.conv-bubble.conv-commentary { align-self: flex-start; background: transparent; color: var(--on-surface-variant); font-size: 12px; }
+.conv-role { display: block; font-size: 11px; color: var(--on-surface-variant); margin-bottom: 2px; }
+.conv-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--on-surface); }

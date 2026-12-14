@@ -12,6 +12,7 @@ import { usageApi, type UsageSummary } from "./features/usage/api";
 import { useApi } from "./api/hooks";
 import MonitorPage from "./features/monitor/MonitorPage";
 import SessionsPage from "./features/sessions/SessionsPage";
+import { RecentConversations } from "./features/sessions/ConversationTurns";
 import RuntimePage from "./features/runtime/RuntimePage";
 import AuditPage from "./features/audit/AuditPage";
 import InfraPage from "./features/infra/InfraPage";
@@ -245,6 +246,7 @@ function AppShell() {
             agentCount={agentCount == null ? null : `${agentCount}${data.agents.data?.next_cursor ? "+" : ""}`}
             sessionCount={sessionCount == null ? null : String(sessionCount)} />
           <WorkTable rows={work} hasMore={hasMoreInWindow} />
+          <RecentConversations />
           <section className="panel-section" aria-label={t("mp.sectionTitle")}>
             <div className="panel-section-head">
               <div className="panel-section-title">

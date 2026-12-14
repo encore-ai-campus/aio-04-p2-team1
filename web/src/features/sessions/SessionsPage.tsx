@@ -13,6 +13,7 @@ import { Pager } from "../../components/Pager";
 import { MachineField, useMachineDirectory } from "../infra/MachineDirectory";
 import RunsPage, { RunDetailPanel } from "../runs/RunsPage";
 import { runsApi } from "../runs/api";
+import { SessionConversation } from "./ConversationTurns";
 import { sessionsApi, SESSIONS_LIMIT, SESSIONS_POLL_MS, type SessionView } from "./api";
 import {
   agentLabel,
@@ -400,6 +401,8 @@ export default function SessionsPage() {
                 [t("sessions.f.updated"), fmtSessionTime(current.updated_at)],
               ]} />
             </div>
+
+            <SessionConversation key={current.id} sessionId={current.id} />
 
             <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8, margin: "16px 0 6px" }}>
               <h3 style={{ fontSize: 14, margin: 0 }}>

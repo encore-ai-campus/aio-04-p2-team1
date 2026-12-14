@@ -35,3 +35,38 @@ export const sessionsApi = {
     return `/api/v1/runs?${query.toString()}`;
   },
 };
+
+/** GET /api/v1/conversations/turns 항목 (docs/conversation-read-v1.json). */
+export interface ConversationTurnView {
+  id: string;
+  agent_session_id: string;
+  turn_no: number;
+  status: string;
+  occurred_at: string;
+  updated_at: string;
+  session_title: string;
+  client_name: string;
+  machine_id: string;
+  user_text: string;
+  commentary_text: string;
+  final_answer_text: string;
+}
+
+export interface ConversationTurnPage {
+  items: ConversationTurnView[];
+  next_cursor: string | null;
+  restricted: boolean;
+}
+
+export const conversationsApi = {
+  /** 세션 모드 — turn_no 오름차순 본문 전체. sessionId는 내부 agent_session id. */
+  session(sessionId: string, cursor?: string, limit = 50): string {
+    const query = new URLSearchParams({ session_id: sessionId, limit: String(limit) });
+    if (cursor) query.set("cursor", cursor);
+    return `/api/v1/conversations/turns?${query.toString()}`;
+  },
+  /** 최근 모드 — 조직 최근 턴(본문 미리보기). */
+  recent(limit = 10): string {
+    return `/api/v1/conversations/turns?limit=${limit}`;
+  },
+};
