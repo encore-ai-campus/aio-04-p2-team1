@@ -374,8 +374,14 @@ def test_backup_restore_validation_and_permissions(api_env) -> None:
             ("restore", {"source_id": "claude", "backup_id": "a" * 32, "confirmed": True}),
         ):
             body = {"op": op, "machine_id": mid, "payload": payload}
-            assert c.post("/api/v1/skills/ops", json=body,
-                          headers=_cookie(viewer)).status_code == 403
+            viewer_status = c.post("/api/v1/skills/ops", json=body,
+                                   headers=_cookie(viewer)).status_code
+            if op in ("backup", "restore"):
+                # skill-ops-authz-v2 — mutation op은 멤버십만 있으면 허용된다.
+                assert viewer_status == 201, (op, viewer_status)
+            else:
+                # list_backups는 read op — 내용 프라이버시 결정(2026-12-10)으로 operator 전용 유지.
+                assert viewer_status == 403, (op, viewer_status)
             r = c.post("/api/v1/skills/ops", json=body, headers=_cookie(token))
             assert r.status_code == 201, r.text
             assert r.json()["op"]["completed"] is False
@@ -908,7 +914,8 @@ def test_create_skill_op_and_get(api_env) -> None:
     store, app = api_env
     oid, mid, _cid, _cred, op_token, vw_token = _seed(store)
     with TestClient(app) as c:
-        # viewer는 op 생성 불가 — 파일 내용·FS 변경 관련은 operator+
+        # skill-ops-authz-v2 — viewer도 멤버십만 있으면 mutation op을 생성할 수 있다.
+        # (파일 내용 열람 read_ops는 여전히 operator+ — 별도 테스트가 고정한다)
         r = c.post(
             "/api/v1/skills/ops",
             json={
@@ -918,7 +925,7 @@ def test_create_skill_op_and_get(api_env) -> None:
             },
             headers=_cookie(vw_token),
         )
-        assert r.status_code == 403
+        assert r.status_code == 201
 
         r = c.post(
             "/api/v1/skills/ops",
@@ -960,12 +967,12 @@ def test_create_skill_op_and_get(api_env) -> None:
             )
             assert r.status_code == 422, bad
 
-        # op 상태 조회 — operator만
+        # op 상태 조회 — v2 멤버십 모델에서 조직 전체 열람(내용은 역할별 redaction 유지)
         r = c.get(f"/api/v1/skills/op/{op_id}", headers=_cookie(op_token))
         assert r.status_code == 200
         assert r.json()["op"]["status"] == "queued"
         r = c.get(f"/api/v1/skills/op/{op_id}", headers=_cookie(vw_token))
-        assert r.status_code == 403
+        assert r.status_code == 200
         # 다른 조직 op는 404 — org 격리
         r = c.get("/api/v1/skills/op/deadbeef", headers=_cookie(op_token))
         assert r.status_code == 404

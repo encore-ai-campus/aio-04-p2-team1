@@ -205,6 +205,8 @@ export const ko: Record<string, string> = {
   "header.machineFilter": "머신 필터",
   "header.orgSwitch": "조직 전환",
   "header.machineAll": "전체 머신",
+  "header.memberAll": "전체 팀원",
+  "header.memberFilter": "팀원 필터",
 
   // ── 대시보드 ──────────────────────────────────────────
   "dash.titlePre": "AI 에이전트 실행 현황을 ",
@@ -355,6 +357,7 @@ export const ko: Record<string, string> = {
 
   // 메트릭 패널
   "mp.sectionTitle": "LLM 모델 및 비용 분석",
+  "mp.orgWideHint": "조직 전체 집계 — 팀원 필터가 적용되지 않습니다",
   "mp.days7": "7일",
   "mp.days30": "30일",
   "mp.empty": "집계 데이터 없음",
@@ -1257,6 +1260,9 @@ export const ko: Record<string, string> = {
   "device.approvedFor": "{machine} 기기를 승인했습니다. 설치기기가 등록을 마칩니다.",
   "device.alreadyApproved": "대기 중인 요청이 아닙니다.",
   "device.expiredNote": "만료된 요청입니다. 설치기기에서 새 코드를 받으세요.",
+  "enrollmentOrg.label": "등록 조직",
+  "enrollmentOrg.unavailable": "운영자 권한 필요",
+  "enrollmentOrg.crossOrgWarning": "이 기기는 이미 {organizations}에도 등록되어 있을 수 있습니다. 등록을 계속할 수 있지만 대상 조직을 확인하세요.",
   "deviceStatus.pending": "대기",
   "deviceStatus.approved": "승인됨",
   "deviceStatus.consumed": "등록 완료",

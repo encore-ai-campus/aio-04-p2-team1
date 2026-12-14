@@ -87,11 +87,26 @@ export function MarkdownText({ text }: { text: string }) {
     }
 
     flushList();
-    blocks.push(
-      <p key={`p-${key++}`} className="md-para">
-        {renderInline(trimmed)}
-      </p>,
-    );
+    // 줄바꿈 없이 긴 단일 문단이 내려오면 2문장 단위로 문단을 나눠 가독성을 높인다.
+    const sentences = trimmed.length > 120 ? trimmed.match(/[^.!?]+[.!?]+(?:\s+|$)/g) : null;
+    if (sentences && sentences.length >= 3) {
+      for (let i = 0; i < sentences.length; i += 2) {
+        const chunk = sentences.slice(i, i + 2).join("").trim();
+        if (chunk) {
+          blocks.push(
+            <p key={`p-${key++}`} className="md-para">
+              {renderInline(chunk)}
+            </p>,
+          );
+        }
+      }
+    } else {
+      blocks.push(
+        <p key={`p-${key++}`} className="md-para">
+          {renderInline(trimmed)}
+        </p>,
+      );
+    }
   }
   flushList();
 

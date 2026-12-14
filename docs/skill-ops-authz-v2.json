@@ -1,0 +1,39 @@
+{
+  "contract_version": "skill-ops-authz-v2",
+  "status": "implemented 2026-12-14",
+  "supersedes": "skill-ops-authz-v1",
+  "scope": "Organization-wide skill management for all organization members regardless of role or machine ownership — team-trust model. This contract covers organization API authorization only; connector claim/result/machine-side protocol is unchanged.",
+  "decision": {
+    "what": "Membership, not ownership or RBAC role, gates skill mutation. Any active organization member (viewer, approver, operator) may install, delete, enable, disable, back up, restore and reconcile skills on any machine in the organization, and may view operation status and history org-wide.",
+    "why": "2026-12-14 product decision by the owner: the organization is a small trusted team and ownership-gated mutation produced dead UI (disabled buttons) without meaningful protection — members already see org-wide session/run/event metadata. v1's owner-scoping is reversed entirely.",
+    "ownership_metadata": "machines.owner_user_id is retained for display, filtering, fleet-dashboard member views and audit context. It no longer gates any authorization decision."
+  },
+  "rule": {
+    "member_mutation": "A session principal with any membership role (viewer+) in the machine's organization may mutate any machine in that organization. Role rank no longer differentiates mutation rights.",
+    "denial_scope": "Mutation is denied only when the machine does not exist or belongs to a different organization. Both cases return the same 403 machine_out_of_scope — existence is never distinguished (no oracle).",
+    "non_session_principals": "Connector credentials remain rejected from organization endpoints. API keys keep operator-equivalent organization scope as before.",
+    "atomic_multi_target": "Unchanged: when one request targets multiple machines, every target is authorized before creation; the first out-of-scope machine rejects the whole request atomically before any row is written.",
+    "audit": "Denied mutation attempts write a single machine_scope_denied audit row (renamed from v1 machine_owner_denied) so scope-bypass probing never fails silently. Successful mutations keep the existing per-operation audit rows."
+  },
+  "read_privacy_unchanged": {
+    "file_contents": "The 2026-12-10 decision stands: non-operator principals never read skill file contents, backup lists, or recovery status. read_file/list_backups/recovery_status ops remain operator-only (403 forbidden), and payload/result content redaction still applies by role in status and history responses.",
+    "metadata": "Operation status polling and skill history are org-wide for member sessions (viewer+). This is metadata visibility (op type, machine, skill name, status) consistent with sessions/runs/events which are already org-wide in this product.",
+    "personal_install_consent": "Consent remains bound to the consenting user (single use, 24h). Machine ownership is no longer checked at consent creation or re-derived at start; only organization membership and org boundaries are enforced."
+  },
+  "endpoints": {
+    "POST /api/v1/skills/ops": "viewer+ organization gate. Members: org-wide mutation. READ_OPS remain operator-only.",
+    "GET /api/v1/skills/op/{id}": "Members: org-wide, content-redacted for non-operators.",
+    "GET /api/v1/skills/history": "Members: org-wide, payload allowlist and content redaction unchanged.",
+    "POST /api/v1/operations*": "create/apply/cancel/retry/rollback — members org-wide; scan and approval-requests remain operator-only (governance operations, unchanged).",
+    "POST /api/v1/radar/repos/{repo}/skill-actions": "scan/delete — members org-wide; cancel likewise."
+  },
+  "frontend_acceptance": "canManageSkillMachine is a pure membership hint: any confirmed membership role enables mutation controls on every machine card; ownerByMachine is no longer consulted. The personal-install machine picker offers every machine in the organization.",
+  "test_matrix_required": "tests/unit/test_skill_ops_authz.py is the v2 matrix: member org-wide mutation success, out-of-scope/missing/foreign-machine denial, atomic multi-target rejection, ownership-reassignment irrelevance, org-wide status/history visibility, unchanged redaction, unchanged read-ops and registration blocks.",
+  "unchanged_invariants": [
+    "Cross-organization access is impossible in both directions; foreign machines deny identically to missing machines.",
+    "No file contents for non-operators, ever — mutation power does not imply content visibility.",
+    "install_git/upload registration remains blocked pending service approval flow.",
+    "Connector execution protocol (claim tokens, fencing, receipts) is untouched."
+  ],
+  "ownership_scoped_exceptions": "The runtime assistant tools (runtime/skill_tools.py) and skill cards keep owner-scoped visibility/action by separate design: LLM-mediated actions are confined to the requesting user's own machines as a prompt-injection defense layer, independent of the human UI/API membership model. The dashboard member filter and Monitor ownership filtering are display features, not authorization."
+}

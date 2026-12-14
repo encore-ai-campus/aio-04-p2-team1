@@ -203,6 +203,8 @@ export const en: Record<string, string> = {
   "header.machineFilter": "Machine filter",
   "header.orgSwitch": "Switch organization",
   "header.machineAll": "All machines",
+  "header.memberAll": "All members",
+  "header.memberFilter": "Member filter",
 
   // ── dashboard ──────────────────────────────────────────
   "dash.titlePre": "Monitor AI agent runs in ",
@@ -352,6 +354,7 @@ export const en: Record<string, string> = {
 
   // metric panels
   "mp.sectionTitle": "LLM Model & Cost Analytics",
+  "mp.orgWideHint": "Org-wide totals — member filter not applied",
   "mp.days7": "7d",
   "mp.days30": "30d",
   "mp.empty": "No aggregate data",
@@ -1254,6 +1257,9 @@ export const en: Record<string, string> = {
   "device.approvedFor": "Approved {machine}. The installer finishes registration.",
   "device.alreadyApproved": "This request is no longer pending.",
   "device.expiredNote": "This request expired. Get a new code from the installer.",
+  "enrollmentOrg.label": "Enrollment organization",
+  "enrollmentOrg.unavailable": "Operator permissions required",
+  "enrollmentOrg.crossOrgWarning": "This device may already be enrolled in {organizations}. You can continue enrollment, but confirm the target organization.",
   "deviceStatus.pending": "Pending",
   "deviceStatus.approved": "Approved",
   "deviceStatus.consumed": "Enrolled",

@@ -30,6 +30,8 @@ _RADAR_TOPIC_WINDOW_DAYS = 30
 _RADAR_TOPIC_MAX = 50
 _RADAR_RANKING_PERIODS = {"week": 7, "month": 30}
 _RADAR_LANGS = ("ko", "en", "zh")
+# 수동 수집은 플랫폼당 GitHub+LLM 비용을 만들므로 조직당 몇 회/시간으로 제한한다.
+_RADAR_RUN_PER_HOUR = 5
 # read path 번역 예산 — 프론트 8s 타임아웃 안에서 끝나도록 요청당 총 예산을 둔다.
 _READ_TRANSLATE_BUDGET = 2.5
 
@@ -717,6 +719,14 @@ def register(app: FastAPI, ctx: Any) -> None:
                     request,
                 )
             platforms = [str(p) for p in raw_platforms]
+        if ctx._rate_hit("radar_run", f"org:{scope.org_id}", 3600.0, _RADAR_RUN_PER_HOUR):
+            return guard.error(
+                request,
+                ctx,
+                429,
+                "too_many_attempts",
+                "radar run rate limit exceeded",
+            )
         job_ids: list[str] = []
         for p in platforms:
             job = store.create_job(

@@ -1,0 +1,70 @@
+{
+  "contract_version": "enrollment-org-selection-v1",
+  "status": "accepted for implementation",
+  "scope": "Explicit target organization selection when an operator issues collector enrollment credentials, plus a non-blocking wrong-organization fingerprint signal. Covers unbound/bound one-time connector enrollment token issuance, organization install-key issuance, and device-code approval. Collector binaries and machine-identity-v1 retirement semantics are unchanged.",
+  "decision": {
+    "chosen": "The credential-issuance request carries an optional explicit organization_id. The backend validates that target independently of the session's current organization.",
+    "rejected_alternative": "Frontend-driven pre-switching through POST /api/v1/me/current-org was rejected. It changes global session state as a hidden side effect of enrollment, affects every other page and concurrent tab, and can itself be forgotten or race with the subsequent issuance request.",
+    "compatibility": "When organization_id is omitted or null, existing behavior is unchanged: the resolved current organization scope is used, including the existing global-role promotion rules. No session current-org switch occurs for an explicit selection."
+  },
+  "issuance_paths": {
+    "post_connector_enrollments": {
+      "path": "POST /api/v1/connector-enrollments",
+      "request_addition": "optional organization_id string or null",
+      "decision": "This endpoint decides the organization embedded in a one-time enrollment token. machine_id lookup, token row, audit row, and response semantics use the validated target organization."
+    },
+    "post_install_keys": {
+      "path": "POST /api/v1/install-keys",
+      "request_addition": "optional organization_id string or null",
+      "decision": "This endpoint decides the organization embedded in a reusable install key. Key creation and audit use the validated target organization."
+    },
+    "post_collector_device_verify": {
+      "path": "POST /api/v1/collector/device/verify",
+      "request_addition": "optional organization_id string or null",
+      "decision": "Approval binds the device enrollment to the validated target organization instead of implicitly using only the session current organization."
+    },
+    "get_collector_device_verify": {
+      "path": "GET /api/v1/collector/device/verify",
+      "request_addition": "optional organization_id query parameter",
+      "decision": "This is not credential issuance, but the approval UI must be able to look up a pending code against the same explicit target it will approve into. Organization-bound codes are visible only when the effective target matches their bound organization."
+    },
+    "collector_installer": {
+      "path": "POST /api/v1/collector/installer",
+      "decision": "Out of scope for organization selection. The installer script carries no credential and does not decide an enrollment organization; the later device-code approval decides it."
+    },
+    "connectors_enroll": {
+      "path": "POST /api/v1/connectors/enroll",
+      "decision": "No client organization claim is accepted. The organization remains immutable inside the consumed one-time token or install key. Bound tokens remain bound to their selected machine and do not trigger fingerprint identity actions."
+    }
+  },
+  "target_validation": {
+    "omitted_or_null": "Use the legacy resolved organization scope and enforce the endpoint's existing role requirement there.",
+    "malformed": "A present non-string, empty, or whitespace-only organization_id is 422 validation_failed with details.field=organization_id.",
+    "session_principal": "For an explicit target, the session user must have an active membership whose own role is operator in that organization, and the organization must be active. Global users.role does not substitute for this membership. Current-session organization membership is irrelevant when an explicit target is supplied.",
+    "denial": "Unknown organizations, suspended organizations, missing membership, inactive membership, viewer/approver membership, and wrong-role attempts all receive the same generic 403 forbidden response. The response does not distinguish existence from lack of permission.",
+    "api_key_principal": "API-key principals have no user memberships. They keep the legacy first-active-organization behavior when organization_id is omitted; an explicit organization_id is rejected with 403 rather than expanding API-key power across organizations.",
+    "connector_principal": "Connector credentials remain forbidden from these operator endpoints."
+  },
+  "frontend_contract": {
+    "data_source": "GET /api/v1/me organizations plus current_org_id.",
+    "picker": "The device enrollment approval UI renders an organization picker only when more than one active organization membership is present. It defaults to current_org_id and sends the selected organization_id on lookup and approval. Memberships below operator are shown disabled rather than hidden so the operator can see why they are not valid enrollment targets. Single-organization users see no picker.",
+    "nonexistent_management_ui": "There is no existing web management UI for directly issuing one-time connector tokens or install keys. This contract adds the backend capability there but does not invent a new token-management screen; the collector enrollment UI is the device approval flow."
+  },
+  "wrong_org_signal": {
+    "purpose": "Warn that the same fingerprint already has a live machine row in another organization where the enrolling principal is currently an active operator. The warning is advisory only and never blocks enrollment.",
+    "evidence": "Exactly the machine-identity-v1 accepted evidence: non-empty direct machines.fingerprint or legacy credential-bound connectors.reported_fingerprint. Hostname, OS, IP, machine name, empty fingerprints, and client organization claims are never evidence.",
+    "guard": "The enrolling principal must be user:<id> and must currently have active operator membership in both the enrolling organization and the matching organization; both organizations must be active. Global user role does not substitute. api_key, connector, device, system, and unknown principals produce no cross-organization hint.",
+    "destructive_guard_difference": "machine-identity-v1 owner and seven-day staleness conditions remain destructive-retirement-only. They do not suppress this non-destructive warning because the warning exists precisely for live/recent rows that retirement correctly refuses to touch.",
+    "operator_response_field": "GET and POST /api/v1/collector/device/verify include cross_org_matches: a deduplicated array of {organization_id, organization_name}. On pending/approved rows it is an early warning evaluated at lookup/approval time; once the row is consumed it reflects the post-completion live state. These endpoints are session-authenticated operator surfaces, so organization names may be shown after the guard. After approval, both the original enrolling principal and the currently authenticated viewer must satisfy the operator guard for a matching organization; otherwise that organization name is withheld from the viewer.",
+    "bearer_response_field": "POST /api/v1/connectors/enroll and POST /api/v1/collector/device/token include only the non-identifying integer cross_org_match_count. They are unauthenticated bearer-credential endpoints and therefore must not reveal matching organization names or ids. The count is 0 when the guard or evidence does not match.",
+    "audit_detail": "connector_enrolled and device_enroll_consumed audit details include cross_org_match_count when it is non-zero. Audit details must not include matching organization ids, organization names, machine ids from other organizations, raw fingerprints, credentials, enrollment tokens, or install keys. This avoids persisting cross-tenant identifiers in an audit stream visible to operators of only the enrolling organization.",
+    "privacy": "No response or audit field exposes raw fingerprint. Public detailed matches are limited to organizations where the authenticated enrolling user is already an active operator. Principals without that membership receive empty match data and cannot infer whether a row exists."
+  },
+  "invariants": [
+    "Enrollment never fails because a cross-organization match exists.",
+    "machine-identity-v1 tombstone retirement is neither weakened nor bypassed; this contract adds no retirement behavior.",
+    "Explicit organization selection never writes current_org_id and never switches the session as a side effect.",
+    "The organization embedded in an issued credential remains immutable at enrollment consumption time.",
+    "Single-organization legacy clients can omit organization_id without behavior change."
+  ]
+}

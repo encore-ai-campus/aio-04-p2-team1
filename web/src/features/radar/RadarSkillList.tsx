@@ -39,17 +39,17 @@ export function RadarSkillList({repo,machineId,published}:{repo:string;machineId
   const currentPage=Math.min(page,totalPages-1);
   const visibleRows=rows.slice(currentPage*10,currentPage*10+10);
   useEffect(()=>setPage(current=>Math.min(current,totalPages-1)),[totalPages]);
-  const operator=account.data?.organizations?.some(o=>o.id===account.data?.current_org_id && o.role==="operator")===true;
-  const owner=operator && !!machineId && !!account.data?.user?.id && machine.data?.owner_user_id===account.data.user.id;
+  // skill-ops-authz-v2 — 멤버십만 있으면 역할·소유권 무관하게 설치/삭제할 수 있다.
+  const member=(account.data?.organizations??[]).some(o=>o.id===account.data?.current_org_id);
+  const owner=member && !!machineId && !!account.data?.user?.id && !machine.error && !!machine.data;
   const available=(data?.sources??[]).filter(s=>s.reachable);
   const selectedSource=source || available.find(s=>s.id==="codex")?.id || available[0]?.id || "";
   const destination=available.find(s=>s.id===selectedSource);
   const accessReason=account.loading || (!!machineId && machine.loading)?t("radarList.accessChecking")
     : account.error || !account.data?.user?.id?t("radarList.loginRequired")
-    : !operator?t("radarList.operatorRequired")
+    : !member?t("radarList.operatorRequired")
     : !machineId?t("radarList.selectDevice")
     : machine.error || !machine.data?t("radarList.deviceUnavailable")
-    : !owner?t("radarList.ownDevice")
     : !destination?t("radarList.sourceUnavailable"):"";
   const rowKey=(row:SkillRow)=>`${row.commit_sha}:${row.skill_path}`;
   const eligible=(row:SkillRow)=>canPublish(row) && !row.installed.length && !row.conflicts.includes(selectedSource);

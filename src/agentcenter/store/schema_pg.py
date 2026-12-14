@@ -1309,10 +1309,13 @@ CREATE TABLE IF NOT EXISTS runtime_messages (
   tool_calls TEXT NOT NULL DEFAULT '[]',
   tool_call_id TEXT NOT NULL DEFAULT '',
   compacted INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  expires_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_runtime_messages_session_seq
   ON runtime_messages(session_id, seq);
+CREATE INDEX IF NOT EXISTS idx_runtime_messages_expires
+  ON runtime_messages(expires_at);
 
 -- corpus_documents — RAG 코퍼스 문서. content_hash(sha256)는 드리프트
 -- 탐지용 — source_ref가 같고 hash가 다르면 재수집 대상이다.

@@ -1,0 +1,4 @@
+{
+  "moved_to": "assistant_15_cases.json",
+  "note": "Compatibility pointer only. Edit gold and questions in assistant_15_cases.json; data/cases.json remains immutable historical evidence."
+}

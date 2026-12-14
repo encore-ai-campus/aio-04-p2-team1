@@ -421,6 +421,81 @@ def _machines_matching_fingerprint_all_orgs(store: Store, fingerprint: str) -> l
     )
 
 
+def live_cross_org_fingerprint_matches(
+    store: Store,
+    organization_id: str,
+    fingerprint: str,
+    actor_principal: str,
+    *,
+    viewer_principal: str = "",
+) -> list[dict[str, str]]:
+    """다른 조직 live fingerprint 일치 조직을 반환한다 — 비파괴 wrong-org 신호용.
+
+    증거 스캔은 machine-identity-v1과 같은 direct/legacy fingerprint 규칙을
+    사용한다. 반환값은 조직 id/name뿐이며 raw fingerprint·machine id는 포함하지
+    않는다. actor(등록 주체)와 viewer(응답을 보는 주체)가 모두 대상 조직과
+    일치 조직의 active operator일 때만 노출한다. viewer를 생략하면 bearer
+    enrollment credential에 위임된 actor 권한만으로 건수 신호를 만들 수 있다."""
+    fingerprint = str(fingerprint or "")
+    actor_user_id = _principal_user_id(actor_principal)
+    if not fingerprint or not actor_user_id:
+        return []
+    if viewer_principal:
+        viewer_user_id = _principal_user_id(viewer_principal)
+        if not viewer_user_id:
+            return []
+    else:
+        viewer_user_id = actor_user_id
+    user_ids = {actor_user_id, viewer_user_id}
+    if any(not _active_operator(store, organization_id, user_id) for user_id in user_ids):
+        return []
+    matches: dict[str, dict[str, str]] = {}
+    for row in _machines_matching_fingerprint_all_orgs(store, fingerprint):
+        row_org = str(row.get("organization_id") or "")
+        if not row_org or row_org == organization_id or row_org in matches:
+            continue
+        if any(not _active_operator(store, row_org, user_id) for user_id in user_ids):
+            continue
+        org = store.get_organization(row_org)
+        if org is None:
+            continue
+        matches[row_org] = {
+            "organization_id": row_org,
+            "organization_name": str(org.get("name") or row_org),
+        }
+    return sorted(
+        matches.values(),
+        key=lambda item: (item["organization_name"].lower(), item["organization_id"]),
+    )
+
+
+def device_enrollment_cross_org_matches(
+    store: Store,
+    user_code: str,
+    organization_id: str,
+    actor_principal: str,
+) -> list[dict[str, str]]:
+    """device enrollment row의 fingerprint로 wrong-org 신호를 계산한다.
+
+    승인 전에는 현재 운영자가 곧 등록 주체다. 승인 후에는 approved_by가 등록
+    주체지만, 현재 조회 주체도 같은 조직의 operator가 아니면 노출하지 않는다 —
+    다른 운영자에게 승인자의 cross-org 정보를 대신 보여 주지 않기 위함이다."""
+    canonical = normalize_user_code(user_code)
+    if not canonical:
+        return []
+    row = store.get_device_enrollment_by_user_code(canonical)
+    if row is None:
+        return []
+    enrolling_principal = str(row.get("approved_by") or "") or actor_principal
+    return live_cross_org_fingerprint_matches(
+        store,
+        organization_id,
+        str(row.get("fingerprint") or ""),
+        enrolling_principal,
+        viewer_principal=actor_principal,
+    )
+
+
 def _lock_machine_rows_in_order(store: Store, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """후보 machine row를 (organization_id,id) 순으로 FOR UPDATE한다.
 
@@ -704,6 +779,7 @@ def enroll_with_token(
     *,
     settings: Any = None,
     machine: Any = None,
+    enrollment_context_out: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str] | None:
     """등록 토큰 소비 → 커넥터 자격증명 발급.
 
@@ -753,6 +829,14 @@ def enroll_with_token(
         elif enrollment is not None:
             enrollment_kind = "connector_enrollment"
             enrollment_id = str(enrollment.get("id") or "")
+        if enrollment_context_out is not None:
+            enrollment_context_out.update(
+                {
+                    "actor_principal": actor_principal,
+                    "unbound": not bool(bound_machine_id),
+                    "enrollment_kind": enrollment_kind,
+                },
+            )
         owner_user_id = _active_member_user(store, org_id, actor_principal)
         if bound_machine_id:
             machine_id = str(bound_machine_id)
@@ -826,18 +910,26 @@ def list_install_keys(store: Store, organization_id: str) -> list[dict[str, Any]
     return [{k: v for k, v in r.items() if k != "key_hash"} for r in rows]
 
 
-def revoke_install_key(store: Store, organization_id: str, key_id: str) -> dict[str, Any] | None:
-    """조직 스코프 설치 키 폐기 — revoke_connector와 같은 404 의미."""
+def revoke_install_key_with_cascade(
+    store: Store, organization_id: str, key_id: str
+) -> tuple[dict[str, Any] | None, int]:
+    """조직 스코프 설치 키 폐기 + 파생 credential 회수 수 반환."""
     rows = {str(r.get("id")): r for r in store.list_install_keys(organization_id)}
     row = rows.get(str(key_id))
     if row is None:
-        return None
-    store.revoke_install_key(str(key_id))
+        return None, 0
+    _revoked, cascaded = store.revoke_install_key_cascade(str(key_id))
     updated = next(
         (r for r in store.list_install_keys(organization_id) if str(r.get("id")) == str(key_id)),
         row,
     )
-    return {k: v for k, v in updated.items() if k != "key_hash"}
+    return {k: v for k, v in updated.items() if k != "key_hash"}, cascaded
+
+
+def revoke_install_key(store: Store, organization_id: str, key_id: str) -> dict[str, Any] | None:
+    """조직 스코프 설치 키 폐기 — revoke_connector와 같은 404 의미."""
+    row, _cascaded = revoke_install_key_with_cascade(store, organization_id, key_id)
+    return row
 
 
 def revoke_connector(
@@ -1050,6 +1142,7 @@ def poll_device_enrollment(
     *,
     settings: Any = None,
     credential: str | None = None,
+    enrollment_context_out: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """device_code 폴링 — pending 202, approved 200, 그 외 400.
 
@@ -1085,6 +1178,10 @@ def poll_device_enrollment(
             if status == "consumed":
                 # 응답 유실 복구 — 만료 시각과 무관하게 credential 소지가
                 # 증명되면 같은 ids를 돌려준다(쓰기 없음).
+                if enrollment_context_out is not None:
+                    enrollment_context_out["actor_principal"] = str(row.get("approved_by") or "")
+                    enrollment_context_out["unbound"] = True
+                    enrollment_context_out["enrollment_kind"] = "device_enrollment"
                 return _device_replay(store, row, credential_hash)
             if status == "pending" and not _device_expired(row):
                 return {"status": "pending"}
@@ -1092,6 +1189,10 @@ def poll_device_enrollment(
                 organization_id = str(row.get("organization_id") or "")
                 if organization_id:
                     approved_by = str(row.get("approved_by") or "")
+                    if enrollment_context_out is not None:
+                        enrollment_context_out["actor_principal"] = approved_by
+                        enrollment_context_out["unbound"] = True
+                        enrollment_context_out["enrollment_kind"] = "device_enrollment"
                     machine = _create_self_enrolled_machine(
                         store,
                         organization_id,

@@ -157,7 +157,7 @@ def test_retired_machine_personal_install_consent_fails_closed(store: Store) -> 
             consent_id=str(consent["id"]),
         )
     assert excinfo.value.status == 403
-    assert excinfo.value.code == "not_machine_owner"
+    assert excinfo.value.code == "machine_out_of_scope"
 
 
 def test_same_org_legacy_duplicate_is_tombstoned_not_hard_deleted(store: Store) -> None:

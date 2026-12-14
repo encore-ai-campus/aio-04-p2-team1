@@ -32,6 +32,7 @@ from ...llm.embed import (
 )
 from ...store.util import _iso, _now
 from .. import storeio
+from .evidence_filter import filter_sources
 from .queries import authorize_user
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,10 @@ MAX_QUERY_CHARS = 500
 MAX_TOP_K = 3
 DEFAULT_TOP_K = 3
 CANDIDATE_LIMIT = 20
+MAX_CHUNK_CANDIDATES = 96  # Existing vector64 + lexical32; no extra search.
+TOPIC_COSINE_WINDOW = 0.06
+
+
 SMALL_SCOPE_CHUNKS = 128
 # 시간 초과 뒤 다시 시도할 최소 남은 시간 — 이보다 적으면 다시 해도 또 넘는다(1213-LG28 D01-C).
 SEARCH_RETRY_MIN_MS = 400
@@ -61,6 +66,48 @@ _RERANK_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="conversatio
 _QUERY_CACHE: OrderedDict[tuple[str, ...], tuple[float, list[float]]] = OrderedDict()
 _QUERY_LOCK = threading.Lock()
 _QUERY_HTTP = httpx.Client(timeout=httpx.Timeout(1.2), limits=httpx.Limits(max_connections=8))
+
+
+def _query_terms(query: str) -> list[str]:
+    """Small lexical query cleanup, not a language model or a source-text rewrite."""
+    stop = {
+        "어떻게", "관련", "관련해서", "내용", "알려줘", "정리해줘", "단계별로", "단계별",
+        "찾아줘", "했어", "했지", "했던", "됐어", "됐지", "냈지", "제일", "가장",
+        "무슨", "언제", "그건", "그중", "그중에", "그거", "중요했던",
+    }
+    terms = []
+    for token in re.findall(r"[\w-]{2,}", query.casefold()):
+        if token in stop:
+            continue
+        for suffix in ("에서", "으로", "에게", "을", "를", "은", "는"):
+            if token.endswith(suffix) and len(token) - len(suffix) >= 2:
+                token = token[:-len(suffix)]
+                break
+        if token not in terms:
+            terms.append(token)
+    return terms[:6]
+
+
+def _rank_chunk_sources(rows: list[Any], query: str, floor: float) -> list[Any]:
+    """Prefer multi-term topic evidence only within a narrow cosine window; keep raw scores."""
+    terms = _query_terms(query)
+    if len(terms) < 2 or not rows:
+        return rows
+    best = max(float(r["score"]) if r.get("score") is not None else -1 for r in rows)
+    ranked = []
+    for n, row in enumerate(rows, 1):
+        text = str(row.get("chunk_text") or "").casefold()
+        ranked.append({**row, "keyword_match_count": sum(term in text for term in terms),
+                       "cosine_rank": n})
+
+    def key(row: Any) -> Any:
+        score = float(row["score"]) if row.get("score") is not None else -1
+        topic_match = row["keyword_match_count"] >= 2 and score >= max(
+            floor, best - TOPIC_COSINE_WINDOW
+        )
+        return (score >= floor, topic_match, score, float(row.get("lexical_score") or 0))
+
+    return sorted(ranked, key=key, reverse=True)
 
 
 def _set_search_timeout(
@@ -160,6 +207,7 @@ def _search_chunks(
     agent: str,
     top_k: int,
     started: float,
+    echo_text: str = "",
 ) -> dict[str, Any]:
     """Real HNSW + GIN branches, identical SQL ACLs, separate score meanings."""
     from ...services.conversation_embedding import CHUNK_VERSION
@@ -288,20 +336,7 @@ def _search_chunks(
     )
     # GIN/pg_trgm accelerates literal substring matching too. Evaluating fuzzy
     # word_similarity repeatedly over Korean 700-character chunks cost >900ms.
-    stop = {
-        "어떻게",
-        "관련",
-        "관련해서",
-        "내용",
-        "알려줘",
-        "정리해줘",
-        "단계별로",
-        "단계별",
-        "찾아줘",
-    }
-    terms = [t for t in dict.fromkeys(re.findall(r"[\w-]{2,}", query)) if t not in stop]
-    long_terms = [t for t in terms if len(t) >= 3]
-    terms = (long_terms or terms)[:4]
+    terms = _query_terms(query)
     patterns = ["%" + t.replace("\\", "\\\\").replace("_", "\\_") + "%" for t in terms]
     # Keep the distance-ordered index scan on the chunk table. A flattened join
     # made PostgreSQL fetch every embedding and sort (~1.2s for only 4k chunks).
@@ -451,7 +486,7 @@ def _search_chunks(
             -float(r.get("lexical_score") or 0),
             r["turn_id"],
         ),
-    )[:20]
+    )[:MAX_CHUNK_CANDIDATES]
     at = time.monotonic()
     # Recheck source hash + ACLs when hydrating, before exposing any source text.
     hydrated = []
@@ -467,7 +502,7 @@ def _search_chunks(
                 rows = c.execute(
                     "SELECT DISTINCT t.id,t.content_hash,t.agent_session_id,"
                     "t.turn_no,t.occurred_at,t.user_text,t.final_answer_text,"
-                    "a.client_name AS agent,s.title AS session_title,"
+                    "a.client_name AS agent,m.owner_user_id,s.title AS session_title,"
                     " s.started_at AS session_started_at"
                     + join.replace(
                         " WHERE ",
@@ -487,6 +522,17 @@ def _search_chunks(
             row = lookup.get(r["turn_id"])
             if row and row["content_hash"] == r["content_hash"]:
                 hydrated.append({**row, **r, "id": r["turn_id"]})
+        # 근거 걸러내기 규칙은 evidence_filter(Claude 담당)에 둔다 — 검색 엔진은 부르기만 한다.
+        hydrated = filter_sources(hydrated, echo_text, diag)
+    diag["content_dedup_method"] = "owner_time_exact_user_answer"
+    diag["content_dedup_candidates"] = len(hydrated)
+    hydrated, duplicates = _deduplicate_sources(hydrated)
+    diag["content_duplicates_excluded"] = duplicates
+    hydrated = _rank_chunk_sources(hydrated, query, floor)
+    diag["ranking_strategy"] = "topic_terms_within_cosine_window" if len(terms) >= 2 else "cosine"
+    diag["ranking_cosine_window"] = TOPIC_COSINE_WINDOW
+    diag["keyword_term_count"] = len(terms)
+    hydrated = hydrated[:CANDIDATE_LIMIT]
     timing["hydrate_ms"] = round((time.monotonic() - at) * 1000, 2)
     rerank = {"status": "disabled_for_latency_target"}
     if hydrated and literal and getattr(settings, "conversation_chunk_rerank_enabled", False):
@@ -505,6 +551,8 @@ def _search_chunks(
                 "occurred_at": r["occurred_at"],
                 "score": round(float(r["score"]), 4) if r.get("score") is not None else None,
                 "lexical_score": round(float(r.get("lexical_score") or 0), 4),
+                "keyword_match_count": r.get("keyword_match_count"),
+                "cosine_rank": r.get("cosine_rank"),
                 "score_scope": "chunk" if literal else "lexical_only",
                 "snippet_user": str(r["user_text"] or "")[:200],
                 "snippet_answer": str(r["chunk_text"] or "")[:200],
@@ -537,6 +585,24 @@ def _search_chunks(
     )
     _audit(store, org, actor, "admin" if admin else "own", pool[:top_k])
     return finish(out)
+
+
+def _deduplicate_sources(rows: list[Any]) -> tuple[list[Any], int]:
+    """Keep the first ranked copy of one event, without collapsing code whitespace or history."""
+    kept: list[Any] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for row in rows:
+        user = str(row.get("user_text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        answer = str(row.get("final_answer_text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        occurred_at = str(row.get("occurred_at") or "")
+        if not occurred_at or not (user or answer):
+            kept.append(row)
+            continue
+        key = (str(row.get("owner_user_id") or ""), occurred_at, user, answer)
+        if key not in seen:
+            seen.add(key)
+            kept.append(row)
+    return kept, len(rows) - len(kept)
 
 
 def _rerank_request(settings: Any, query: str, rows: list[Any], timeout: float) -> Any:
@@ -730,7 +796,10 @@ def search_conversations(
     args: dict[str, Any],
     *,
     admin: bool,
+    echo_text: str = "",
 ) -> dict[str, Any]:
+    """echo_text: 지금 질문 원문. 답 본문에 이 문장을 그대로 담은 턴(시험 질문 목록·보고 등)은
+    질문을 인용한 기록이지 답의 근거가 아니라서 뺀다(1213-LG28, 15문항 중 6건 오염)."""
     started = time.monotonic()
     user_id = authorize_user(store, organization_id, actor, admin=admin)
     scope = "admin" if admin else "own"
@@ -756,6 +825,17 @@ def search_conversations(
             offset = args["day_offset"]
             if type(offset) is not int or not 0 <= offset <= 90 or since or until:
                 raise ValueError("invalid day_offset")
+            if offset >= 3 and echo_text and not re.search(
+                r"오늘|어제|그제|지난|최근|\d+\s*(?:일|주|달|개월|년)|\d{4}[-/.]\d|\d+\s*월",
+                echo_text,
+            ):
+                return {
+                    **_error("invalid_argument"),
+                    "argument": "day_offset",
+                    "reason": "period_not_in_question",
+                    "hint": "day_offset는 N일 전 하루입니다. 질문에 없는 기간을 추가하지 마세요. "
+                            "확인된 맥락의 날짜를 전달하거나 기간을 확인하세요.",
+                }
             local = _now().astimezone(timezone(timedelta(hours=9)))
             start = (local - timedelta(days=offset)).replace(
                 hour=0, minute=0, second=0, microsecond=0
@@ -791,6 +871,7 @@ def search_conversations(
             agent=agent,
             top_k=top_k,
             started=started,
+            echo_text=echo_text,
         )
     try:
         version = conversation_text_version(settings, search=True)

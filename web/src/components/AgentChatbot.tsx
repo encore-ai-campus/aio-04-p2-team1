@@ -88,9 +88,14 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
       </div>
       <AnswerSkillCards runId={runId} bundle={stream.done.skillCards} />
       {showBody && evidenceBlock && (
-        <div className="chatbot-evidence" aria-label={t("assistant.evidence")}>
-          <MarkdownText text={evidenceBlock} />
-        </div>
+        <details className="chatbot-evidence-details">
+          <summary style={{ cursor: "pointer", fontSize: 12, opacity: 0.85 }}>
+            {t("assistant.evidence")}
+          </summary>
+          <div className="chatbot-evidence" aria-label={t("assistant.evidence")}>
+            <MarkdownText text={evidenceBlock} />
+          </div>
+        </details>
       )}
       {showBody && evidence.length > 0 && (
         <ul className="chatbot-evidence" aria-label={t("assistant.evidence")}>

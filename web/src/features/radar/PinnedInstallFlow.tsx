@@ -179,10 +179,11 @@ export function PinnedInstallFlow({repo,commit,path}: {repo:string;commit:string
     if(alive.current)await loadDevices();
   }
   const manual=message ? undefined : {display:"none"};
-  const operator=account?.organizations?.find(o=>o.id===account.current_org_id)?.role==="operator";
-  const owner=!!account?.user.id && machines.some(m=>m.id===machine && m.owner_user_id===account.user.id);
+  // skill-ops-authz-v2 — 멤버십만 있으면 역할·소유권 무관하게 설치할 수 있다.
+  const member=(account?.organizations??[]).some(o=>o.id===account?.current_org_id);
+  const machineSelected=!!machine && machines.some(m=>m.id===machine);
   const reachable=sources.some(s=>s.id===source && s.reachable===true);
-  const eligible=scanAllowsConsent(scan,version) && operator && owner && reachable && ack && (license!=="unknown" || licenseAck);
+  const eligible=scanAllowsConsent(scan,version) && member && machineSelected && reachable && ack && (license!=="unknown" || licenseAck);
   return <section className="personal-install-flow">
     {!consent && !message && !scanAllowsConsent(scan,version) && !(scan && !["queued","running"].includes(scan.status)) && <p role="status">{t("personalInstall.preparing")}</p>}
     {scan && !["queued","running"].includes(scan.status) && !scanAllowsConsent(scan,version) && <p className="notice">{t("personalInstall.scanBlocked")}</p>}
@@ -223,9 +224,9 @@ export function PinnedInstallFlow({repo,commit,path}: {repo:string;commit:string
           const id=e.target.value;setMachine(id);setSources([]);setSource("");setAck(false);setLicenseAck(false);
           if(id)void run(()=>loadSources(id));
         }}><option value="">{t("skillFlow.selectDevice")}</option>
-          {machines.map(m=><option key={m.id} value={m.id} disabled={!account?.user.id || m.owner_user_id!==account.user.id}>{m.name || m.id} · {m.id}{m.owner_user_id!==account?.user.id ? ` · ${t("personalInstall.notOwner")}` : ""}</option>)}
+          {machines.map(m=><option key={m.id} value={m.id} disabled={!account?.user.id}>{m.name || m.id} · {m.id}</option>)}
         </select></label>
-        <button type="button" style={manual} disabled={!owner} onClick={()=>void run(async()=>{
+        <button type="button" style={manual} disabled={!machineSelected} onClick={()=>void run(async()=>{
           setSources([]);setSource("");setAck(false);setLicenseAck(false);
           await loadSources(machine);
         })}>{t("personalInstall.sources")}</button>

@@ -27,7 +27,7 @@ from ....services.operations import (
     create_operation,
     get_operation_or_error,
 )
-from ...deps import principal_id, require_machine_owner_or_operator, require_org
+from ...deps import principal_id, require_machine_in_org_scope, require_org
 from ...pagination import next_cursor
 from ...pagination import parse_cursor as _parse_cursor
 from ...pagination import parse_limit as _parse_limit
@@ -70,7 +70,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         # Oversized target lists are rejected by create_operation before any target
         # mutation, so do not spend one machine lookup per attacker-controlled id.
         if isinstance(raw_targets, list) and len(raw_targets) <= _MAX_TARGETS:
-            denied = require_machine_owner_or_operator(
+            denied = require_machine_in_org_scope(
                 request, ctx, store, scope, target_machine_ids
             )
             if denied is not None:

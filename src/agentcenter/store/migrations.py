@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta
 from typing import Any
 
-from .util import _iso, _now
+from .util import _dt, _iso, _now
 
 logger = logging.getLogger("agentcenter.store.migrations")
 
@@ -91,6 +92,10 @@ class MigrationStoreMixin:
                     "replaced_by_machine_id": "TEXT NOT NULL DEFAULT ''",
                 },
             )
+        if "runtime_messages" in tables:
+            # runtime retention — SCHEMA가 expires_at 인덱스를 만들므로
+            # 기존 DB에서는 schema_migrations보다 먼저 컬럼을 보강한다.
+            self._ensure_columns("runtime_messages", {"expires_at": "TEXT"})
         if "connectors" in tables:
             # install key enroll 추적 컬럼 — spec 도입 이전 DB 보강.
             # create_connector INSERT가 이 컬럼을 항상 쓰므로 ALTER 없이는
@@ -855,10 +860,13 @@ class MigrationStoreMixin:
   tool_calls TEXT NOT NULL DEFAULT '[]',
   tool_call_id TEXT NOT NULL DEFAULT '',
   compacted INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  expires_at TEXT
 )""",
         "CREATE INDEX IF NOT EXISTS idx_runtime_messages_session_seq"
         " ON runtime_messages(session_id, seq)",
+        "CREATE INDEX IF NOT EXISTS idx_runtime_messages_expires"
+        " ON runtime_messages(expires_at)",
         """CREATE TABLE IF NOT EXISTS corpus_documents (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -1000,6 +1008,48 @@ class MigrationStoreMixin:
         return self._ensure_columns(
             "runs", {"created_by": "TEXT NOT NULL DEFAULT ''"}
         ) and self._ensure_columns("runtime_sessions", {"created_by": "TEXT NOT NULL DEFAULT ''"})
+
+    def _migrate_runtime_message_retention(self) -> bool:
+        """runtime_messages에 expires_at을 추가하고 기존 행을 created_at+보존일로 백필한다."""
+        if "runtime_messages" not in self._existing_tables():
+            return True
+        if not self._ensure_columns("runtime_messages", {"expires_at": "TEXT"}):
+            return False
+        try:
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runtime_messages_expires"
+                " ON runtime_messages(expires_at)"
+            )
+            self._backfill_runtime_message_expiry()
+        except Exception as e:
+            logger.warning("runtime_messages retention migration failed: %s", e)
+            return False
+        return True
+
+    def _backfill_runtime_message_expiry(self, batch: int = 500) -> None:
+        """expires_at이 없는 기존 메시지를 배치로 채운다(멱등)."""
+        days = int(getattr(self, "runtime_message_retention_days", 30))
+        fallback_base = _now()
+        while True:
+            rows = self._conn.execute(
+                "SELECT id,created_at FROM runtime_messages"
+                " WHERE expires_at IS NULL ORDER BY id LIMIT ?",
+                (batch,),
+            ).fetchall()
+            if not rows:
+                return
+            with self.tx() as c:
+                for r in rows:
+                    try:
+                        base = _dt(str(r["created_at"] or ""))
+                    except (TypeError, ValueError):
+                        base = None
+                    expires = (base or fallback_base) + timedelta(days=days)
+                    c.execute(
+                        "UPDATE runtime_messages SET expires_at=?"
+                        " WHERE id=? AND expires_at IS NULL",
+                        (_iso(expires), r["id"]),
+                    )
 
     def _migrate_machine_owner(self) -> bool:
         """기존 머신은 소유자를 추정하지 않고 미지정으로 유지한다."""

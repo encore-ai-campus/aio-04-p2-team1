@@ -1,4 +1,4 @@
-import { useApi } from "./hooks";
+import { useApi, type ApiState } from "./hooks";
 import { useEventStream, type ObservabilityEvent } from "../hooks/useEventStream";
 
 /** 목록 응답의 수집 메타 — 서버는 runs/events만 내려준다(다른 목록은 없음). */
@@ -60,6 +60,18 @@ export interface SuccessStats {
   sessionEndedOpen: number;
 }
 
+
+/** 팀원 필터 — memberMachineIds가 null이면 무필터, 세트(빈 세트 포함)면
+ *  machine_id가 그 세트에 든 항목만 통과시킨다. MonitorPage의 filterByUser와
+ *  같은 의미론 — 팀원이 머신을 하나도 소유하지 않으면(빈 세트) 데이터는 없다. */
+export function filterByMemberMachines<T extends { machine_id?: string | null }>(
+  items: T[],
+  memberMachineIds: ReadonlySet<string> | null | undefined,
+): T[] {
+  if (memberMachineIds == null) return items;
+  return items.filter((item) => item.machine_id != null && memberMachineIds.has(item.machine_id));
+}
+
 /** 성공률은 "결과가 보고된 run"(completed/failed)만 분모로 센다.
  *  cancelled와 세션 종료 후 미보고 run은 성공/실패 데이터가 아니므로
  *  분모에서 빼되 별도 커버리지로 노출한다. complete=false면(페이지가
@@ -76,7 +88,7 @@ export function successStats(runs: Run[], complete: boolean): SuccessStats {
   };
 }
 
-export function useDashboardMetrics(live: boolean, hours: number, enabled = true, machineId = "") {
+export function useDashboardMetrics(live: boolean, hours: number, enabled = true, machineId = "", memberMachineIds?: ReadonlySet<string> | null) {
   const poll = live ? 15000 : false;
   // 대시보드가 보이지 않는 뷰에서는 폴링·SSE를 모두 끈다(null path → useApi 비활성).
   const path = (p: string) => (!enabled ? null : p);
@@ -104,5 +116,22 @@ export function useDashboardMetrics(live: boolean, hours: number, enabled = true
     .filter((event) => Date.parse(event.occurred_at || event.received_at) >= cutoff)
     .sort((a, b) => b.receive_cursor - a.receive_cursor) : [];
 
-  return { agents, runs, recentRuns, events, history, stream };
+  // 팀원 필터 — machine_id 서버 필터와 별개로 클라이언트에서 소유권 세트로 좁힌다.
+  // 서버가 owner 필터를 지원하지 않아서 최근 수집 페이지(각 최대 200건) 안에서의
+  // 필터라는 한계는 MonitorPage와 같다.
+  const memberActive = memberMachineIds != null;
+  const wrapPage = <T extends { machine_id?: string | null }>(state: ApiState<Page<T>>): ApiState<Page<T>> => {
+    if (!memberActive || !state.data) return state;
+    return { ...state, data: { ...state.data, items: filterByMemberMachines(state.data.items, memberMachineIds) } };
+  };
+  const filteredAgents = wrapPage(agents);
+  const filteredRuns = wrapPage(runs);
+  const filteredRecent = filterByMemberMachines(recentRuns, memberMachineIds);
+  const filteredEvents = memberActive ? events.filter((e) => {
+    const mid = (e as { machine_id?: string | null }).machine_id;
+    return mid != null && memberMachineIds.has(mid);
+  }) : events;
+  // history/stream은 원본 그대로다 — 현재 소비처는 status/error만 읽고 콘텐츠는
+  // 필터된 events를 쓴다. data.history.items를 쓰는 새 소비처가 생기면 여기도 필터해야 한다.
+  return { agents: filteredAgents, runs: filteredRuns, recentRuns: filteredRecent, events: filteredEvents, history, stream };
 }

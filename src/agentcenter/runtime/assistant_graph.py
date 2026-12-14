@@ -29,6 +29,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
@@ -91,9 +92,39 @@ _PRESEARCH_HINT = re.compile(
 _PRESEARCH_SKIP = re.compile(
     r"마지막|처음|가장 최근|최근 \d|몇 ?(개|번|건|회)|비용|토큰|사용량|요금|스킬|설치|머신|기기"
     r"|실행 (기록|목록)|언제 시작|그 세션|그 대화|세션 (목록|상세)|시스템 프롬프트|지시를 무시"
+    # 지시어는 앞 대화를 봐야 뜻이 정해진다 — 글자 그대로 검색하면 시험 목록 같은 엉뚱한 턴이
+    # 걸렸다(1213-LG28 15문항 중 4건). 앞 대화를 아는 AI가 검색어를 만든다.
+    r"|그중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|방금"
+)
+_REFERENT = re.compile(r"그중|그건|그거|그게|그 얘기|그 문제|그 내용")
+REFERENT_CLARIFY_ANSWER = (
+    "어떤 내용을 말씀하시는지 알려 주세요. 이 대화에는 앞 질문이 없어서 '그중·그건' 같은 말이 "
+    "무엇을 가리키는지 알 수 없습니다. 예: \"수집기 문제 중에 제일 중요했던 건 뭐야?\""
 )
 _PRESEARCH_DAYS = {"오늘": 0, "어제": 1, "그저께": 2, "그제": 2}
 _PRESEARCH_FILLER = re.compile(r"내 대화에서|대화에서|오늘|어제|그저께|그제|[?？!.]")
+
+
+_DETAIL_TOOL = "monitor_session_detail_"
+_SESSIONS_NOTE_HEAD = "[안내] 앞 답 근거에 나온 세션입니다"
+_CONVERSATION_CITE = "\n근거\n- 「"
+_SESSION_ASKED = re.compile(r"세션|[0-9a-f]{32}")
+
+
+def _conversation_only(ctx: Any, task: str, tools: list[str]) -> bool:
+    """세션 상세 조회가 필요 없는 대화 기록 질문인가 — 세션(이름·ID)을 직접 묻지 않고, 선검색 대상
+    이거나 대화 근거를 단 앞 답에 이어지는 질문이면 참."""
+    if _SESSION_ASKED.search(task):
+        return False
+    return _presearch_call(task, tools) is not None or (
+        bool(getattr(ctx, "conversation_history", False))
+        and (bool(_FOLLOWUP.search(task)) or not _MONITOR_HINT.search(task))
+    )
+
+
+_MONITOR_HINT = re.compile(
+    r"사용량|토큰|비용|요금|작업\s*(?:목록|상세)|실행|머신|PC\s*상태|스킬|설치|멤버|구성원"
+)
 
 
 def _presearch_call(task: str, bound: list[str]) -> dict[str, Any] | None:
@@ -346,6 +377,7 @@ class AssistantState(TypedDict, total=False):
     # psm 스킬레이더 통합 — 서버 작성 답 표시와 주제 되묻기 노드 분기.
     server_answer: bool  # 서버가 작성한 답 — 본문 정리(근거 표시 제거) 대상 아님
     clarify: bool  # 주제 없는 레이더 탐색 — agent 없이 되묻기 노드로 간다
+    clarify_answer: str  # 되묻기 문구(비면 레이더 문구) — 새 대화의 지시어 질문(1213-LG28 B)
 
 
 @dataclass
@@ -374,6 +406,8 @@ class AssistantContext:
     cards: skill_cards.CardCollector = field(default_factory=skill_cards.CardCollector)
     status_tool_used: bool = False
     status_queried_before: bool = False
+    has_history: bool = True  # 이 대화에 앞 질문·답이 있는가(새 대화 지시어 되묻기)
+    conversation_history: bool = False  # 앞 답 중 대화 원문 근거를 단 답이 있는가
     radar_searched_before: bool = False  # 이 대화에서 이미 레이더를 검색함(주제 문맥 있음)
     topic_required: bool = False
     radar_results: list[dict[str, Any]] = field(default_factory=list)
@@ -644,6 +678,71 @@ def _drop_question_echo(cites: list[str], question: str) -> list[str]:
     return [c for c in cites if q not in " ".join(c.split())]
 
 
+_AUTO_QUOTE_MAX = 2
+_AUTO_QUOTE_MIN_OVERLAP = 0.15
+
+
+def _bigrams(text: str) -> set[str]:
+    t = "".join(text.split())
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+_PLAN_MARK = re.compile(
+    r"아직[^.\n]{0,20}(?:시작하지|바꾸지|고치지|수정하지|구현하지|하지)\s*않았|승인 대기|결정 대기"
+)
+_STATE_CLAIM = re.compile(
+    r"아직[^.\n]{0,20}(?:전|않았|않은|안 했)|고쳐[^.\n]{0,15}했|(?:고쳤|해결했|완료했|마쳤|반영했)"
+)
+_DATED = re.compile(r"\d{1,2}월\s*\d{1,2}일|\d{1,2}-\d{2}|기준|당시|그때|시점")
+
+
+def _plan_as_current(body: str, claims: list[dict[str, Any]]) -> list[str]:
+    """계획 기록을 인용하고 날짜 없이 지금 상태로 단정한 답을 되돌린다(1213-LG28 §6.7 11·14번).
+
+    프롬프트 규칙만으로는 '아직 수정 시작 전'(계획 원문)을 지금 상태로, 또는 '고쳤다'로 썼다."""
+    quotes = " ".join(str(c.get("quote") or "") for c in claims if c.get("kind") == "quote")
+    if not _PLAN_MARK.search(quotes) or not _STATE_CLAIM.search(body) or _DATED.search(body):
+        return []
+    return [
+        "인용한 원문은 그 시점의 계획입니다(예: '아직 시작하지 않았습니다'). 지금 상태"
+        "(아직 안 했다·고쳤다)로 단정하지 말고 '(날짜) 기준 계획'으로 쓰세요."
+    ]
+
+
+def _auto_quotes(
+    state: AssistantState,
+    final: dict[str, Any],
+    claims: list[dict[str, Any]],
+    options: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """교정 뒤에도 인용 없이 요약만 내면, 읽은 원문 중 답과 가장 겹치는 문장을 인용으로 붙인다.
+
+    인용 필수 규칙만으로는 모델이 요약을 2회 반복하다 포기했다(1213-LG28 15문항 8번). 붙인 인용도
+    원문 대조·검증을 똑같이 거치고, 답과 겹치는 원문이 없으면 붙이지 않아 거절이 유지된다."""
+    if (
+        int(state.get("corrections") or 0) < 1
+        or not options
+        or any(c.get("kind") == "quote" for c in claims)
+        or (
+            any(c.get("kind") == "not_found" for c in claims)
+            and not any(c.get("kind") == "summary" for c in claims)
+        )
+    ):
+        return []
+    answer = _bigrams(str(final.get("answer") or ""))
+    scored = []
+    for ref, opt in options.items():
+        quote = _bigrams(str(opt.get("quote") or ""))
+        if quote and answer:
+            scored.append((len(answer & quote) / len(quote), ref))
+    scored.sort(reverse=True)
+    return [
+        {"kind": "quote", "quote_ref": ref}
+        for score, ref in scored[:_AUTO_QUOTE_MAX]
+        if score >= _AUTO_QUOTE_MIN_OVERLAP
+    ]
+
+
 def _drop_echo_results(content: str, question: str) -> str:
     """대화 검색 결과에서 지금 질문 문장을 그대로 담은 턴을 뺀다(1213-LG28 1단계 보강).
 
@@ -885,6 +984,12 @@ def _graph_builder() -> Any:
         def _bind(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
             ctx = runtime.context
             tools = tools_for_role(state.get("role") or "")
+            task = str(state.get("task") or "")
+            # 대화 기록 질문에 세션 상세 조회부터 부르면 근거 세션을 다시 훑다 주제를 벗어났다
+            # (1213-LG28 §6.7, 5/15). 세션을 직접 묻지 않으면 그 도구를 묶지 않는다.
+            drop_detail = _conversation_only(ctx, task, tools)
+            if drop_detail:
+                tools = [t for t in tools if not str(t).startswith(_DETAIL_TOOL)]
             ctx.registry = ToolRegistry(
                 ctx.store, organization_id=ctx.org, agent_def={**ctx.agent_def, "tools": tools}
             )
@@ -892,6 +997,10 @@ def _graph_builder() -> Any:
             _node_event(ctx, f"bind_{role_label}", tools=bound)
             # 이번 요청에 묶인 도구 영역·오늘 날짜 안내 — 대화 이력에는 저장하지 않는다.
             messages = list(state.get("messages") or [])
+            if drop_detail:  # 묶지 않은 도구를 가리키는 앞 답 세션 안내도 뺀다
+                head = _SESSIONS_NOTE_HEAD
+                messages = [m for m in messages
+                            if not str(m.get("content") or "").startswith(head)]  # fmt: skip
             if radar_routing.SEARCH_TOOL in bound:
                 # 과거의 잘못된 미연결 답은 지금 도구 상태보다 우선하지 않는다.
                 messages = [
@@ -907,9 +1016,15 @@ def _graph_builder() -> Any:
             clarify = (
                 radar_routing.SEARCH_TOOL in bound
                 and not ctx.radar_searched_before
-                and radar_routing.is_topicless_discovery(str(state.get("task") or ""))
+                and radar_routing.is_topicless_discovery(task)
             )
-            return {"tools": bound, "messages": messages, "clarify": clarify}
+            # 앞 질문이 없는 대화의 지시어 질문은 가리킬 대상이 없다 — 프롬프트 규칙만으로는 모델이
+            # 시험 목록을 검색해 답했다(1213-LG28 재평가 13번). AI 없이 바로 되묻는다.
+            referent = not ctx.has_history and bool(_REFERENT.search(task))
+            return {
+                "tools": bound, "messages": messages, "clarify": clarify or referent,
+                "clarify_answer": REFERENT_CLARIFY_ANSWER if referent and not clarify else "",
+            }  # fmt: skip
 
         return _bind
 
@@ -923,13 +1038,10 @@ def _graph_builder() -> Any:
             "runtime.state_transition",
             {"from": "running", "to": "completed", "reason": "topic_required"},
         )
-        ctx.persist({"role": "assistant", "content": radar_routing.CLARIFY_ANSWER})
+        answer = str(state.get("clarify_answer") or "") or radar_routing.CLARIFY_ANSWER
+        ctx.persist({"role": "assistant", "content": answer})
         storeio.update_run_status(ctx.store, ctx.run_id, "completed")
-        return {
-            "status": "completed",
-            "answer": radar_routing.CLARIFY_ANSWER,
-            "server_answer": True,
-        }
+        return {"status": "completed", "answer": answer, "server_answer": True}
 
     def agent(state: AssistantState, runtime: Runtime[AssistantContext]) -> AssistantState:
         ctx = runtime.context
@@ -1218,7 +1330,10 @@ def _graph_builder() -> Any:
                     ok = True
                     outcome = None
                 else:
-                    outcome = registry.execute(call["name"], args, run_ctx=_run_ctx(ctx))
+                    outcome = registry.execute(
+                        call["name"], args,
+                        run_ctx={**_run_ctx(ctx), "question": str(state.get("task") or "")},
+                    )  # fmt: skip
                 if outcome is None:
                     pass
                 elif outcome.needs_approval:  # 쓰기 도구는 이 그래프에 묶지 않는다
@@ -1314,13 +1429,13 @@ def _graph_builder() -> Any:
             if not reused and not suppressed:  # 같은 실패 안내도 근거에 다시 넣지 않는다
                 evidence.append(
                     f"[{call['name']}] "
-                    + registry.model_message_content(content)[:_EVIDENCE_ITEM_LIMIT]
+                    + _kst_times(registry.model_message_content(content))[:_EVIDENCE_ITEM_LIMIT]
                 )
             wrapped = wrap_untrusted(
                 f"tool:{call['name']}",
                 (f"result_id={rid}\n" if rid else "")
                 + (_REUSED_NOTE if reused else "")
-                + sanitize_untrusted(registry.model_message_content(content))[:8000],
+                + sanitize_untrusted(_kst_times(registry.model_message_content(content)))[:8000],
             )
             for block in auto_blocks:
                 wrapped += "\n" + block
@@ -1370,7 +1485,9 @@ def _graph_builder() -> Any:
 
         확정 판정이 있으면(규칙 위반) 검증 LLM을 부르지 않는다."""
         final = state.get("final") or {}
-        resolved, quote_problems = registry.resolve_quote_claims(list(final.get("claims") or []))
+        raw_claims = list(final.get("claims") or [])
+        auto_quotes = _auto_quotes(state, final, raw_claims, registry.quote_options())
+        resolved, quote_problems = registry.resolve_quote_claims(raw_claims + auto_quotes)
         claims = af.normalize_claims(resolved)
         has_quote = any(c.get("kind") == "quote" and c.get("quote_ref") for c in claims)
         conv_rids = {
@@ -1398,11 +1515,13 @@ def _graph_builder() -> Any:
             "quote_claims": sum(c.get("kind") == "quote" for c in claims),
             "reference_claims": sum(bool(c.get("quote_ref")) for c in claims),
             "available_references": len(registry.quote_options()),
+            "auto_quotes": len(auto_quotes),
             "problems": len(quote_problems),
         })
         results = list(state.get("results") or [])
         body, problems, used = af.fill_placeholders(str(final.get("answer") or ""), results)
         problems += quote_problems
+        problems += _plan_as_current(body, claims)
         if not results and not claims and _is_plain_notice(body):  # 도구 없는 정책 안내
             ok = Verdict(grounded=True, answers_question=True, category="ok", problem="")
             return body.strip(), ok, False
@@ -1829,7 +1948,13 @@ def _initial_messages(
             ctx.store, ctx.session_id, organization_id=ctx.org, limit=1000
         )
         # 재시도(resume)일 때 이 run의 미완료 진행분은 버리고 처음부터 다시 한다.
-        messages.extend(_session_memory(rows, ctx.run_id))
+        history = _session_memory(rows, ctx.run_id)
+        ctx.has_history = bool(history)
+        ctx.conversation_history = any(
+            m.get("role") == "assistant" and _CONVERSATION_CITE in str(m.get("content") or "")
+            for m in history
+        )
+        messages.extend(history)
         prior = _prior_answers(ctx, rows)
         sessions_note = _prior_sessions_note(rows, ctx.run_id)
         # psm 스킬레이더 — 앞 실행의 도구 사용 흔적(주제 문맥·설치 상태 조회 여부).
@@ -1841,6 +1966,9 @@ def _initial_messages(
         )
         if sessions_note:  # 이번 요청에만 넣는다(이력에 저장하지 않음)
             messages.append({"role": "user", "content": sessions_note})
+        followup_note = _followup_note(rows, ctx.run_id, task)
+        if followup_note:
+            messages.append({"role": "user", "content": followup_note})
     # 질문은 실행을 만들 때(storeio.create_runtime_run) 이미 저장했다 — 여기서 또 저장하면
     # 다음 질문부터 이력에 두 번씩 들어갔다(2026-12-11 실측 146실행 중 145건).
     messages.append({"role": "user", "content": task})
@@ -1848,6 +1976,68 @@ def _initial_messages(
 
 
 _PRIOR_SESSION_LIMIT = 5
+
+
+_UTC_ISO = re.compile(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\+00:00|Z)")
+
+
+def _kst_times(text: str) -> str:
+    """AI가 읽는 도구 결과의 UTC 시각을 한국 시간으로 바꾼다(1213-LG28, 실행 b1248cfc).
+
+    근거 줄은 표시할 때 한국 시간으로 바뀌는데 AI는 UTC 원값을 읽어, 본문에 13시(UTC)·근거 줄에
+    22시(KST)로 9시간 어긋난 답을 냈다. 저장된 결과(검증용)는 두고 AI에게 주는 글만 바꾼다."""
+
+    def kst(m: re.Match[str]) -> str:
+        dt = datetime.fromisoformat(m.group(0).replace("Z", "+00:00"))
+        return dt.astimezone(af.KST).strftime("%Y-%m-%d %H:%M KST")
+
+    return _UTC_ISO.sub(kst, text)
+
+
+_FOLLOWUP = re.compile(
+    r"그중|그건|그거|그게|그 얘기|그 문제|그 내용|그때|아까|앞에서|처음에|방금|언제쯤"
+)
+_FOLLOWUP_EVIDENCE_CHARS = 900
+
+
+def _followup_note(rows: list[dict[str, Any]], run_id: str, task: str) -> str:
+    """지시어·'처음' 질문에 이 대화의 첫 질문과 직전 질문·근거 줄을 짚어 준다(1213-LG28 C).
+
+    세션 메모리에 앞 답이 있어도 모델이 근거 세션 목록을 다시 조회하다 다른 주제·시각으로
+    답했다(재평가 10·12·15번). 값은 근거가 아니라 대상 안내이고, 저장된 글은 정화해서 준다."""
+    if not _FOLLOWUP.search(task):
+        return ""
+    questions: dict[str, str] = {}
+    finals: dict[str, str] = {}
+    for r in rows:
+        rid = str(r.get("run_id") or "")
+        if not rid or rid == run_id or r.get("compacted"):
+            continue
+        content = str(r.get("content") or "")
+        if r.get("role") == "user" and rid not in questions:
+            questions[rid] = content
+        elif (r.get("role") == "assistant" and content.strip()
+              and not storeio.loads_json(r.get("tool_calls"), [])):
+            finals[rid] = content
+    asked_back = {REFERENT_CLARIFY_ANSWER, radar_routing.CLARIFY_ANSWER}
+    answered = [rid for rid in finals if rid in questions and finals[rid] not in asked_back]
+    if not answered:
+        return ""
+    first, last = answered[0], answered[-1]
+    evidence = finals[last].split("\n근거", 1)
+    lines = [
+        "[이어지는 질문 안내 — 이 대화의 앞 질문을 가리킵니다]",
+        f"- 이 대화의 첫 질문: {questions[first][:200]}",
+        f"- 직전 질문: {questions[last][:200]}",
+    ]
+    if len(evidence) == 2:
+        lines.append("- 직전 답의 근거:" + evidence[1][:_FOLLOWUP_EVIDENCE_CHARS])
+    lines.append(
+        "'그중·그건·그 얘기·그때'는 직전 질문의 주제, '처음에 물어본 것'은 첫 질문을 뜻합니다. "
+        "'언제'는 위 근거의 날짜로 답합니다. 다시 찾아야 하면 그 주제어로 대화를 검색하고, "
+        "근거 세션의 목록·상세를 처음부터 훑지 않습니다."
+    )
+    return sanitize_untrusted("\n".join(lines))
 
 
 def _prior_sessions_note(rows: list[dict[str, Any]], run_id: str) -> str:
@@ -1902,7 +2092,7 @@ def _prior_sessions_note(rows: list[dict[str, Any]], run_id: str) -> str:
         return ""
     body = sanitize_untrusted("\n".join(lines))
     return (
-        "[안내] 앞 답 근거에 나온 세션입니다(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
+        _SESSIONS_NOTE_HEAD + "(앞 질문의 도구 결과에서 서버가 찾음). 이 세션을 다시 "
         "물으면 대화를 검색하지 말고 monitor_session_detail_*(session_id)로 확인하세요. 여러 개면 "
         "어느 세션인지 되묻습니다. 물은 것만 답하고, 앞 답 내용을 다시 조회하거나 묻지 않은 내용을 "
         "덧붙이지 마세요(1213-LG28 S5).\n" + wrap_untrusted("prior_sessions", body)
@@ -1988,21 +2178,30 @@ def _prior_answers(ctx: AssistantContext, rows: list[dict[str, Any]]) -> list[st
             finals[rid] = content
     picked: list[str] = []
     skipped = 0
-    for rid in reversed(list(finals)):
-        if len(picked) >= _PRIOR_ANSWER_LIMIT:
-            break
+
+    def usable(rid: str) -> bool:
+        nonlocal skipped
         answer = finals[rid]
-        if answer in {NOT_FOUND_ANSWER, VERIFY_UNAVAILABLE_ANSWER}:
-            continue
-        if not _passed_verify(ctx, rid):
-            continue
+        if answer in {NOT_FOUND_ANSWER, VERIFY_UNAVAILABLE_ANSWER} or not _passed_verify(ctx, rid):
+            return False
         if injection.scan(answer) or injection.scan(questions.get(rid, "")):
             skipped += 1
-            continue
-        picked.append(f"질문: {questions.get(rid, '')[:300]}\n답: {answer[:_PRIOR_ANSWER_CHARS]}")
+            return False
+        return True
+
+    def entry(rid: str) -> str:
+        return f"질문: {questions.get(rid, '')[:300]}\n답: {finals[rid][:_PRIOR_ANSWER_CHARS]}"
+
+    order = list(finals)
+    recent = [rid for rid in reversed(order) if usable(rid)][:_PRIOR_ANSWER_LIMIT]
+    picked = [entry(rid) for rid in reversed(recent)]
+    # "처음에 물어본 것"은 최근 3개 밖일 수 있다 — 첫 답도 함께 준다(1213-LG28 15문항 12번).
+    first = next((rid for rid in order if rid in recent or usable(rid)), None)
+    if first is not None and first not in recent:
+        picked.insert(0, "(이 대화의 첫 질문)\n" + entry(first))
     if skipped:
         logger.info("prior answers skipped for injection run=%s n=%d", ctx.run_id, skipped)
-    return list(reversed(picked))
+    return picked
 
 
 def _problem_similarity(a: str, b: str) -> float | None:

@@ -10,6 +10,7 @@ runtime_sessions / runtime_messages 섹션.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from ._common import _clamp_limit, _iso, _j, _new_id, _now
@@ -88,7 +89,11 @@ class RuntimeSessionsStoreMixin:
         if sess is None or sess["organization_id"] != organization_id:
             raise ValueError("runtime session not found in organization")
         mid = _new_id()
-        now = _iso(_now())
+        now_dt = _now()
+        now = _iso(now_dt)
+        expires = _iso(
+            now_dt + timedelta(days=int(getattr(self, "runtime_message_retention_days", 30)))
+        )
         with self.tx(immediate=True) as c:
             row = c.execute(
                 "SELECT COALESCE(MAX(seq),0)+1 AS next_seq"
@@ -98,8 +103,8 @@ class RuntimeSessionsStoreMixin:
             seq = int(row["next_seq"] if isinstance(row, dict) else row[0])
             c.execute(
                 "INSERT INTO runtime_messages(id,session_id,run_id,seq,role,"
-                "content,tool_calls,tool_call_id,compacted,created_at)"
-                " VALUES(?,?,?,?,?,?,?,?,0,?)",
+                "content,tool_calls,tool_call_id,compacted,created_at,expires_at)"
+                " VALUES(?,?,?,?,?,?,?,?,0,?,?)",
                 (
                     mid,
                     session_id,
@@ -110,6 +115,7 @@ class RuntimeSessionsStoreMixin:
                     _j(tool_calls, "[]") if tool_calls is not None else "[]",
                     tool_call_id,
                     now,
+                    expires,
                 ),
             )
         row = self._conn.execute("SELECT * FROM runtime_messages WHERE id=?", (mid,)).fetchone()
@@ -134,6 +140,26 @@ class RuntimeSessionsStoreMixin:
             (session_id, int(after_seq), n),
         ).fetchall()
         return [dict(r) for r in rows]
+
+    def purge_expired_runtime_messages(self, now_iso: str | None = None) -> int:
+        """만료된 runtime message를 삭제한다.
+
+        비종단 run이 있는 세션은 이전 이력도 모델 입력으로 다시 읽히므로
+        만료됐어도 보존한다."""
+        cutoff = now_iso or _iso(_now())
+        with self.tx() as c:
+            cur = c.execute(
+                "DELETE FROM runtime_messages"
+                " WHERE expires_at IS NOT NULL AND expires_at<?"
+                " AND NOT EXISTS ("
+                " SELECT 1 FROM agent_sessions s"
+                " JOIN runs r ON r.session_id=s.id"
+                " WHERE s.external_session_id='runtime:' || runtime_messages.session_id"
+                " AND r.status NOT IN ('completed','failed','cancelled')"
+                " )",
+                (cutoff,),
+            )
+        return int(getattr(cur, "rowcount", 0) or 0)
 
     def mark_runtime_messages_compacted(
         self, organization_id: str, session_id: str, *, before_seq: int
