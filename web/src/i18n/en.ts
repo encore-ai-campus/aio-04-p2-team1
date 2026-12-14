@@ -203,6 +203,8 @@ export const en: Record<string, string> = {
   "header.machineFilter": "Machine filter",
   "header.orgSwitch": "Switch organization",
   "header.machineAll": "All machines",
+  "header.memberAll": "All members",
+  "header.memberFilter": "Member filter",
 
   // ── dashboard ──────────────────────────────────────────
   "dash.titlePre": "Monitor AI agent runs in ",
@@ -352,6 +354,7 @@ export const en: Record<string, string> = {
 
   // metric panels
   "mp.sectionTitle": "LLM Model & Cost Analytics",
+  "mp.orgWideHint": "Org-wide totals — member filter not applied",
   "mp.days7": "7d",
   "mp.days30": "30d",
   "mp.empty": "No aggregate data",

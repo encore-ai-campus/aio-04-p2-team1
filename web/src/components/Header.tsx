@@ -87,12 +87,26 @@ interface HeaderProps {
   onLang: (lang: "ko" | "en") => void;
   machineId?: string;
   onMachine?: (id: string) => void;
+  memberId?: string;
+  onMember?: (id: string) => void;
   showHours?: boolean;
   hostStatus?: { name: string; online: boolean; title?: string } | null;
 }
 
-export default function Header({ live, hours, section, alertCount, lang, setLive, setHours, onAlerts, onLang, machineId = "", onMachine, showHours = true, hostStatus }: HeaderProps) {
+export default function Header({ live, hours, section, alertCount, lang, setLive, setHours, onAlerts, onLang, machineId = "", onMachine, memberId = "", onMember, showHours = true, hostStatus }: HeaderProps) {
   const { items: machines } = useMachineDirectory();
+  // 팀원 필터 — /org/members는 viewer 이상이면 읽을 수 있는 조직 내부 메타데이터다.
+  // 비로그인·API키 컨텍스트에선 실패하며, 그 경우 목록이 비어 드롭다운이 숨겨진다.
+  const members = useApi<{ items: { user_id: string; display_name: string; email: string }[] }>(
+    onMember ? "/api/v1/org/members" : null, false,
+  );
+  // 선택지는 머신을 하나라도 소유한 팀원으로 제한 — 머신 없는 팀원을 골라도
+  // 표시할 데이터가 없어 선택 의미가 없다(MonitorPage와 같은 기준).
+  const ownerIds = new Set(machines.map((m) => m.owner_user_id).filter((id): id is string => Boolean(id)));
+  const filterableMembers = (members.data?.items ?? []).filter((m) => ownerIds.has(m.user_id));
+  // 팀원을 고르면 머신 드롭다운은 그 팀원의 머신으로 좁힌다 — 두 필터가
+  // 모순되는 조합(남의 머신+본인 팀원)을 UI에서 원천 차단한다.
+  const visibleMachines = memberId ? machines.filter((m) => m.owner_user_id === memberId) : machines;
   const [installOpen, setInstallOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [installFailed, setInstallFailed] = useState(false);
@@ -225,11 +239,19 @@ export default function Header({ live, hours, section, alertCount, lang, setLive
           </select>
         </label>
       )}
-      {machines.length > 1 && onMachine && (
+      {filterableMembers.length > 1 && onMember && (
+        <label className="header-chip member-filter"><Icon name="user" size={15} />
+          <select aria-label={t("header.memberFilter")} value={memberId} onChange={(e) => onMember(e.target.value)}>
+            <option value="">{t("header.memberAll")}</option>
+            {filterableMembers.map((m) => <option key={m.user_id} value={m.user_id}>{m.display_name || m.email}</option>)}
+          </select>
+        </label>
+      )}
+      {visibleMachines.length > 1 && onMachine && (
         <label className="header-chip machine-filter"><Icon name="robot" size={15} />
           <select aria-label={t("header.machineFilter")} value={machineId} onChange={(e) => onMachine(e.target.value)}>
             <option value="">{t("header.machineAll")}</option>
-            {machines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            {visibleMachines.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
         </label>
       )}

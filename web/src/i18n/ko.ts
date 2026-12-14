@@ -205,6 +205,8 @@ export const ko: Record<string, string> = {
   "header.machineFilter": "머신 필터",
   "header.orgSwitch": "조직 전환",
   "header.machineAll": "전체 머신",
+  "header.memberAll": "전체 팀원",
+  "header.memberFilter": "팀원 필터",
 
   // ── 대시보드 ──────────────────────────────────────────
   "dash.titlePre": "AI 에이전트 실행 현황을 ",
@@ -355,6 +357,7 @@ export const ko: Record<string, string> = {
 
   // 메트릭 패널
   "mp.sectionTitle": "LLM 모델 및 비용 분석",
+  "mp.orgWideHint": "조직 전체 집계 — 팀원 필터가 적용되지 않습니다",
   "mp.days7": "7일",
   "mp.days30": "30일",
   "mp.empty": "집계 데이터 없음",
