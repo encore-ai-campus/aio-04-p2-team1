@@ -90,6 +90,28 @@ def _owned_machine(store: Any, org: str, machine_id: str, user_id: str) -> dict[
     return machine
 
 
+def _resolve_owned_machine(
+    store: Any, org: str, user_id: str, value: str
+) -> tuple[dict[str, Any] | None, bool]:
+    """Resolve an ID or unique own display name without exposing foreign machines."""
+    machine = _owned_machine(store, org, value, user_id)
+    if machine is not None or store.get_machine(value) is not None:
+        return machine, False
+    matches = []
+    cursor = None
+    while True:
+        page = store.list_machines(org, limit=1000, cursor=cursor)
+        matches.extend(m for m in page if m.get("name") == value
+                       and str(m.get("owner_user_id") or "") == user_id)
+        if len(matches) > 1:
+            return None, True
+        if len(page) < 1000:
+            break
+        last = page[-1]
+        cursor = (str(last["created_at"]), str(last["id"]))
+    return (matches[0] if matches else None), False
+
+
 def _short(value: Any, limit: int = DESC_LIMIT) -> str:
     return str(value or "")[:limit]
 
@@ -135,14 +157,16 @@ def skill_list_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> di
     user_id = _user_id(store, org, actor)
     query = _text(args, "query", limit=MAX_QUERY)
     machine_id = _text(args, "machine_id", limit=128)
-    if machine_id and _owned_machine(store, org, machine_id, user_id) is None:
-        return {
-            "scope": "own_machines",
-            "total": 0,
-            "shown": 0,
-            "items": [],
-            "machine_found": False,
-        }
+    if machine_id:
+        machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+        if ambiguous:
+            return {"status": "machine_required", "scope": "own_machines",
+                    "total": 0, "shown": 0, "items": [],
+                    "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
+        if machine is None:
+            return {"scope": "own_machines", "total": 0, "shown": 0,
+                    "items": [], "machine_found": False}
+        machine_id = str(machine["id"])
     limit = _limit(args)
     # owner_user_id가 비어 있으면 필터가 꺼지므로 user_id는 항상 채워진 값만 쓴다.
     rows = store.list_skills(
@@ -172,8 +196,12 @@ def skill_detail_own(store: Any, org: str, actor: str, args: dict[str, Any]) -> 
     machine_id = _text(args, "machine_id", required=True, limit=128)
     source_id = _text(args, "source_id", required=True, limit=256)
     name = _text(args, "name", required=True, limit=128)
-    if _owned_machine(store, org, machine_id, user_id) is None:
+    machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+    if ambiguous:
+        return {"status": "machine_required", "found": False, "reason": "machine_required"}
+    if machine is None:
         return {"found": False, "reason": "not_found_in_own_machines"}
+    machine_id = str(machine["id"])
     row = store.get_local_skill(org, machine_id=machine_id, source_id=source_id, name=name)
     if row is None:
         return {"found": False, "reason": "not_found_in_own_machines"}
@@ -220,6 +248,20 @@ def _term_in(term: str, text: str) -> bool:
         pattern = rf"(?<![a-z0-9]){re.escape(term)}(?:s|es)?(?![a-z0-9])"
         return re.search(pattern, text) is not None
     return term in text
+
+
+_GITHUB_REPO = re.compile(r"github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?(?:[#?/]|$)", re.I)
+
+
+def _asset_repo(store: Any, asset_id: Any) -> str | None:
+    """owner/name of the GitHub repository a catalog asset was imported from."""
+    asset = store.get_asset(str(asset_id or "")) or {}
+    source = store.get_source(str(asset.get("source_id") or "")) or {}
+    for url in (asset.get("upstream_id"), source.get("source_url")):
+        found = _GITHUB_REPO.search(str(url or ""))
+        if found:
+            return found.group(1)
+    return None
 
 
 def _radar_matches(store: Any, query: str, limit: int) -> list[dict[str, Any]]:
@@ -303,6 +345,7 @@ def radar_search(store: Any, org: str, actor: str, args: dict[str, Any]) -> dict
                 "asset_id": c.get("asset_id"),
                 "version_id": c.get("version_id"),
                 "source_ref": c.get("source_ref"),
+                "repo": _asset_repo(store, c.get("asset_id")),
                 "keyword_rank": c.get("rank"),
             }
             for c in found.get("items", [])
@@ -348,9 +391,13 @@ def skill_compare_own(store: Any, org: str, actor: str, args: dict[str, Any]) ->
     repo = _text(args, "repo", required=True, limit=200)
     if repo.count("/") != 1 or not all(repo.split("/")):
         raise ToolInputError("repo must be owner/name")
-    machine = _owned_machine(store, org, machine_id, user_id)
+    machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+    if ambiguous:
+        return {"status": "machine_required",
+                "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
     if machine is None:
         return {"status": "machine_not_found"}
+    machine_id = str(machine["id"])
     data = radar_skill_cards.candidate_cards(store, org, repo, machine_id)
     discovery = data.get("discovery") or {}
     if discovery.get("status") in (None, "not_requested"):
@@ -425,10 +472,14 @@ def _default_target(
                 "note": "본인 기기가 여러 대이거나 없다. 설치할 기기를 사용자에게 물어본다.",
             }
         machine_id = str(own[0]["id"])
-    elif _owned_machine(store, org, machine_id, user_id) is None:
-        # 넘겨받은 기기를 먼저 확인한다 — 남의 기기에 소스부터 채우려 하면 machine_not_found
-        # 대신 source_required가 나왔다(Freebuff 2026-12-13 관찰).
-        return machine_id, source_id, {"status": "machine_not_found"}
+    else:
+        machine, ambiguous = _resolve_owned_machine(store, org, user_id, machine_id)
+        if ambiguous:
+            return machine_id, source_id, {"status": "machine_required",
+                "note": "같은 이름의 본인 기기가 여러 대입니다. 기기 ID를 선택해 주세요."}
+        if machine is None:
+            return machine_id, source_id, {"status": "machine_not_found"}
+        machine_id = str(machine["id"])
     if not source_id:
         usable = [
             str(s.get("source_id") or "")
