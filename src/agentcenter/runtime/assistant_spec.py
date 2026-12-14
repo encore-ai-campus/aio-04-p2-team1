@@ -320,8 +320,6 @@ LEGACY_PROMPT_SHA256 = frozenset(
         "e7d09aa6c1536eaf4fe990bc1dc58266dd09567d63d1334b4bdd509bc64342ef",
         # 2026-12-13 판 — develop·khj 병합(86b9895) 판. 운영 저장본
         "5ebcfdb0e092ec403c375171bf454849eb74e2b2963b3c1759de40b092a9cb69",
-        # 2026-12-13 판 — 검색 색인 예열·답 형식 보완(84b79b1) 판
-        "2ba544076cc8ef9756d2a4dac7f99d4606f1b05a8f2a3dbc43606ea65ff44424",
         # 2026-12-13 판 — Skill 주제·본인 Skill 상세 안내 추가(69f80cb) 판, khj 병합 전
         "1cd6736fdda9ac3e603dd5de97bbdd4070ce36dcd0be5264d035e990d0b63c58",
     }
