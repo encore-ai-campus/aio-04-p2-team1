@@ -17,11 +17,10 @@ Devin·OpenCode의 실행 흐름, 스킬, 비용, 승인, 감사 이벤트를 �
 > 관제센터 토큰 사용량 대시보드 화면.
 
 - 백엔드: FastAPI + SQLite/PostgreSQL (`src/agentcenter`)
-- 프런트: React SPA 12개 뷰 (`web`)
+- 프런트: React SPA 9개 뷰 (`web`)
 - 수집기: Rust 단일 바이너리, macOS·Windows·Linux (`v2/collector`)
-- 기존 Python 수집기: `connector/` (플랫폼별 로그·세션 수집, Rust로 이행 중)
 
-설계와 검증 상태의 최신 기준은 [`docs/v1.0.4/`](docs/v1.0.4/README.md)다.
+설계와 검증 상태의 최신 기준은 [`docs/v1.0.5/`](docs/v1.0.5/README.md)다.
 
 ## 주요 기능
 
@@ -33,14 +32,13 @@ Devin·OpenCode의 실행 흐름, 스킬, 비용, 승인, 감사 이벤트를 �
 | 사용량 | LLM 모델별 토큰·비용·사용 비중, 30일 요약, 공급자 계정 상태 |
 | 감사·운영 | 접근/인증/관리자 감사 로그, 백업·복구, 릴리스·복구 epoch |
 | 멀티테넌시 | 조직 격리, 역할 `viewer < approver < operator`, 멱등 키 기반 상태 변경 |
-| 수집기 설치 | 웹에서 원클릭 설치(operator+), 실행 화면의 기기 코드를 관제센터에서 승인, SHA-256 검증, launchd/systemd/Windows Startup 폴더 등록. 수동 무인 배포는 enrollment token/install key 지원 |
+| 수집기 설치 | 웹에서 원클릭 설치(조직 멤버 누구나), 실행 화면의 기기 코드를 관제센터에서 승인, SHA-256 검증, launchd/systemd/Windows Startup 폴더 등록. 수동 무인 배포는 enrollment token/install key 지원 |
 
 ## 구조
 
 ```mermaid
 flowchart LR
   C[Rust 수집기<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
-  P[Python 수집기] -->|events| API
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: 분석 · 레이더]
@@ -52,9 +50,8 @@ flowchart LR
 | `src/agentcenter/services/` | 관측·스킬·승인·충돌·사용량·설치 등 도메인 서비스 |
 | `src/agentcenter/store/` | SQLite/PostgreSQL 공용 스토어와 마이그레이션 |
 | `src/agentcenter/workers/` | 레이더·분석·백그라운드 작업 |
-| `web/src/` | React SPA — 대시보드, 실행, 세션, 모니터, 기기, 운영, 감사, 인프라, 스킬, 레이더, 사용량 |
+| `web/src/` | React SPA — 대시보드, 세션/실행, 런타임, 모니터, 인프라/기기 승인, 감사, 스킬, 레이더, 사용량 |
 | `v2/collector/` | Rust 워크스페이스: 수집기 바이너리와 `ac-*` 크레이트 |
-| `connector/` | 기존 Python 수집기와 플랫폼별 어댑터 |
 | `deploy/`, `scripts/` | Docker Compose, 배포·백업·복구 |
 | `tests/`, `web/**/*.test.ts(x)` | pytest, vitest, Rust 인라인 테스트 |
 
@@ -81,7 +78,7 @@ uv run uvicorn agentcenter.api.app:app --host 0.0.0.0 --port 8000
 
 ## 수집기 설치
 
-웹 헤더의 설치 버튼을 누르거나 설치 API를 직접 호출한다(operator 권한 필요).
+웹 헤더의 설치 버튼을 누르거나 설치 API를 직접 호출한다(조직 멤버면 역할 무관).
 스크립트에는 조직 install key를 넣지 않는다. 실행하면 수집기가 승인 URL과
 `user code`를 화면에 출력하고 승인을 기다린다 — 관제센터의 기기 코드 화면에서
 같은 코드를 승인해야 등록이 완료된다. 코드는 10분간만 유효하다.
@@ -119,7 +116,7 @@ uv run mypy src
 - 운영: Coolify 단일 컨테이너. `develop` 푸시 → GitHub webhook → 자동 빌드·배포.
   공개 주소는 `https://agentcenter.tail9fdb3c.ts.net`이다.
 - 셀프호스트: `deploy/compose.yml`(api·worker·postgres·migration·proxy)과
-  `scripts/deploy.sh`. 절차는 [`docs/v1.0.4/16_배포_설치_가이드`](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md)를 따른다.
+  `scripts/deploy.sh`. 절차는 [`docs/v1.0.5/16_배포_설치_가이드`](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md)를 따른다.
 - 수집기 릴리스 태그·에셋 해시는 `src/agentcenter/services/installer.py`에 고정돼 있다.
   새 릴리스마다 `_PINNED_RELEASE`와 `_ASSET_SHA256`을 함께 갱신해야 설치가 발급된다.
 
@@ -136,11 +133,11 @@ uv run mypy src
 ## 문서
 
 - [DB 구조 공유·팀원 로컬 재현](docs/v1.0.5/26_DB구조_공유_가이드.md) — Supabase 연결을 유지하며 구조 정의 공유, PostgreSQL·pgvector 초기화와 확인
-- [v1.0.4 개발 문서](docs/v1.0.4/README.md) — AS-BUILT 구조·API·DB·테스트·배포
-- [API 설계서](docs/v1.0.4/06_API_설계서_v1.0.4.md)
-- [배포·설치 가이드](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md)
-- [운영·보안 가이드](docs/v1.0.4/17_운영_보안_가이드_v1.0.4.md)
-- [화면설계서](docs/v1.0.4/18_화면설계서_v1.0.4.md)
+- [v1.0.5 개발 문서](docs/v1.0.5/README.md) — AS-BUILT 구조·API·DB·테스트·배포
+- [API 설계서](docs/v1.0.5/06_API_설계서_v1.0.5.md)
+- [배포·설치 가이드](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md)
+- [운영·보안 가이드](docs/v1.0.5/17_운영_보안_가이드_v1.0.5.md)
+- [화면설계서](docs/v1.0.5/18_화면설계서_v1.0.5.md)
 
 검증하지 않은 항목은 구현과 분리해 문서에 적는다. 현재 Windows·Linux 실기 수집 E2E,
 브라우저 UI 자동화 전체, 외부 플랫폼 쓰기 capability는 미검증이다.

@@ -185,7 +185,7 @@ def test_personal_install_viewer_owner_can_consent_start_and_apply(env) -> None:
         assert applied.json()["status"] == "applying"
 
 
-def test_personal_install_viewer_cannot_consent_for_other_or_ownerless_machine(env) -> None:
+def test_personal_install_member_consent_is_org_wide_and_scope_denied_outside(env) -> None:
     store, app, settings = env
     w, owner, _other = _world(store, owner_role="viewer")
     _materialize(store, settings, w)
@@ -194,6 +194,13 @@ def test_personal_install_viewer_cannot_consent_for_other_or_ownerless_machine(e
         w["org_id"], "pi-other", owner_user_id=str(other_user["id"])
     )
     ownerless = store.create_machine(w["org_id"], "pi-ownerless")
+    with store.tx() as cx:
+        for machine in (other_machine, ownerless):
+            cx.execute(
+                "INSERT INTO skill_sources(id,organization_id,machine_id,source_id,path,reachable)"
+                " VALUES(?,?,?,'claude','~/.claude/skills',1)",
+                (f"src-{machine['id'][:8]}", w["org_id"], str(machine["id"])),
+            )
     report = store.list_scan_reports(w["org_id"], asset_version_id=w["version_id"], limit=1)[0]
     base = {
         "asset_version_id": w["version_id"],
@@ -202,13 +209,22 @@ def test_personal_install_viewer_cannot_consent_for_other_or_ownerless_machine(e
                     "license_state": "unknown", "acknowledged": True,
                     "license_acknowledged": True},
     }
+    other_org = store.create_organization("PIOtherOrg")
+    foreign = store.create_machine(str(other_org["id"]), "pi-foreign")
     with TestClient(app) as c:
+        # skill-ops-authz-v2 — 멤버는 소유권 무관하게 조직 내 머신에 consent할 수 있다.
         for machine in (other_machine, ownerless):
             response = c.post(
                 CONSENTS, json={**base, "machine_id": machine["id"]}, headers=owner
             )
+            assert response.status_code == 201, response.text
+        # 비존재·타 조직 머신은 여전히 거부된다.
+        for bad_mid in ("missing-machine", str(foreign["id"])):
+            response = c.post(
+                CONSENTS, json={**base, "machine_id": bad_mid}, headers=owner
+            )
             assert response.status_code == 403, response.text
-            assert response.json()["error"]["code"] == "not_machine_owner"
+            assert response.json()["error"]["code"] == "machine_out_of_scope"
 
 
 def test_target_exists_and_rescan_block_before_and_after_plan(env) -> None:
@@ -257,10 +273,11 @@ def test_consent_does_not_authorize_other_operations(env) -> None:
         # Same version, different operation (e.g. an api-key plan): no consent bound.
         fake = dict(op, id="other-op")
         assert pi.consent_for_operation(store, w["org_id"], fake) is None
-        # Machine owner changes -> authorization withdrawn.
+        # skill-ops-authz-v2 — 머신 소유권 변경은 consent를 무효화하지 않는다
+        # (멤버십이 권한 기준 — 소유권은 메타데이터).
         m = store.get_machine(w["machine_ids"][0])
         store.update_machine(m["id"], expected_version=int(m["version"]), owner_user_id="x")
-        assert pi.consent_for_operation(store, w["org_id"], op) is None
+        assert pi.consent_for_operation(store, w["org_id"], op) is not None
 
 
 def test_runner_refuses_source_outside_allowlist(tmp_path) -> None:

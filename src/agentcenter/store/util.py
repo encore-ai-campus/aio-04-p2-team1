@@ -24,7 +24,15 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def _dt(s: str | None) -> datetime | None:
-    return datetime.fromisoformat(s) if s else None
+    """ISO 문자열 → datetime. naive는 UTC로 해석한다.
+
+    서버가 쓰는 타임스탬프는 전부 UTC라 tz 마커가 빠진 행(수동 삽입 사고)도
+    UTC 의미뿐이다. 그대로 naive를 반환하면 aware와의 비교가 TypeError로
+    크래시해 요청 전체가 500이 된다."""
+    if not s:
+        return None
+    dt = datetime.fromisoformat(s)
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
 def _loads(s: str) -> dict[str, Any]:

@@ -73,7 +73,8 @@ def authorize(store: Any, organization_id: str, actor: str, scope: str) -> str |
 def _owned_machines(store: Any, organization_id: str, user_id: str) -> int:
     rows = _rows(
         store,
-        "SELECT COUNT(*) AS n FROM machines WHERE organization_id=? AND owner_user_id=?",
+        "SELECT COUNT(*) AS n FROM machines WHERE organization_id=? AND owner_user_id=?"
+        " AND retired_at IS NULL",
         [organization_id, user_id],
     )
     return int(rows[0]["n"] or 0)
@@ -848,7 +849,7 @@ def list_members(
         store,
         "SELECT mb.user_id, mb.role, mb.status, u.display_name, u.email,"
         " (SELECT COUNT(*) FROM machines mm WHERE mm.organization_id=mb.organization_id"
-        " AND mm.owner_user_id=mb.user_id) AS owned_machines"
+        " AND mm.owner_user_id=mb.user_id AND mm.retired_at IS NULL) AS owned_machines"
         " FROM memberships mb LEFT JOIN users u ON u.id=mb.user_id"
         " WHERE mb.organization_id=? ORDER BY u.display_name, mb.user_id",
         [organization_id],

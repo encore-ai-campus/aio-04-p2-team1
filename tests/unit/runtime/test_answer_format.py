@@ -189,3 +189,28 @@ def test_total_behind_filtered_empty_result_is_not_required_in_body() -> None:
     assert af.check_claims("어제 실패한 실행은 없었습니다.", claim, [runs]) == []
     plain = {**runs, "data": {"total": 84, "shown": 10, "filtered_status": None}}
     assert af.check_claims("어제 실행은 없었습니다.", claim, [plain]) != []
+
+
+def test_small_counts_may_be_written_as_korean_number_words() -> None:
+    """1~10은 "한 개·두 건·하나"처럼 한글 수사로 써도 통과한다(2026-12-14 로컬: "설치된 스킬은
+    한 개입니다"가 r1.total 1로 두 번 거절돼 포기). 다른 값·우연한 글자 겹침은 계속 거절한다."""
+    one = af.result_record("r1", "skill_list_own", {}, '{"total": 1, "items": [{"name": "a"}]}')
+    claims = [{"kind": "value", "topic": "skill_count", "ref": "r1.total"}]
+    for body in ("설치된 스킬은 한 개입니다.", "설치된 스킬은 하나입니다.", "하나뿐입니다."):
+        assert af.check_claims(body, claims, [one]) == [], body
+    # "한국어"의 "한"·"두 번째"의 "두"는 개수가 아니다 — 개수를 말한 다른 수만 남아 거절된다.
+    wrong = ("설치된 스킬은 두 개입니다.", "한국어 설명은 3개입니다.", "두 번째 스킬은 3개입니다.")
+    for body in wrong:
+        assert "본문에 없습니다" in " ".join(af.check_claims(body, claims, [one])), body
+
+
+def test_unstated_count_claim_does_not_block_a_list_answer() -> None:
+    """목록만 보여 주고 개수를 말하지 않은 답은 total 주장 때문에 거절하지 않는다(2026-12-14
+    로컬 초안). 개수를 다르게 쓰면 숫자·한글 수사 모두 계속 거절한다."""
+    one = af.result_record("r1", "skill_list_own", {}, '{"total": 1, "items": [{"name": "a-2"}]}')
+    claims = [{"kind": "value", "topic": "skill_count", "ref": "r1.total"},
+              {"kind": "value", "topic": "skill", "ref": "r1.items[0].name"}]  # fmt: skip
+    listing = "현재 설치된 스킬은 다음과 같습니다:\n- a-2 (gpt-4o 기반, 2026-12-13 동기화)"
+    assert af.check_claims(listing, claims, [one]) == []
+    for wrong in ("설치된 스킬은 2개입니다.", "설치된 스킬은 두 개입니다."):
+        assert "본문에 없습니다" in " ".join(af.check_claims(wrong, claims, [one])), wrong

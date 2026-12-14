@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 ac-config = { path = "../ac-config" }
+ac-conversations = { path = "../ac-conversations" }
 ac-core = { path = "../ac-core" }
 ac-net = { path = "../ac-net" }
 ac-platform = { path = "../ac-platform" }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { successStats, type Run } from "./metrics";
+import { filterByMemberMachines, successStats, type Run } from "./metrics";
 
 function run(overrides: Partial<Run> = {}): Run {
   return {
@@ -47,5 +47,33 @@ describe("successStats", () => {
     expect(successStats([run({ id: "x", status: "cancelled" })], true).success).toBeNull();
     expect(successStats([run({ status: "completed" })], false).success).toBeNull();
     expect(successStats([], true).success).toBeNull();
+  });
+});
+
+describe("filterByMemberMachines", () => {
+  const items = [
+    { id: "a", machine_id: "m1" },
+    { id: "b", machine_id: "m2" },
+    { id: "c", machine_id: null },
+    { id: "d" },
+  ];
+
+  it("null/undefined 세트면 무필터 — 원본 그대로", () => {
+    expect(filterByMemberMachines(items, null)).toHaveLength(4);
+    expect(filterByMemberMachines(items, undefined)).toHaveLength(4);
+  });
+
+  it("세트가 있으면 그 머신의 항목만 통과", () => {
+    const out = filterByMemberMachines(items, new Set(["m1"]));
+    expect(out.map((i) => i.id)).toEqual(["a"]);
+  });
+
+  it("machine_id가 없거나 null인 항목은 필터 활성 시 항상 제외", () => {
+    const out = filterByMemberMachines(items, new Set(["m1", "m2"]));
+    expect(out.map((i) => i.id)).toEqual(["a", "b"]);
+  });
+
+  it("빈 세트는 '팀원 소유 머신 없음' — 전부 제외 (무필터와 다르다)", () => {
+    expect(filterByMemberMachines(items, new Set())).toHaveLength(0);
   });
 });

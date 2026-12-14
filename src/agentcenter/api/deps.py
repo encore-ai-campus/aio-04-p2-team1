@@ -119,6 +119,67 @@ def resolve_scope(request: Request, ctx: Any, store: Store) -> OrgScope | None:
     return None
 
 
+def resolve_explicit_org_target(
+    request: Request,
+    ctx: Any,
+    store: Store,
+    scope: OrgScope,
+    raw_organization_id: Any,
+    *,
+    min_role: str = "operator",
+) -> tuple[str | None, JSONResponse | None]:
+    """명시 enrollment 대상 조직 검증 → (organization_id, 오류).
+
+    organization_id가 None(생략/null)이면 기존 scope 규칙을 그대로 적용한다.
+    명시된 경우에는 current session org가 아니라 대상 org의 active 멤버십
+    역할을 직접 본다 — 전역 users.role 승격은 대체하지 않는다. API 키는
+    멤버십이 없으므로 명시 선택을 허용하지 않는다(권한 범위 확장 방지)."""
+    if raw_organization_id is None:
+        need = ROLE_RANK.get(min_role)
+        if need is None or ROLE_RANK.get(scope.role, -1) < need:
+            return None, ctx.err(
+                403,
+                "forbidden",
+                f"requires {min_role} role or higher",
+                request,
+            )
+        return scope.org_id, None
+    if not isinstance(raw_organization_id, str) or not raw_organization_id.strip():
+        return None, ctx.err(
+            422,
+            "validation_failed",
+            "organization_id must be a non-empty string or null",
+            request,
+            details={"field": "organization_id"},
+        )
+    target = raw_organization_id.strip()
+    if scope.kind != "session":
+        return None, ctx.err(
+            403,
+            "forbidden",
+            f"requires active {min_role} membership in the target organization",
+            request,
+        )
+    member = store.get_membership(target, scope.user_id)
+    need = ROLE_RANK.get(min_role)
+    member_rank = ROLE_RANK.get(str((member or {}).get("role") or ""), -1)
+    if (
+        need is not None
+        and _org_active(store, target)
+        and store.get_user_by_id(scope.user_id)
+        and member is not None
+        and member.get("status") == "active"
+        and member_rank >= need
+    ):
+        return target, None
+    return None, ctx.err(
+        403,
+        "forbidden",
+        f"requires active {min_role} membership in the target organization",
+        request,
+    )
+
+
 def require_org(
     request: Request,
     ctx: Any,
@@ -168,33 +229,43 @@ def require_org(
     return scope, None
 
 
-def machine_owner_denied_ids(
-    store: Store, scope: OrgScope, machine_ids: list[str] | tuple[str, ...] | set[str]
+def machine_scope_denied_ids(
+    store: Store,
+    scope: OrgScope,
+    machine_ids: list[str] | tuple[str, ...] | set[str],
+    *,
+    include_retired: bool = False,
 ) -> list[str]:
-    """owner-scoped mutation 계약에서 거부되는 machine_id 목록.
+    """membership-scoped mutation 계약에서 거부되는 machine_id 목록.
 
-    operator+는 조직 내 모든 머신을 변경할 수 있다(기존 동작). viewer 세션만
-    machines.owner_user_id가 본인 user_id와 같은 머신을 변경할 수 있고,
-    approver는 skill-ops-authz-v1에서 명시적으로 확장하지 않는다. 머신이
-    없거나 다른 조직이면 viewer에게는 소유 머신이 아닌 것으로 판정한다."""
+    skill-ops-authz-v2: 조직 멤버(viewer+)는 역할·소유권과 무관하게 조직 내
+    모든 머신을 변경할 수 있다 — 팀 신뢰 모델(2026-12-14 제품 결정).
+    machines.owner_user_id는 표시·필터·감사 메타데이터로만 쓰인다. 거부는
+    머신이 없거나 다른 조직 소속일 때뿐이며 두 경우를 구분하지 않는다 —
+    존재 여부 oracle을 만들지 않기 위해서다. 세션이 아닌 principal(connector
+    credential 등)은 operator+가 아니면 여전히 전면 거부다."""
     unique = list(dict.fromkeys(str(mid or "") for mid in machine_ids if str(mid or "")))
+    # operator+는 머신 조회를 생략한다(기존 동작) — 교차 조직 차단의 최종 책임은
+    # 각 호출부의 2차 검증(머신/대상 조직 일치 확인)에 있다. 이 가드를 신규
+    # 경로에 재사용할 때는 그 규율이 필요하다.
     if not unique or ROLE_RANK.get(scope.role, -1) >= ROLE_RANK["operator"]:
         return []
-    if scope.kind != "session" or scope.role != "viewer" or not scope.user_id:
+    if scope.kind != "session" or not scope.user_id:
+        return unique
+    if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["viewer"]:
         return unique
     denied: list[str] = []
     for machine_id in unique:
-        machine = store.get_machine(machine_id)
-        if (
-            machine is None
-            or str(machine.get("organization_id") or "") != scope.org_id
-            or str(machine.get("owner_user_id") or "") != scope.user_id
-        ):
+        if include_retired:
+            machine = store.get_machine_including_retired(machine_id)
+        else:
+            machine = store.get_machine(machine_id)
+        if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
             denied.append(machine_id)
     return denied
 
 
-def require_machine_owner_or_operator(
+def require_machine_in_org_scope(
     request: Request,
     ctx: Any,
     store: Store,
@@ -203,13 +274,16 @@ def require_machine_owner_or_operator(
     *,
     operation_id: str = "",
     audit: bool = True,
+    include_retired: bool = False,
 ) -> JSONResponse | None:
-    """operator 또는 exact-viewer machine owner 외 mutation을 403으로 거부.
+    """조직 멤버십 스코프 밖 머신 mutation을 403으로 거부.
 
-    거부된 mutation 시도는 단일 machine_owner_denied 감사 행으로 남긴다 —
-    정책 우회 시도가 조용히 실패만 하지 않게 한다. 읽기 경로는 audit=False로
-    호출해 조회 자체를 쓰기 시도처럼 기록하지 않는다."""
-    denied = machine_owner_denied_ids(store, scope, machine_ids)
+    skill-ops-authz-v2(membership 모델): 조직 멤버는 역할 무관하게 조직 내
+    머신을 변경할 수 있으므로 거부는 비존재·타 조직 머신뿐이다. 거부된
+    mutation 시도는 단일 machine_scope_denied 감사 행으로 남긴다 —
+    스코프 우회 시도가 조용히 실패만 하지 않게 한다. 읽기 경로는
+    audit=False로 호출해 조회 자체를 쓰기 시도처럼 기록하지 않는다."""
+    denied = machine_scope_denied_ids(store, scope, machine_ids, include_retired=include_retired)
     if not denied:
         return None
     details: dict[str, Any] = {
@@ -219,19 +293,19 @@ def require_machine_owner_or_operator(
     if audit:
         ctx._audit(
             request,
-            "machine_owner_denied",
+            "machine_scope_denied",
             organization_id=scope.org_id,
             actor_type=scope.kind,
             actor_id=principal_id(scope),
             decision="denied",
-            reason="not_machine_owner",
+            reason="machine_out_of_scope",
             details=details,
             operation_id=operation_id or None,
         )
     return ctx.err(
         403,
-        "not_machine_owner",
-        "machine ownership is required for this operation",
+        "machine_out_of_scope",
+        "machine is outside the organization scope",
         request,
         details={"machine_ids": denied},
     )

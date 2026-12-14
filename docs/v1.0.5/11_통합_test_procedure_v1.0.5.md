@@ -109,8 +109,8 @@ snapshot 소실 시 restore_impossible을 확인한다.
 ### IT-017 관제 중복·역순·단절 → `tests/integration/test_observability.py` — 통과
 이벤트 batch의 중복·seq 역순·epoch 변경·heartbeat 중단·재전송에서 중복 집계 없음·
 terminal 불변·stale/offline과 run 분리·손실 표시를 확인한다.
-v1.0.3 추가: collector 측 결정적 event_id(`connector/collector_common.py::_event_id`)와
-4MiB 응답 상한·리다이렉트 거부는 커넥터 단위 테스트가 커버한다(08 §3).
+수집기 측 결정적 event_id(`v2/collector/crates/ac-core/src/event.rs::event_id`)와
+4MiB 응답 상한·리다이렉트 거부(`crates/ac-net`)는 Rust 인라인 테스트가 커버한다(08 §3).
 
 ### IT-018 SSE 재개·410 → `tests/integration/test_observability.py`, `tests/unit/test_observability_connection_sse.py` — 통과
 정상 Last-Event-ID 재연결의 cursor 이후 이벤트만 수신과 만료 cursor의 410 resync 지시를 확인한다.
@@ -137,7 +137,7 @@ audit-logs 라우터는 읽기 전용(append-only).
 실행 조건: `docs/experiments/IT-022_windows_skill.md`의 승인된 Windows 검증머신·임시 전용 경로·
 개별 승인. Claude Code/Gemini CLI 검증 조합의 목록·설치·삭제·원복 대조 후에만 해당 capability를
 `verified_auto`로 기록한다. ChatGPT 웹은 안내·수동 유지. 현재 실행하지 않는다.
-v1.0.3 비고: `connector/`의 로컬 수집기(devin·claude_code·codex·gemini/antigravity·local_agent)는
+비고: Rust 로컬 수집기(`v2/collector/`)는
 관측 전용이며 IT-022의 쓰기 검증 범위와 무관하다.
 
 ### IT-023 격리 DB·artifact 복원과 과거 권한 재생 차단 → **통과(로직) / blocked(전체 절차)**
@@ -155,4 +155,4 @@ manifest/hash 대조·삭제표식 반영·키 회전·과거 권한 재생 차�
   통과 분모에서 제외해 전체 완료처럼 보고하지 않는다.
 - 재검증: 결함 수정 후 해당 파일 우선 실행 → `tests/integration`+`tests/contract` 회귀 → ruff/mypy.
 - 현재 결과: 전체 스위트 1616건 통과·0 failed·6 skipped(2026-12-09 최종). IT-022 미실행, IT-023 전체 절차 blocked,
-  브라우저 UI 자동화 전체 미실행(vitest model 계층 256건은 `web`에서 별도 실행).
+  브라우저 UI 자동화 전체 미실행(vitest 591건·63 파일은 `web`에서 별도 실행).

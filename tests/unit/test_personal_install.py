@@ -83,7 +83,7 @@ def test_owner_consent_created_single_use_and_no_catalog_side_effects(make_env):
     store, app = make_env()
     oid, mid, op, vw, vid, report = _setup(store)
     with TestClient(app) as c:
-        assert c.post(URL, json=_body(mid, vid, report), headers=_cookie(vw)).status_code == 403
+        # skill-ops-authz-v2 — 소유자가 아닌 멤버도 consent 가능(감사 카운트는 op 1건 기준).
         r = c.post(URL, json=_body(mid, vid, report), headers=_cookie(op))
         assert r.status_code == 201, r.text
         data = r.json()
@@ -105,29 +105,40 @@ def test_owner_consent_created_single_use_and_no_catalog_side_effects(make_env):
             assert n == 0, table
 
 
+def test_api_key_cannot_create_personal_install_consent(make_env):
+    """personal_install의 세션 바인딩은 user_id 한 줄이 유일한 방어 — 회귀 고정."""
+    store, app = make_env()
+    _oid, mid, _op, _vw, vid, report = _setup(store)
+    with TestClient(app) as c:
+        r = c.post(URL, json=_body(mid, vid, report), headers={"X-API-Key": "test-machine-key"})
+        assert r.status_code == 403, r.text
+        assert r.json()["error"]["code"] == "user_session_required"
+
+
 def test_expired_consent_state():
     past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     assert pi.consent_state({"operation_id": "", "expires_at": past}) == "expired"
 
 
-def test_switch_off_and_owner_rules(make_env):
+def test_switch_off_and_membership_consent_rules(make_env):
     store, app = make_env(personal_skill_install=False)
     _oid, mid, op, _vw, vid, report = _setup(store)
     with TestClient(app) as c:
         r = c.post(URL, json=_body(mid, vid, report), headers=_cookie(op))
         assert r.status_code == 403 and r.json()["error"]["code"] == "personal_install_disabled"
 
+    # skill-ops-authz-v2 — 소유권 무관하게 멤버 consent는 성공한다(타인 소유·무소유 모두).
     store, app = make_env()
     _oid, mid, op, _vw, vid, report = _setup(store, owner="vw")
     with TestClient(app) as c:
         r = c.post(URL, json=_body(mid, vid, report), headers=_cookie(op))
-        assert r.status_code == 403 and r.json()["error"]["code"] == "not_machine_owner"
+        assert r.status_code == 201, r.text
 
     store, app = make_env()
     _oid, mid, op, _vw, vid, report = _setup(store, owner="")
     with TestClient(app) as c:
         r = c.post(URL, json=_body(mid, vid, report), headers=_cookie(op))
-        assert r.status_code == 409 and r.json()["error"]["code"] == "machine_owner_unassigned"
+        assert r.status_code == 201, r.text
 
 
 @pytest.mark.parametrize(

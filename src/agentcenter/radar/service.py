@@ -481,39 +481,34 @@ def _publish(
 
     written: dict[str, int] = {}
     for platform, items in by_platform.items():
-        if store.radar_snapshot_exists(platform, date_str):
-            if not force:
-                continue
-            snap = store.radar_snapshot(platform, date_str)
-            if snap:
-                store.delete_radar_snapshot(int(snap["id"]))
+        if store.radar_snapshot_exists(platform, date_str) and not force:
+            continue
         items = sorted(items, key=lambda x: x.get("rank_score", 0), reverse=True)
-        snap_id = store.save_radar_snapshot(platform, date_str, snap_metrics)
-        for i, it in enumerate(items, 1):
-            store.add_radar_item(
-                snap_id,
-                {
-                    "rank": i,
-                    "repo_full_name": it.get("full_name", ""),
-                    "repo_url": it.get("html_url", ""),
-                    "description": it.get("description") or "",
-                    "stars": it.get("stars", 0),
-                    "language": it.get("language") or "",
-                    "topics": it.get("topics") or [],
-                    "readme_excerpt": it.get("readme_excerpt", ""),
-                    "summary_en": it.get("summary_en", ""),
-                    "summary_zh": it.get("summary_zh", ""),
-                    "summary_ko": it.get("summary_ko", ""),
-                    "content_hash": it.get("content_hash", ""),
-                    "stars_today": it.get("stars_today"),
-                    "license": it.get("license") or "",
-                    "taxonomy": it.get("taxonomy", ""),
-                    "taxonomy_confidence": it.get("taxonomy_confidence", 0.0),
-                    "rank_score": it.get("rank_score", 0.0),
-                    "summary_status": it.get("summary_status", ""),
-                },
-            )
-        written[platform] = len(items)
+        rows = [
+            {
+                "rank": i,
+                "repo_full_name": it.get("full_name", ""),
+                "repo_url": it.get("html_url", ""),
+                "description": it.get("description") or "",
+                "stars": it.get("stars", 0),
+                "language": it.get("language") or "",
+                "topics": it.get("topics") or [],
+                "readme_excerpt": it.get("readme_excerpt", ""),
+                "summary_en": it.get("summary_en", ""),
+                "summary_zh": it.get("summary_zh", ""),
+                "summary_ko": it.get("summary_ko", ""),
+                "content_hash": it.get("content_hash", ""),
+                "stars_today": it.get("stars_today"),
+                "license": it.get("license") or "",
+                "taxonomy": it.get("taxonomy", ""),
+                "taxonomy_confidence": it.get("taxonomy_confidence", 0.0),
+                "rank_score": it.get("rank_score", 0.0),
+                "summary_status": it.get("summary_status", ""),
+            }
+            for i, it in enumerate(items, 1)
+        ]
+        store.replace_radar_snapshot(platform, date_str, snap_metrics, rows)
+        written[platform] = len(rows)
     logger.info("radar published job=%s written=%s date=%s", job_id, written, date_str)
     return {"status": "published", "written": written, "date": date_str}
 

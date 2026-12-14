@@ -46,6 +46,54 @@ class ConversationsMixin:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def list_conversation_turns_page(
+        self,
+        organization_id: str,
+        *,
+        session_id: str = "",
+        owner_user_id: str | None = None,
+        limit: int = 50,
+        cursor: tuple[str, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """조회 API용 턴 페이지 (conversation-read-v1). 만료 턴은 제외한다.
+
+        session_id가 있으면 그 세션을 (turn_no,id) ASC로, 없으면 조직 최근 턴을
+        (updated_at,id) DESC로 돌려준다. owner_user_id가 주어지면 그 사용자가
+        소유한 기기의 턴만 남긴다. 값은 전부 바인딩한다."""
+        where = ["t.organization_id=?", "t.expires_at>?"]
+        params: list[Any] = [organization_id, _iso(_now())]
+        if owner_user_id is not None:
+            where.append("m.owner_user_id=?")
+            params.append(owner_user_id)
+        if session_id:
+            where.append("t.agent_session_id=?")
+            params.append(session_id)
+            if cursor is not None:
+                where.append("(t.turn_no>? OR (t.turn_no=? AND t.id>?))")
+                n = int(cursor[0])
+                params.extend([n, n, cursor[1]])
+            order = "t.turn_no ASC, t.id ASC"
+        else:
+            if cursor is not None:
+                where.append("(t.updated_at<? OR (t.updated_at=? AND t.id<?))")
+                params.extend([cursor[0], cursor[0], cursor[1]])
+            order = "t.updated_at DESC, t.id DESC"
+        rows = self._conn.execute(
+            # 조건절·정렬은 고정 SQL 조각만 이어 붙인다.
+            "SELECT t.id,t.agent_session_id,t.turn_no,t.user_text,t.commentary_text,"  # noqa: S608
+            "t.final_answer_text,t.status,t.occurred_at,t.updated_at,"
+            "s.title AS session_title,a.client_name,c.machine_id"
+            " FROM conversation_turns t"
+            " LEFT JOIN connectors c ON c.id=t.connector_id AND c.organization_id=t.organization_id"
+            " LEFT JOIN machines m ON m.id=c.machine_id AND m.organization_id=t.organization_id"
+            " LEFT JOIN agent_sessions s ON s.id=t.agent_session_id"
+            " AND s.organization_id=t.organization_id"
+            " LEFT JOIN agents a ON a.id=s.agent_id AND a.organization_id=t.organization_id"
+            " WHERE " + " AND ".join(where) + f" ORDER BY {order} LIMIT ?",
+            (*params, int(limit)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
     def upsert_conversation_turn(
         self,
         *,

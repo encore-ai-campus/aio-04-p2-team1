@@ -123,25 +123,19 @@ export function effectiveSkillOrgRole(account: SkillAccount | null | undefined):
   return role;
 }
 
-/** exact-viewer 소유 머신 또는 operator+만 mutation 버튼을 볼 수 있다는 UI 힌트.
- *  approver는 skill-ops-authz-v1에서 의도적으로 확장하지 않는다. owner_user_id가
- *  없는(또는 아직 로드되지 않은) 머신은 fail-closed로 비활성화한다. */
+/** skill-ops-authz-v2 — 조직 멤버(viewer+)는 역할·소유권 무관하게 mutation 버튼을
+ *  볼 수 있다는 UI 힌트(서버가 최종 판정). 멤버십이 확인되지 않으면 비활성화한다. */
 export function canManageSkillMachine(
   account: SkillAccount | null | undefined,
   machineId: string | undefined,
   ownerByMachine: Map<string, string>,
   itemOwner?: string | null,
 ): boolean {
+  void machineId;
+  void ownerByMachine;
+  void itemOwner;
   const role = effectiveSkillOrgRole(account);
-  if (role === "operator") return true;
-  if (role !== "viewer") return false;
-  const userId = account?.user?.id || "";
-  if (!userId || !machineId) return false;
-  // /machines는 소유권의 canonical 디렉터리다. 페이지에 머신이 있으면
-  // inventory 행의 owner_user_id보다 우선하고, 페이지 밖 머신만 inventory
-  // 값으로 폴백한다(목록의 owner 필드는 UI 힌트일 뿐 증거가 아니다).
-  const owner = ownerByMachine.get(machineId) ?? itemOwner ?? "";
-  return owner !== "" && owner === userId;
+  return (SKILL_ROLE_RANK[role] ?? -1) >= SKILL_ROLE_RANK.viewer;
 }
 
 export function skillTopic(it: SkillItem): string {

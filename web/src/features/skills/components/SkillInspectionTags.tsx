@@ -4,9 +4,9 @@ import { t } from "../../../i18n";
 /** 로컬 패키지에 바인딩된 검사 결과만 표시한다. 해시 존재는 통과가 아니다.
  *  dismiss 결정이 현재 다이제스트에 바인딩돼 있으면 위험도 경고 대신 검토 완료로 표시한다 —
  *  결정은 (machine,source,name,digest,ruleset) 결합키라 내용이 바뀌면 자동으로 원래 표시로 돌아간다. */
-export function SkillInspectionTags({ neutral = false, inspection, integrity, review, upstream }: {
+export function SkillInspectionTags({ neutral = false, inspection, integrity, review, upstream, showIntegrity = true }: {
   inspection?: SkillInspection; integrity?: SkillIntegrity; review?: SkillReview; neutral?: boolean;
-  upstream?: SkillUpstream;
+  upstream?: SkillUpstream; showIntegrity?: boolean;
 }) {
   const current = !!inspection && inspection.state !== "uninspected" && !inspection.uninspected_reason;
   const risk = inspection?.risk ?? null;
@@ -38,6 +38,6 @@ export function SkillInspectionTags({ neutral = false, inspection, integrity, re
   const danger = !dismissed && Boolean(current && ["high", "critical"].includes(inspection?.risk ?? ""));
   return <div className="skills-card-chips">
     <span className={danger ? "pill danger" : className}>{securityLabel}</span>
-    <span className={integrityClass} title={upstreamTitle}>{integrityLabel}</span>
+    {showIntegrity && <span className={integrityClass} title={upstreamTitle}>{integrityLabel}</span>}
   </div>;
 }

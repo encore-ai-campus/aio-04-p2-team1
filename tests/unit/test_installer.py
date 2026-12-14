@@ -1,7 +1,7 @@
 """원클릭 설치 스크립트 생성·API 테스트 (디바이스 코드 승인).
 
 검증: 플랫폼별 파일명/에셋, 셸/배치 주입 거부, install key 미내장,
-`enroll --device` 사용, operator 인증 요구, 잘못된 입력 422.
+`enroll --device` 사용, 멤버(viewer+) 인증 요구, 잘못된 입력 422.
 """
 
 from __future__ import annotations
@@ -388,7 +388,7 @@ def test_posix_config_write_failure_restores_credential(tmp_path) -> None:
 
 
 def test_api_installer_requires_auth(api_env) -> None:
-    """무인증 요청은 401 — 수집기 설치 진입점은 operator만 연다."""
+    """무인증 요청은 401 — 수집기 설치 진입점은 조직 멤버만 연다."""
     _store, app = api_env
     with TestClient(app) as c:
         r = c.post("/api/v1/collector/installer", json={"os": "macos"})
@@ -444,8 +444,10 @@ def test_api_bad_public_base_url_rejected(tmp_path, monkeypatch) -> None:
         store.close()
 
 
-def test_api_installer_denies_viewer(api_env) -> None:
-    """viewer/approver는 403 — operator 미만은 발급 불가."""
+def test_api_installer_allows_member_viewer(api_env) -> None:
+    """viewer도 멤버십만 있으면 발급 가능 — 스크립트에는 credential이 없고
+    등록은 device verify 승인(멤버 개방)으로 완결된다(skill-ops-authz-v2 정합).
+    install key는 여전히 발급하지 않는다."""
     store, app = api_env
     user = store.upsert_oidc_user(
         "https://idp.test", "view-inst", display_name="v", email="v@example.com"
@@ -457,7 +459,7 @@ def test_api_installer_denies_viewer(api_env) -> None:
     with TestClient(app) as c:
         c.cookies.set(SESSION_COOKIE, token)
         r = c.post("/api/v1/collector/installer", json={"os": "macos"})
-        assert r.status_code == 403
+        assert r.status_code == 200, r.text
         assert store.list_install_keys(str(org["id"])) == []
 
 

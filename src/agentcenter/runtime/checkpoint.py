@@ -18,6 +18,7 @@ f"{run_id}:{seq0}" — 재개 시도별 스레드). 체크포인트는 감사·�
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator, Iterable, Iterator, Sequence
 from typing import Any
 
@@ -367,3 +368,24 @@ class StoreCheckpointSaver(BaseCheckpointSaver[str]):
 
     async def adelete_thread(self, thread_id: str) -> None:
         self.delete_thread(thread_id)
+
+
+class RecordingCheckpointSaver(StoreCheckpointSaver):
+    """기록 전용 체크포인터 — 저장이 실패해도 실행을 멈추지 않는다.
+
+    어시스턴트 그래프는 재개를 체크포인트로 하지 않는다(runtime_messages로 복원). 여기서는
+    실패한 답의 초안·검증 판정을 나중에 보려고 남길 뿐이므로, DB 쓰기 오류는 경고만 남기고
+    답변 흐름은 그대로 둔다."""
+
+    def put(self, config, checkpoint, metadata, new_versions):  # type: ignore[override]
+        try:
+            return super().put(config, checkpoint, metadata, new_versions)
+        except Exception:  # noqa: BLE001 — 기록 실패가 답변을 막지 않게
+            logging.getLogger(__name__).warning("assistant checkpoint put failed", exc_info=True)
+            return config
+
+    def put_writes(self, config, writes, task_id, task_path=""):  # type: ignore[override]
+        try:
+            super().put_writes(config, writes, task_id, task_path)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).warning("assistant checkpoint writes failed", exc_info=True)

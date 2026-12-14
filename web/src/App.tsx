@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import Header from "./components/Header";
 import KpiCards from "./components/KpiCards";
 import { ThroughputPanel, ModelPanel, CostPanel } from "./components/MetricPanels";
@@ -12,6 +12,7 @@ import { usageApi, type UsageSummary } from "./features/usage/api";
 import { useApi } from "./api/hooks";
 import MonitorPage from "./features/monitor/MonitorPage";
 import SessionsPage from "./features/sessions/SessionsPage";
+import { RecentConversations } from "./features/sessions/ConversationTurns";
 import RuntimePage from "./features/runtime/RuntimePage";
 import AuditPage from "./features/audit/AuditPage";
 import InfraPage from "./features/infra/InfraPage";
@@ -65,6 +66,7 @@ function AppShell() {
   )?.role;
   const isAdmin = orgRole === "operator" || account.data?.user?.role === "admin";
   const [machineId, setMachineId] = useState("");
+  const [memberId, setMemberId] = useState("");
   const [userScope, setUserScope] = useState<"" | "admin" | "viewer">("");
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [lang, setLangState] = useState<Lang>(getLang);
@@ -79,8 +81,28 @@ function AppShell() {
     if (machinesReady && machineId && !machinesById.has(machineId)) setMachineId("");
   }, [machinesReady, machineId, machinesById]);
 
+  // 팀원 필터 정합성 — 선택 팀원이 머신을 하나도 소유하지 않게 되면 필터를
+  // 해제하고(옵션에서 빠진 채 집계만 필터되는 어중간한 상태 방지), 선택 머신이
+  // 그 팀원의 소유가 아니면 머신 필터를 해제한다(두 필터의 모순 조합 방지).
+  const memberMachineIds = useMemo(() => {
+    // 디렉터리 미완성(최초 로드·폴링 순간 실패)엔 무필터로 둔다 — 빈 세트로
+    // 필터가 걸려 대시보드 전체가 공백이 되고 해제 UI까지 사라지는 회귀 방지.
+    if (!memberId || !machinesReady) return null;
+    return new Set(
+      [...machinesById.values()].filter((m) => m.owner_user_id === memberId).map((m) => m.id),
+    );
+  }, [memberId, machinesById]);
+  useEffect(() => {
+    if (!machinesReady || !memberId) return;
+    if (!memberMachineIds || memberMachineIds.size === 0) {
+      setMemberId("");
+      return;
+    }
+    if (machineId && !memberMachineIds.has(machineId)) setMachineId("");
+  }, [machinesReady, memberId, memberMachineIds, machineId]);
+
   // 대시보드/다이얼로그가 보일 때만 지표 폴링·이벤트 스트림을 켠다.
-  const data = useDashboardMetrics(live, hours, view === "dashboard" || alertsOpen, machineId);
+  const data = useDashboardMetrics(live, hours, view === "dashboard" || alertsOpen, machineId, view === "dashboard" ? memberMachineIds : null);
   const accessError = [data.agents.status, data.runs.status, data.history.status].includes(401);
   const agents = data.agents.data?.items ?? [];
   const runs = data.recentRuns;
@@ -170,6 +192,8 @@ function AppShell() {
         }}
         machineId={view === "dashboard" ? machineId : ""}
         onMachine={view === "dashboard" ? setMachineId : undefined}
+        memberId={view === "dashboard" ? memberId : ""}
+        onMember={view === "dashboard" ? setMemberId : undefined}
         showHours={view === "dashboard"}
         hostStatus={hostStatus} />
       <aside className="sidebar">
@@ -222,10 +246,12 @@ function AppShell() {
             agentCount={agentCount == null ? null : `${agentCount}${data.agents.data?.next_cursor ? "+" : ""}`}
             sessionCount={sessionCount == null ? null : String(sessionCount)} />
           <WorkTable rows={work} hasMore={hasMoreInWindow} />
+          <RecentConversations />
           <section className="panel-section" aria-label={t("mp.sectionTitle")}>
             <div className="panel-section-head">
               <div className="panel-section-title">
                 <h2>{t("mp.sectionTitle")}</h2>
+                {memberId && <small className="panel-scope-hint">{t("mp.orgWideHint")}</small>}
               </div>
               <div className="view-switch" role="group" aria-label={t("mp.sectionTitle")}>
                 <button type="button" aria-pressed={metricDays === 7} onClick={() => setMetricDays(7)}>{t("mp.days7")}</button>

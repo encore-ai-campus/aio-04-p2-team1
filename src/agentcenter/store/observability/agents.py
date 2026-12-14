@@ -107,7 +107,15 @@ class AgentsMixin:
         후처리한다(저장값은 heartbeat 시점의 캐시 — 읽기 경로는 항상
         connectors.last_seen_at 기준으로 재계산한다)."""
         n = _clamp_limit(limit, default=50, maximum=1000)
-        sql = "SELECT * FROM agents WHERE organization_id=?"
+        # 현재 fleet 목록이므로 tombstone 머신의 agent는 숨긴다. manual hard
+        # delete로 machine 행 자체가 없어진 legacy orphan 행은 기존처럼 남긴다
+        # (NOT EXISTS는 tombstone이 있을 때만 false다).
+        sql = (
+            "SELECT * FROM agents WHERE organization_id=?"
+            " AND (machine_id='' OR NOT EXISTS ("
+            "SELECT 1 FROM machines m WHERE m.id=agents.machine_id"
+            " AND m.retired_at IS NOT NULL))"
+        )
         params: list[Any] = [organization_id]
         if machine_id:
             sql += " AND machine_id=?"

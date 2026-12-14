@@ -887,7 +887,9 @@ def main() -> int:
 
     settings = Settings()
     dsn = database_dsn(settings)
-    store = Store(dsn)
+    store = Store(
+        dsn, runtime_message_retention_days=int(settings.conversation_retention_days)
+    )
     try:
         manifest = create_backup(
             store,

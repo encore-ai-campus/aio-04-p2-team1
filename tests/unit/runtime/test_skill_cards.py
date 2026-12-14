@@ -373,3 +373,20 @@ def test_catalog_candidate_follows_radar_access_gate(store: Store, world: dict) 
     # 시험 세계에는 레이더 접근을 여는 머신이 없으므로 safe_evaluate는 닫힌 쪽(False)이다.
     out = sc.revalidate(store, world["org"], world["a"], env, SETTINGS)
     assert out["cards"] == [] and out["redacted_count"] == 1
+
+
+def test_reread_own_card_reports_current_enabled_value() -> None:
+    from types import SimpleNamespace
+
+    row = {"package_sha256": "a" * 64, "enabled": 0}
+    fake = SimpleNamespace(
+        get_membership=lambda *_: {"status": "active"},
+        get_machine=lambda _id: {"organization_id": "org", "owner_user_id": "u"},
+        get_local_skill=lambda *_, **__: row,
+    )
+    card = {"kind": "own_skill", "key": "k", "enabled": True,
+            "identity": {"machine_id": "m", "source_id": "s", "name": "n"},
+            "package": {"sha256": "a" * 64}}
+    [out] = sc.revalidate(fake, "org", "u", {"status": "attached", "cards": [card]},
+                          SETTINGS)["cards"]
+    assert out["current_state"] == "present" and out["enabled"] is False

@@ -53,9 +53,10 @@ from ..deps import (
     ROLE_RANK,
     OrgScope,
     principal_id,
-    require_machine_owner_or_operator,
+    require_machine_in_org_scope,
     require_org,
 )
+from ..idempotency import IdempotencyGuard
 from ..pagination import next_cursor, parse_cursor
 from .collector_status import _connector_caller
 from .observability_ingest import _rate_limit_ingest
@@ -340,11 +341,11 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert scope is not None
         history_owner = ""
         if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
-            # skill-ops-authz-v1 — viewer는 현재 본인 소유 머신의 이력만 본다.
-            # approver는 이 기능에서 권한을 확장하지 않으므로 기존처럼 거부한다.
-            if scope.kind != "session" or scope.role != "viewer" or not scope.user_id:
+            # skill-ops-authz-v2 — 멤버 세션은 조직 전체 이력을 본다(머신·op·스킬
+            # 메타데이터 — 파일 내용은 아래 redaction이 전 역할에 적용). 비세션
+            # principal은 기존처럼 거부한다.
+            if scope.kind != "session" or not scope.user_id:
                 return ctx.err(403, "forbidden", "requires operator role or higher", request)
-            history_owner = scope.user_id
         if (
             not limit.isdecimal()
             or len(limit) > 2
@@ -353,7 +354,9 @@ def register(app: FastAPI, ctx: Any) -> None:
         ):
             return ctx.err(422, "validation_failed", "history limit must be 1..50", request)
         if machine_id:
-            machine = store.get_machine(machine_id)
+            # skill_ops는 이력 표면이다 — tombstone 머신의 과거 op도 조회할 수
+            # 있어야 하지만 조직 경계는 live 조회와 동일하게 검증한다.
+            machine = store.get_machine_including_retired(machine_id)
             if not machine or machine.get("organization_id") != scope.org_id:
                 return ctx.err(404, "not_found", "machine not found", request)
         cursor, error = parse_cursor(request, ctx)
@@ -1029,7 +1032,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert payload is not None
         machine_id = str(payload.get("machine_id") or "").strip()[:128]
         if machine_id:
-            denied = require_machine_owner_or_operator(
+            denied = require_machine_in_org_scope(
                 request, ctx, store, scope, [machine_id]
             )
             if denied is not None:
@@ -1106,7 +1109,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         assert scope is not None
         consent = store.get_personal_install_consent(consent_id[:64])
         if consent is not None and str(consent.get("organization_id") or "") == scope.org_id:
-            denied = require_machine_owner_or_operator(
+            denied = require_machine_in_org_scope(
                 request,
                 ctx,
                 store,
@@ -1247,57 +1250,102 @@ def register(app: FastAPI, ctx: Any) -> None:
     # 파일 본문이 실리고 recovery/backup 상태도 별도 정책으로 남아 있으므로
     # READ_OPS는 operator+를 유지한다(2026-12-10 결정 — skill-ops-authz-v1도 유지).
 
+    @app.post("/api/v1/skills/chat-ops", status_code=201)
     @app.post("/api/v1/skills/ops", status_code=201)
     async def create_local_skill_op(request: Request) -> Any:
         store = request.app.state.store
-        scope, denied = require_org(request, ctx, store, min_role="viewer")
+        chat_action = request.url.path.endswith("/chat-ops")
+        scope, denied = require_org(
+            request, ctx, store, min_role="operator" if chat_action else "viewer"
+        )
         if denied is not None:
             return denied
         assert scope is not None
 
         body = await request.body()
+        # chat-ops만 멱등 — 같은 키의 재전송은 op를 다시 만들지 않는다.
+        guard = None
+        if chat_action:
+            guard = IdempotencyGuard.begin(
+                request,
+                store,
+                principal_id=principal_id(scope),
+                route=f"{request.method} {request.url.path}",
+                body=body,
+            )
+            if isinstance(guard, JSONResponse):
+                return guard
+            if guard.replay_response is not None:
+                return guard.replay_response
+
+        def fail(response: JSONResponse) -> JSONResponse:
+            if guard is not None:
+                guard.release()
+            return response
+
         payload, err = _load_json_object(
             body, request, ctx, max_bytes=_SYNC_BODY_MAX_BYTES, what="skill op request"
         )
         if err is not None:
-            return err
+            return fail(err)
         assert payload is not None
         op = str(payload.get("op") or "").strip()[:64]
         machine_id = str(payload.get("machine_id") or "").strip()[:128]
         op_payload = payload.get("payload")
 
-        denied = require_machine_owner_or_operator(request, ctx, store, scope, [machine_id])
+        denied = require_machine_in_org_scope(request, ctx, store, scope, [machine_id])
         if denied is not None:
-            return denied
+            return fail(denied)
         machine = store.get_machine(machine_id) if machine_id else None
         if machine is None or str(machine.get("organization_id") or "") != scope.org_id:
-            return ctx.err(
+            return fail(ctx.err(
                 422,
                 "validation_failed",
                 "machine_id must reference a machine in this organization",
                 request,
                 details={"field": "machine_id"},
-            )
+            ))
         if op in svc.READ_OPS and ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
-            return ctx.err(
+            return fail(ctx.err(
                 403,
                 "forbidden",
                 "requires operator role or higher",
                 request,
-            )
+            ))
         try:
             norm_payload = svc.validate_op_payload(op, op_payload)
         except svc.SkillValidationError as e:
-            return ctx.err(422, "validation_failed", str(e), request, details={"field": "payload"})
+            return fail(
+                ctx.err(422, "validation_failed", str(e), request, details={"field": "payload"})
+            )
+
+        if chat_action:
+            if op not in {"set_enabled", "uninstall"}:
+                return fail(
+                    ctx.err(422, "validation_failed", "unsupported chat operation", request)
+                )
+            selected = payload.get("selected")
+            if not isinstance(selected, dict):
+                return fail(ctx.err(422, "validation_failed", "selected target required", request))
+            row_now = store.get_local_skill(scope.org_id, machine_id=machine_id,
+                source_id=str(norm_payload.get("source_id") or ""),
+                name=str(norm_payload.get("name") or ""))
+            if (not row_now
+                    or str(row_now.get("package_sha256") or "")
+                    != str(selected.get("package_sha256") or "")
+                    or bool(row_now.get("enabled")) != selected.get("enabled")):
+                return fail(
+                    ctx.err(409, "skill_changed", "skill changed; select it again", request)
+                )
 
         if op in INSTALL_OPS:
-            return ctx.err(
+            return fail(ctx.err(
                 403,
                 "skill_registration_blocked",
                 "Skill service approval is required",
                 request,
                 details=registration_status(),
-            )
+            ))
         row = store.create_skill_op(
             scope.org_id,
             machine_id=machine_id,
@@ -1320,6 +1368,8 @@ def register(app: FastAPI, ctx: Any) -> None:
         item = _op_json(row, store=store)
         if ROLE_RANK.get(scope.role, -1) < ROLE_RANK["operator"]:
             item = _redact_skill_op_secrets(item)
+        if guard is not None:
+            guard.store_response(status=201, payload={"op": item}, resource_id=str(row["id"]))
         return {"op": item}
 
     @app.get("/api/v1/skills/op/{op_id}")
@@ -1332,13 +1382,16 @@ def register(app: FastAPI, ctx: Any) -> None:
         row = store.get_skill_op(op_id)
         if row is None or str(row.get("organization_id") or "") != scope.org_id:
             return ctx.err(404, "not_found", "skill op not found", request)
-        denied = require_machine_owner_or_operator(
+        # 폴링은 이력 표면이다 — 머신이 retire돼도 완료된 op의 상태는 읽을 수
+        # 있어야 한다(history와 동일 근거). mutation 경로는 live-only를 유지.
+        denied = require_machine_in_org_scope(
             request,
             ctx,
             store,
             scope,
             [str(row.get("machine_id") or "")],
             audit=False,
+            include_retired=True,
         )
         if denied is not None:
             return denied

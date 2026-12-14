@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta
 from typing import Any
 
-from .util import _iso, _now
+from .util import _dt, _iso, _now
 
 logger = logging.getLogger("agentcenter.store.migrations")
 
@@ -80,6 +81,21 @@ class MigrationStoreMixin:
         전체 컬럼을 만든다. 기존 DB에서 런타임 경로가 곧바로 읽는 컬럼은
         schema_migrations 기록과 무관하게 여기서 먼저 보강한다."""
         tables = self._existing_tables()
+        if "machines" in tables:
+            # machine-identity-v1 tombstone — live 조회 SQL이 기동 직후부터
+            # retired_at을 읽으므로 schema_migrations보다 먼저 보강한다.
+            self._ensure_columns(
+                "machines",
+                {
+                    "retired_at": "TEXT",
+                    "retirement_reason": "TEXT NOT NULL DEFAULT ''",
+                    "replaced_by_machine_id": "TEXT NOT NULL DEFAULT ''",
+                },
+            )
+        if "runtime_messages" in tables:
+            # runtime retention — SCHEMA가 expires_at 인덱스를 만들므로
+            # 기존 DB에서는 schema_migrations보다 먼저 컬럼을 보강한다.
+            self._ensure_columns("runtime_messages", {"expires_at": "TEXT"})
         if "connectors" in tables:
             # install key enroll 추적 컬럼 — spec 도입 이전 DB 보강.
             # create_connector INSERT가 이 컬럼을 항상 쓰므로 ALTER 없이는
@@ -712,6 +728,55 @@ class MigrationStoreMixin:
             return False
         return True
 
+    def _migrate_machine_retirement(self) -> bool:
+        """machines tombstone 컬럼 + live-row-only fingerprint UNIQUE (machine-identity-v1).
+
+        기존 UNIQUE는 tombstone까지 막아 같은 장치의 재등록을 방해하므로
+        `retired_at IS NULL` 조건을 추가해 다시 만든다. DROP/CREATE는 한
+        트랜잭션으로 묶는다 — 활성 중복 때문에 CREATE가 실패하면 DROP도
+        롤백돼 기존 보호가 유지된다. cross-org 내부 스캔은 조직 선행 컬럼이
+        없는 fingerprint-only 조회이므로 별도 partial 보조 인덱스를 두고,
+        legacy credential 증거 조회를 위해 connectors.reported_fingerprint에도
+        부분 인덱스를 만든다(두 값 모두 빈 문자열은 identity 증거가 아니다).
+        조회 SQL도 같은 `<> ''` 조건을 명시해 SQLite planner가 파라미터
+        바인딩 때문에 partial index 사용을 포기하지 않게 한다."""
+        tables = self._existing_tables()
+        if "machines" not in tables:
+            return True
+        if not self._ensure_columns(
+            "machines",
+            {
+                "retired_at": "TEXT",
+                "retirement_reason": "TEXT NOT NULL DEFAULT ''",
+                "replaced_by_machine_id": "TEXT NOT NULL DEFAULT ''",
+            },
+        ):
+            return False
+        try:
+            with self.tx() as c:
+                c.execute("DROP INDEX IF EXISTS idx_machines_fingerprint_uid")
+                c.execute(
+                    "CREATE UNIQUE INDEX idx_machines_fingerprint_uid"
+                    " ON machines(organization_id, fingerprint)"
+                    " WHERE fingerprint <> '' AND retired_at IS NULL"
+                )
+                c.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_machines_fingerprint_live"
+                    " ON machines(fingerprint)"
+                    " WHERE fingerprint <> '' AND retired_at IS NULL"
+                )
+                c.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_connectors_reported_fingerprint"
+                    " ON connectors(reported_fingerprint)"
+                    " WHERE reported_fingerprint <> ''"
+                )
+        except Exception as e:
+            # 활성 중복이 남아 있으면 영구 미적용이 될 수 있다 — 운영 알림이
+            # 보이도록 error로 남기고 다음 기동에 재시도한다.
+            logger.error("machines retirement schema failed: %s", e)
+            return False
+        return True
+
     def _migrate_connector_reported_fingerprint(self) -> bool:
         """connectors.reported_fingerprint — credential-bound 상태 보고의
         하드웨어 fingerprint를 공개 상태 JSON과 분리해 내부 dedup에 쓴다."""
@@ -795,10 +860,13 @@ class MigrationStoreMixin:
   tool_calls TEXT NOT NULL DEFAULT '[]',
   tool_call_id TEXT NOT NULL DEFAULT '',
   compacted INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  expires_at TEXT
 )""",
         "CREATE INDEX IF NOT EXISTS idx_runtime_messages_session_seq"
         " ON runtime_messages(session_id, seq)",
+        "CREATE INDEX IF NOT EXISTS idx_runtime_messages_expires"
+        " ON runtime_messages(expires_at)",
         """CREATE TABLE IF NOT EXISTS corpus_documents (
   id TEXT PRIMARY KEY,
   organization_id TEXT NOT NULL,
@@ -940,6 +1008,48 @@ class MigrationStoreMixin:
         return self._ensure_columns(
             "runs", {"created_by": "TEXT NOT NULL DEFAULT ''"}
         ) and self._ensure_columns("runtime_sessions", {"created_by": "TEXT NOT NULL DEFAULT ''"})
+
+    def _migrate_runtime_message_retention(self) -> bool:
+        """runtime_messages에 expires_at을 추가하고 기존 행을 created_at+보존일로 백필한다."""
+        if "runtime_messages" not in self._existing_tables():
+            return True
+        if not self._ensure_columns("runtime_messages", {"expires_at": "TEXT"}):
+            return False
+        try:
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_runtime_messages_expires"
+                " ON runtime_messages(expires_at)"
+            )
+            self._backfill_runtime_message_expiry()
+        except Exception as e:
+            logger.warning("runtime_messages retention migration failed: %s", e)
+            return False
+        return True
+
+    def _backfill_runtime_message_expiry(self, batch: int = 500) -> None:
+        """expires_at이 없는 기존 메시지를 배치로 채운다(멱등)."""
+        days = int(getattr(self, "runtime_message_retention_days", 30))
+        fallback_base = _now()
+        while True:
+            rows = self._conn.execute(
+                "SELECT id,created_at FROM runtime_messages"
+                " WHERE expires_at IS NULL ORDER BY id LIMIT ?",
+                (batch,),
+            ).fetchall()
+            if not rows:
+                return
+            with self.tx() as c:
+                for r in rows:
+                    try:
+                        base = _dt(str(r["created_at"] or ""))
+                    except (TypeError, ValueError):
+                        base = None
+                    expires = (base or fallback_base) + timedelta(days=days)
+                    c.execute(
+                        "UPDATE runtime_messages SET expires_at=?"
+                        " WHERE id=? AND expires_at IS NULL",
+                        (_iso(expires), r["id"]),
+                    )
 
     def _migrate_machine_owner(self) -> bool:
         """기존 머신은 소유자를 추정하지 않고 미지정으로 유지한다."""

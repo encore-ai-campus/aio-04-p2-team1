@@ -1,6 +1,7 @@
 //! Collector daemon: poll sources, diff, send batches, heartbeat, status, skills.
 
 mod batch;
+mod conversations;
 mod health;
 mod skills;
 mod ticks;
@@ -11,6 +12,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use ac_config::{merge, EffectiveConfig, LocalConfig};
+use ac_conversations::discover::ConversationRoots;
+use ac_conversations::ConversationCollector;
 use ac_core::{event_id, EventEnvelope, EventPayload, EventType};
 use ac_net::{ApiClient, BatchResult};
 use ac_skills::{inventory::default_roots, run_op, scan_source};
@@ -45,6 +48,11 @@ pub struct Daemon {
     run_tracker: Mutex<LocalRunTracker>,
     /// host_metric emit 주기(초) — 0 이하면 해제. env 1회 판독(Python과 동일).
     health_seconds: f64,
+    /// 대화 수집 설정 — env 1회 판독. 기본 ON, `AGENTCENTER_CONV_UPLOAD=off`로 해제.
+    conv_settings: conversations::ConvSettings,
+    conv_roots: ConversationRoots,
+    /// 지연 생성 — 첫 대화 tick에서 state를 로드한다. None은 미생성 또는 로드 실패.
+    conv: Mutex<Option<ConversationCollector>>,
 }
 
 impl Daemon {
@@ -69,6 +77,16 @@ impl Daemon {
             std::process::id()
         );
         let config = Arc::new(RwLock::new(merge(&local, None)));
+        // 대화 수집 루트는 observability와 같은 디렉터리를 본다 — gemini_dir가
+        // antigravity-cli/conversations라 부모의 brain/ discovery가 그대로 성립한다.
+        let conv_roots = ConversationRoots {
+            claude: claude_root.clone(),
+            codex: codex_root.clone(),
+            devin: devin_root.clone(),
+            gemini_conversations: gemini_dir.clone(),
+            opencode_db: opencode_db.clone(),
+            omp_root: omp_root.clone(),
+        };
         Self {
             client,
             store: StateStore::new(state_dir),
@@ -90,6 +108,9 @@ impl Daemon {
                 longrun_threshold_seconds(),
             )),
             health_seconds: health_seconds(),
+            conv_settings: conversations::ConvSettings::from_env(),
+            conv_roots,
+            conv: Mutex::new(None),
         }
     }
 
@@ -127,6 +148,13 @@ impl Daemon {
             Duration::from_secs(86_400)
         };
         let mut health = interval(health_period);
+        // 대화 수집 — env 고정값이라 재구성 불필요. 해제 시 사실상 발화 안 함.
+        let conv_period = if self.conv_settings.enabled {
+            Duration::from_secs(self.conv_settings.seconds)
+        } else {
+            Duration::from_secs(86_400)
+        };
+        let mut conv = interval(conv_period);
         let mut reconfigure = false;
 
         loop {
@@ -231,6 +259,11 @@ impl Daemon {
                         if let Err(err) = self.tick_health().await {
                             tracing::warn!(error = %err, "host_metric emit failed");
                         }
+                    }
+                }
+                _ = conv.tick() => {
+                    if let Err(err) = self.tick_conversations().await {
+                        tracing::warn!(error = %err, "conversation sync tick failed");
                     }
                 }
             }

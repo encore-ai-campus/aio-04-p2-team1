@@ -214,14 +214,20 @@ it("closes the detail confirmation after uninstall acceptance while Manager reta
  await result;await flushAsync();tree=settleManager();expect(text(tree)).toContain(t("skills.delete.completed", {name:"first"}));
 });
 
-it("does not post a deep-linked delete when the viewer does not own the machine",async()=>{
+it("posts a deep-linked delete even when the viewer does not own the machine (authz-v2)",async()=>{
  driver.machineOwner="u2";
- vi.mocked(apiPost).mockResolvedValueOnce({op:{id:"must-not-post",op:"uninstall",status:"queued"}});
+ const completed=deferred<SkillOpRecord>();
+ vi.mocked(apiPost).mockResolvedValueOnce({op:{id:"deep-delete",op:"uninstall",status:"queued"}});
+ polling.wait.mockReturnValueOnce(completed.promise);
  window.location.hash=deleteConfirmationHref({machineId:"pc-1",sourceId:"claude",name:"first"});
  driver.inventory={data:{items:[{machine_id:"pc-1",source_id:"claude",name:"first",enabled:true}],sources:[{id:"claude",machine_id:"pc-1",reachable:true}]},loading:false,error:false};
  const detail=findDetail(settleManager());expect(detail).not.toBeNull();
- expect(detail?.props.disabledReason).toBe(t("personalInstall.notOwner"));
- const result=await detail!.props.onOp("uninstall",{machine_id:"pc-1",source_id:"claude",name:"first"});
- expect(result).toBeNull();
- expect(apiPost).not.toHaveBeenCalled();
+ // skill-ops-authz-v2 — 멤버십만 있으면 소유권 무관하게 삭제를 진행할 수 있다.
+ expect(detail?.props.disabledReason).toBeUndefined();
+ const result=detail!.props.onOp("uninstall",{machine_id:"pc-1",source_id:"claude",name:"first"});
+ await flushAsync();
+ expect(apiPost).toHaveBeenCalled();
+ completed.resolve({id:"deep-delete",op:"uninstall",status:"done",completed:true});
+ await result;await flushAsync();
+ expect(text(settleManager())).toContain(t("skills.delete.completed", {name:"first"}));
 });

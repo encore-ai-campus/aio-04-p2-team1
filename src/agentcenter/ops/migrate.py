@@ -54,7 +54,9 @@ def main() -> int:
         return 1
     kind = "postgres" if dsn.startswith(("postgres://", "postgresql://")) else "sqlite"
     try:
-        store = Store(dsn)
+        store = Store(
+            dsn, runtime_message_retention_days=int(settings.conversation_retention_days)
+        )
     except Exception as e:
         # DSN 자체(비밀번호 포함 가능)는 로그에 남기지 않는다.
         logger.error("migration connect failed db=%s error=%s", kind, type(e).__name__)

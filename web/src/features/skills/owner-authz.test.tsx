@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useApi } from "../../api/hooks";
-import { t } from "../../i18n";
 import SkillManager from "./SkillManager";
 import type { SkillItem } from "./api";
 import { canManageSkillMachine, effectiveSkillOrgRole } from "./model";
@@ -60,33 +59,34 @@ function deleteTag(markup: string): string {
 describe("Skill Manager owner authorization UX", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("computes the server-equivalent effective role and owner mutation rule", () => {
+  it("computes the server-equivalent effective role and membership mutation rule", () => {
     expect(effectiveSkillOrgRole(viewerAccount)).toBe("viewer");
     expect(effectiveSkillOrgRole({
       user: { id: "u1", role: "admin" },
       current_org_id: "org",
       organizations: [{ id: "org", role: "viewer" }],
     })).toBe("operator");
+    // skill-ops-authz-v2 — 멤버십만 확인되면 소유권 무관하게 관리 가능하다.
     const owners = new Map([["one", "u1"], ["two", "u2"], ["ownerless", ""]]);
     expect(canManageSkillMachine(viewerAccount, "one", owners, "u1")).toBe(true);
-    expect(canManageSkillMachine(viewerAccount, "one", new Map([["one", "u2"]]), "u1")).toBe(false);
-    expect(canManageSkillMachine(viewerAccount, "two", owners, "u2")).toBe(false);
-    expect(canManageSkillMachine(viewerAccount, "ownerless", owners, "")).toBe(false);
-    expect(canManageSkillMachine({ ...viewerAccount, organizations: [{ id: "org", role: "approver" }] }, "one", owners, "u1")).toBe(false);
+    expect(canManageSkillMachine(viewerAccount, "two", owners, "u2")).toBe(true);
+    expect(canManageSkillMachine(viewerAccount, "ownerless", owners, "")).toBe(true);
+    expect(canManageSkillMachine({ ...viewerAccount, organizations: [{ id: "org", role: "approver" }] }, "one", owners, "u1")).toBe(true);
     expect(canManageSkillMachine(operatorAccount, "two", owners, "u2")).toBe(true);
+    // 멤버십이 없거나 계정이 없으면 비활성 — 여기만 fail-closed다.
     expect(canManageSkillMachine(undefined, "one", owners, "u1")).toBe(false);
+    expect(canManageSkillMachine({ user: { id: "u1" }, current_org_id: "org", organizations: [] }, "one", owners, "u1")).toBe(false);
   });
 
-  it("viewer cards enable mutation controls only on machines they own", () => {
+  it("viewer cards enable mutation controls on every machine in the org", () => {
     mockApis(viewerAccount);
     const html = renderToStaticMarkup(<SkillManager />);
     const own = card(html, "own");
     const other = card(html, "other");
     expect(switchTag(own)).not.toContain("disabled");
     expect(deleteTag(own)).not.toContain("disabled");
-    expect(switchTag(other)).toContain("disabled");
-    expect(deleteTag(other)).toContain("disabled");
-    expect(html).toContain(t("personalInstall.notOwner"));
+    expect(switchTag(other)).not.toContain("disabled");
+    expect(deleteTag(other)).not.toContain("disabled");
   });
 
   it("operator cards retain fleet-wide mutation controls", () => {

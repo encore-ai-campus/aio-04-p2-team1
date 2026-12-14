@@ -1875,6 +1875,31 @@ def test_empty_lookup_detection() -> None:
     assert not ag._empty_lookup("text")
 
 
+def test_checkpoints_are_recorded_only_when_switched_on(store, monkeypatch) -> None:
+    """기록용 체크포인트 — 켜면 단계별 초안·검증 판정이 남고, 끄면(기본) 아무것도 남지 않는다.
+    답변 내용은 스위치와 상관없이 같다."""
+    from agentcenter.runtime.checkpoint import StoreCheckpointSaver
+
+    d = _seed(store)
+    responses = [_RUNS_CALL, "세션은 {r1.total}개입니다."]
+    _p, off_run, _e, off_msgs = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 몇 개야", responses=responses
+    )
+    assert store.list_runtime_checkpoints(thread_id=ag.checkpoint_thread(off_run["id"])) == []
+
+    _p, on_run, _e, on_msgs = _run(
+        store, d, monkeypatch, who="viewer", task="오늘 내 세션 몇 개야", responses=responses,
+        settings=SimpleNamespace(assistant_checkpoint=True),
+    )  # fmt: skip
+    assert on_msgs[-1]["content"] == off_msgs[-1]["content"]
+    saver = StoreCheckpointSaver(store)
+    tuples = list(saver.list({"configurable": {"thread_id": ag.checkpoint_thread(on_run["id"])}}))
+    assert len(tuples) >= 3
+    values = [t.checkpoint["channel_values"] for t in tuples]
+    assert any(v.get("answer") for v in values)  # 검증 직전 초안이 남는다
+    assert all(t.metadata.get("run_id") == on_run["id"] for t in tuples)
+
+
 def test_lg28_tool_result_times_are_shown_to_model_in_kst() -> None:
     text = ag._kst_times('{"created_at": "2026-12-12T13:07:41.5+00:00", "day": "2026-12-12"}')
     assert '"2026-12-12 22:07 KST"' in text and '"day": "2026-12-12"' in text

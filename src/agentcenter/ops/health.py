@@ -22,12 +22,29 @@ def db_ready(store: Any) -> bool:
 
     organizations 테이블이 없으면 migration 미적용으로 간주한다
     (빈 DB에 연결만 성공한 상태를 ready로 보고하지 않는다).
-    schema_migrations는 bookkeeping 장부라 빈 DB에서도 행이 없을 수
-    있어 준비 판정에 쓰지 않는다."""
+    machine_retirement가 실패한 채 서빙하면 live-only UNIQUE 재구축이
+    없어 tombstone 재등록이 깨질 수 있으므로 실제 컬럼·인덱스를 확인한다."""
     try:
         store._conn.execute("SELECT 1").fetchone()
         store._conn.execute("SELECT 1 FROM organizations LIMIT 1").fetchone()
-        return True
+        # bookkeeping 행이 아니라 실제 스키마를 본다 — schema_migrations의
+        # version 충돌로 기록만 누락된 DB를 영구 not_ready로 만들지 않고,
+        # 반대로 기록만 있고 인덱스가 깨진 상태는 준비 실패로 본다.
+        store._conn.execute(
+            "SELECT retired_at, retirement_reason, replaced_by_machine_id FROM machines LIMIT 0"
+        ).fetchone()
+        if getattr(store, "_pg", False):
+            row = store._conn.execute(
+                "SELECT indexdef AS sql FROM pg_indexes"
+                " WHERE indexname='idx_machines_fingerprint_uid'"
+            ).fetchone()
+        else:
+            row = store._conn.execute(
+                "SELECT sql FROM sqlite_master"
+                " WHERE type='index' AND name='idx_machines_fingerprint_uid'"
+            ).fetchone()
+        sql = str(row["sql"] or "") if row is not None else ""
+        return "retired_at IS NULL" in sql and "fingerprint" in sql
     except Exception as e:
         logger.warning("health db_ready failed: %s", type(e).__name__)
         return False

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -305,3 +306,120 @@ def test_runtime_creator_migrates_existing_database(tmp_path: Path) -> None:
         }
     finally:
         upgraded.close()
+
+
+def _ts(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+def test_runtime_messages_get_conversation_retention_expiry(store: Store) -> None:
+    """새 runtime message는 conversation retention과 같은 기본 30일 수명을 가진다."""
+    d = store.create_agent_definition(ORG, name="retention", system_prompt="s", model="m")
+    sess = store.create_runtime_session(ORG, agent_id=d["id"])
+    msg = store.append_runtime_message(ORG, sess["id"], role="user", content="private")
+
+    assert msg["expires_at"]
+    assert _ts(msg["expires_at"]) - _ts(msg["created_at"]) == timedelta(days=30)
+
+
+def test_runtime_message_retention_days_is_configurable(tmp_path: Path) -> None:
+    store = Store(tmp_path / "custom-retention.db", runtime_message_retention_days=7)
+    try:
+        d = store.create_agent_definition(ORG, name="retention", system_prompt="s", model="m")
+        sess = store.create_runtime_session(ORG, agent_id=d["id"])
+        msg = store.append_runtime_message(ORG, sess["id"], role="user", content="private")
+        assert _ts(msg["expires_at"]) - _ts(msg["created_at"]) == timedelta(days=7)
+    finally:
+        store.close()
+
+
+def test_purge_expired_runtime_messages(store: Store) -> None:
+    """만료된 메시지는 지우고 미만료 메시지는 남긴다."""
+    d = store.create_agent_definition(ORG, name="purge", system_prompt="s", model="m")
+    sess = store.create_runtime_session(ORG, agent_id=d["id"])
+    old = store.append_runtime_message(ORG, sess["id"], role="user", content="old")
+    fresh = store.append_runtime_message(ORG, sess["id"], role="assistant", content="fresh")
+    with store.tx() as db:
+        db.execute(
+            "UPDATE runtime_messages SET expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
+            (old["id"],),
+        )
+
+    deleted = store.purge_expired_runtime_messages("2026-01-01T00:00:00+00:00")
+
+    assert deleted == 1
+    remaining = store.list_runtime_messages(ORG, sess["id"])
+    assert [row["id"] for row in remaining] == [fresh["id"]]
+
+
+def test_purge_expired_runtime_messages_protects_active_sessions(store: Store) -> None:
+    """비종단 run이 있는 세션은 실행 중 이력을 잃지 않는다."""
+    d = store.create_agent_definition(ORG, name="active", system_prompt="s", model="m")
+    sess = store.create_runtime_session(ORG, agent_id=d["id"])
+    run = store.create_runtime_run(ORG, runtime_session_id=sess["id"])
+    msg = store.append_runtime_message(
+        ORG, sess["id"], role="user", content="still needed", run_id=run["id"]
+    )
+    with store.tx() as db:
+        db.execute(
+            "UPDATE runtime_messages SET expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
+            (msg["id"],),
+        )
+
+    assert store.purge_expired_runtime_messages("2026-01-01T00:00:00+00:00") == 0
+    assert [row["id"] for row in store.list_runtime_messages(ORG, sess["id"])] == [msg["id"]]
+
+    store.update_run_projection(run["id"], status="waiting_input")
+    assert store.purge_expired_runtime_messages("2026-01-01T00:00:00+00:00") == 0
+
+    store.update_run_projection(run["id"], status="completed")
+    assert store.purge_expired_runtime_messages("2026-01-01T00:00:00+00:00") == 1
+    assert store.list_runtime_messages(ORG, sess["id"]) == []
+
+
+def test_runtime_message_retention_migrates_existing_database(tmp_path: Path) -> None:
+    """기존 runtime_messages는 created_at + 현재 retention으로 expires_at을 백필한다."""
+    path = tmp_path / "legacy-runtime-retention.db"
+    old = Store(path)
+    d = old.create_agent_definition(ORG, name="legacy", system_prompt="s", model="m")
+    sess = old.create_runtime_session(ORG, agent_id=d["id"])
+    with old.tx() as db:
+        db.execute("DELETE FROM schema_migrations WHERE name='runtime_message_retention'")
+        db.execute("DROP INDEX idx_runtime_messages_expires")
+        db.execute("ALTER TABLE runtime_messages DROP COLUMN expires_at")
+        db.execute(
+            "INSERT INTO runtime_messages(id,session_id,run_id,seq,role,content,"
+            "tool_calls,tool_call_id,compacted,created_at)"
+            " VALUES('legacy-msg',?,?,0,'user','legacy private','[]','',0,?)",
+            (sess["id"], "", "2026-01-01T00:00:00+00:00"),
+        )
+    old.close()
+
+    upgraded = Store(path, runtime_message_retention_days=7)
+    try:
+        row = upgraded._conn.execute(
+            "SELECT expires_at FROM runtime_messages WHERE id='legacy-msg'"
+        ).fetchone()
+        assert row is not None
+        assert row["expires_at"] == "2026-01-08T00:00:00+00:00"
+        assert any(m["name"] == "runtime_message_retention" for m in upgraded.schema_migrations())
+    finally:
+        upgraded.close()
+
+
+def test_worker_conversation_purge_also_purges_runtime_messages(store: Store) -> None:
+    """워커의 시간제 대화 purge가 runtime_messages retention도 함께 집행한다."""
+    from agentcenter.workers.daemon import _maybe_purge_conversations
+
+    d = store.create_agent_definition(ORG, name="worker-purge", system_prompt="s", model="m")
+    sess = store.create_runtime_session(ORG, agent_id=d["id"])
+    msg = store.append_runtime_message(ORG, sess["id"], role="user", content="expired")
+    with store.tx() as db:
+        db.execute(
+            "UPDATE runtime_messages SET expires_at='2000-01-01T00:00:00+00:00' WHERE id=?",
+            (msg["id"],),
+        )
+
+    _maybe_purge_conversations(store, {})
+
+    assert store.list_runtime_messages(ORG, sess["id"]) == []

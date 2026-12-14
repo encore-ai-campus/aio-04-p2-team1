@@ -1,12 +1,14 @@
 """Radar -> personal local install, stage 4 (personal consent) — docs/radar-install-v1.json.
 
-The owner of a machine consents to install one imported Skill version into one Skill source
-of that machine. The consent replaces administrator approval for this path only; it is not
+A member of the organization consents to install one imported Skill version into one Skill
+source of one machine in that organization. Since skill-ops-authz-v2 (2026-12-14) membership
+— not machine ownership — gates mutation: any member may consent for any machine in the
+org. The consent replaces administrator approval for this path only; it is not
 an approval ledger entry, writes no skill_evidence and never makes a version
 service_catalog_eligible. Checks (fail closed):
 
 - server switch AGENTCENTER_PERSONAL_SKILL_INSTALL (default off)
-- requester is a user session and machines.owner_user_id == requester (P1)
+- requester is a user session in the machine's organization (P1)
 - source is a reachable source of that machine and in the allowed set (R3)
 - latest scan report of the version is completed and matches content_hash + RULE_SET_VERSION;
   failed/timed_out/pending/stale -> blocked; risk high/critical/unknown -> blocked (P2)
@@ -163,12 +165,6 @@ def create_consent(
     machine = store.get_machine(str(machine_id))
     if not machine or str(machine.get("organization_id") or "") != organization_id:
         raise ConsentError(404, "not_found", "machine not found")
-    owner = str(machine.get("owner_user_id") or "")
-    if not owner:
-        raise ConsentError(409, "machine_owner_unassigned", "machine has no owner")
-    if owner != user_id:
-        raise ConsentError(403, "not_machine_owner", "only the machine owner can install")
-
     if source_id not in ALLOWED_SOURCES:
         raise ConsentError(422, "source_not_allowed", "source is not an allowed install target",
                            {"allowed": sorted(ALLOWED_SOURCES)})
@@ -256,13 +252,10 @@ def _latest_snapshot(store: Store, organization_id: str, machine_id: str) -> dic
 
 
 def _recheck(store: Store, organization_id: str, consent: dict[str, Any]) -> None:
-    """Re-derive owner, source, scan and digest against the consent (fail closed)."""
+    """Re-derive org boundary, source, scan and digest against the consent (fail closed)."""
     machine = store.get_machine(str(consent.get("machine_id") or "")) or {}
-    if (
-        str(machine.get("organization_id") or "") != organization_id
-        or str(machine.get("owner_user_id") or "") != str(consent.get("user_id") or "")
-    ):
-        raise ConsentError(403, "not_machine_owner", "machine owner changed")
+    if str(machine.get("organization_id") or "") != organization_id:
+        raise ConsentError(403, "machine_out_of_scope", "machine is outside the organization")
     state = review_state(store, organization_id, str(consent.get("asset_version_id") or ""))
     report = _check_scan(state)
     current = {
@@ -376,7 +369,7 @@ def consent_for_operation(
 ) -> dict[str, Any] | None:
     """Valid personal consent authorizing this install operation, else None (fail closed).
 
-    Bound to (user, machine, version digest) and re-derived on every call: owner, scan and
+    Bound to (user, machine, version digest) and re-derived on every call: org scope, scan and
     digest must still match; the operation must target exactly the consent's machine."""
     try:
         return _consent_for_operation(store, organization_id, op)

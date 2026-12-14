@@ -36,6 +36,8 @@ from ._common import (
 )
 from .conversation_agents import DEFAULT_MODEL as DEFAULT_CONVERSATION_MODEL
 
+_CHECKPOINT_TEXT_LIMIT = 4000
+
 
 def register(app: FastAPI, ctx: Any) -> None:
     # ---- Runs ----
@@ -273,6 +275,55 @@ def register(app: FastAPI, ctx: Any) -> None:
         ):
             return ctx.err(404, "not_found", "run not found", request)
         return dict(run)
+
+    @app.get("/api/v1/runtime/runs/{run_id}/checkpoints")
+    def list_run_checkpoints(request: Request, run_id: str) -> Any:
+        """어시스턴트 실행의 기록용 체크포인트 — 단계별 초안·검증 판정(오래된 순).
+
+        AGENTCENTER_ASSISTANT_CHECKPOINT가 켜진 동안 실행한 것만 있다. 이벤트와 같은 범위:
+        같은 조직, operator 또는 실행을 만든 본인. 대화 원문·도구 결과 전체는 내보내지 않는다."""
+        from ....runtime.assistant_graph import checkpoint_thread
+        from ....runtime.checkpoint import StoreCheckpointSaver
+
+        store = request.app.state.store
+        scope, denied = require_org(request, ctx, store, min_role="viewer")
+        if denied is not None:
+            return denied
+        assert scope is not None
+        run = store.get_run(run_id)
+        if (
+            run is None
+            or str(run.get("organization_id") or "") != scope.org_id
+            or (
+                scope.role != "operator" and str(run.get("created_by") or "") != principal_id(scope)
+            )
+        ):
+            return ctx.err(404, "not_found", "run not found", request)
+        saver = StoreCheckpointSaver(store)
+        items = []
+        for tup in saver.list({"configurable": {"thread_id": checkpoint_thread(run_id)}}):
+            values = (tup.checkpoint or {}).get("channel_values") or {}
+            final = values.get("final") if isinstance(values.get("final"), dict) else None
+            items.append(
+                {
+                    "checkpoint_id": tup.checkpoint.get("id"),
+                    "step": (tup.metadata or {}).get("step"),
+                    "source": (tup.metadata or {}).get("source"),
+                    "status": values.get("status"),
+                    "steps": values.get("steps"),
+                    "corrections": values.get("corrections"),
+                    "answer": str(values.get("answer") or "")[:_CHECKPOINT_TEXT_LIMIT],
+                    "final_answer": str((final or {}).get("answer") or "")[
+                        :_CHECKPOINT_TEXT_LIMIT
+                    ],
+                    "final_claims": (final or {}).get("claims") or [],
+                    "last_category": values.get("last_category"),
+                    "last_problem": str(values.get("last_problem") or "")[:_CHECKPOINT_TEXT_LIMIT],
+                    "error": values.get("error"),
+                }
+            )
+        items.reverse()  # saver는 최신순 — 단계 순서로 돌려준다
+        return {"run_id": run_id, "items": items}
 
     @app.get("/api/v1/runtime/runs/{run_id}/events")
     def list_run_events(request: Request, run_id: str) -> Any:

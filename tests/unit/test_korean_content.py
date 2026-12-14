@@ -318,3 +318,20 @@ def test_track_a_static_contract_reuse_still_requires_semantic_review():
         decode('{"x":NaN}')
     with pytest.raises(Violation):
         decode("{" * 9)
+
+
+def test_radar_details_read_stored_reason_list() -> None:
+    """레이더 상세 생성 기록의 저장 사유 목록도 목록으로 읽는다 — 빈 목록이 잘못된 JSON 사유로
+    바뀌지 않고, 저장된 사유는 그대로 이어진다."""
+    from agentcenter.services.korean_content import _radar_content_with_details
+
+    row = {"readme_excerpt": "", "summary_en": "", "summary_zh": "", "summary_ko": ""}
+    base = {"status": "completed", "source_text": "", "usage_ko": "", "description_ko": ""}
+    empty = _radar_content_with_details(row, {**base, "validation_reasons_json": "[]"})
+    assert "stored_validation_invalid_json" not in empty["validation_reasons"]
+    kept = _radar_content_with_details(
+        row, {**base, "validation_reasons_json": '["source_truncated"]'}
+    )
+    assert "source_truncated" in kept["validation_reasons"]
+    broken = _radar_content_with_details(row, {**base, "validation_reasons_json": "{}"})
+    assert "stored_validation_invalid_json" in broken["validation_reasons"]

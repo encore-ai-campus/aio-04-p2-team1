@@ -73,8 +73,9 @@ class Store(
 ):
     """동기 store. path가 postgres(ql):// DSN이면 PostgreSQL, 아니면 SQLite 파일."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, runtime_message_retention_days: int = 30) -> None:
         dsn = str(path)
+        self.runtime_message_retention_days = int(runtime_message_retention_days)
         self._pg = _is_pg_dsn(dsn)
         self._integrity_errors: tuple[type[Exception], ...] = (
             (psycopg.errors.IntegrityError,) if self._pg else (sqlite3.IntegrityError,)
@@ -239,6 +240,13 @@ class Store(
         )
         self._run_migration(36, "search_prewarm_extension", self._migrate_search_prewarm)
         self._run_migration(37, "skill_upstream", self._migrate_skill_upstream)
+        self._run_migration(38, "machine_retirement", self._migrate_machine_retirement)
+        self._run_migration(
+            39,
+            "runtime_message_retention",
+            self._migrate_runtime_message_retention,
+            every_boot=True,
+        )
 
     @property
     def _conn(self) -> Any:

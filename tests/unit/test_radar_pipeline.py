@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 import time
 from typing import Any
@@ -160,6 +161,39 @@ def test_pipeline_run_persists_snapshot(store: Store, settings: Settings) -> Non
     assert items[0]["summary_status"] == "ok"
     assert items[0]["taxonomy"] == "skills"
     assert "summary_en" in items[0] and items[0]["summary_en"]
+
+
+def test_publish_replacement_failure_keeps_previous_snapshot(store: Store) -> None:
+    """force 교체 중 item insert가 실패해도 이전 스냅샷/아이템이 그대로 남는다."""
+    date = "2026-12-14"
+    old_id = store.save_radar_snapshot("claude", date, {"count": 1, "marker": "old"})
+    store.add_radar_item(
+        old_id,
+        {"rank": 1, "repo_full_name": "o/old", "repo_url": "https://github.com/o/old"},
+    )
+    rank_out = {
+        "date": date,
+        "repos": [
+            {
+                "platform": "claude",
+                "full_name": "o/new",
+                "html_url": "https://github.com/o/new",
+                "rank_score": 10.0,
+                # json.dumps 실패를 유도해 신규 item 쓰기 도중 크래시를 재현한다.
+                "topics": object(),
+            }
+        ],
+    }
+
+    with pytest.raises(TypeError):
+        service._publish(store, rank_out, force=True)
+
+    snap = store.radar_snapshot("claude", date)
+    assert snap is not None
+    assert int(snap["id"]) == old_id
+    assert json.loads(str(snap["metrics_json"])) == {"count": 1, "marker": "old"}
+    items = store.radar_items(old_id)
+    assert [item["repo_full_name"] for item in items] == ["o/old"]
 
 
 def test_pipeline_cache_skips_llm_on_second_run(store: Store, settings: Settings) -> None:
@@ -325,3 +359,35 @@ def test_router_run_enqueues_job(tmp_path) -> None:
         )
         assert r2.status_code == 422
     store.close()
+
+
+def test_router_run_rate_limited_per_org(tmp_path) -> None:
+    """고비용 수동 수집 트리거는 조직당 시간당 5회까지만 받는다."""
+    store = Store(tmp_path / "api.db")
+    settings = Settings(mode="debug", db_path=tmp_path / "api.db", radar_platforms="claude")
+    app = create_app(settings=settings, store=store)
+    _org_id, sess = _operator_session(store)
+    try:
+        with TestClient(app) as c:
+            c.cookies.set(SESSION_COOKIE, sess)
+            for i in range(5):
+                r = c.post(
+                    "/api/v1/radar/run",
+                    json={"platforms": ["claude"]},
+                    headers={"Idempotency-Key": f"radar-rate-{i}"},
+                )
+                assert r.status_code == 202, r.text
+
+            limited = c.post(
+                "/api/v1/radar/run",
+                json={"platforms": ["claude"]},
+                headers={"Idempotency-Key": "radar-rate-limited"},
+            )
+
+            assert limited.status_code == 429
+            row = store._conn.execute(
+                "SELECT COUNT(*) AS n FROM jobs WHERE kind=?", (service.RADAR_JOB_KIND,)
+            ).fetchone()
+            assert int(row["n"]) == 5
+    finally:
+        store.close()

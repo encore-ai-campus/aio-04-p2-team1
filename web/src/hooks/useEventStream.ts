@@ -24,6 +24,7 @@ export interface ObservabilityEvent {
   occurred_at: string;
   received_at: string;
   receive_cursor: number;
+  machine_id?: string | null;
   session_id: string;
   run_id: string;
   resolved_session_id: string;

@@ -248,3 +248,24 @@ def test_status_tool_with_detail_evidence(question, draft, detail, expected) -> 
         question=question, draft=draft, status_tool_used=True, status_tool_bound=True,
         queried_before=False, other_evidence=True, detail_evidence=detail,
     ) is expected  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("cards", "notices"),
+    [
+        ([], [{"tool": ig.STATUS_TOOL, "status": "empty"}]),
+        ([{"kind": "install_status", "display": "processing", "consent_id": "c" * 32,
+           "planned_folder_name": "lint", "machine_id": "m", "source_id": "codex",
+           "observed_at": "2026-12-13T00:00:00+00:00"}], []),
+        ([], [{"tool": ig.STATUS_TOOL, "status": "error"}]),
+        ([], [{"tool": ig.STATUS_TOOL, "status": "not_found"}]),
+    ],
+    ids=["no_cards", "cards", "error", "not_found"],
+)  # fmt: skip
+def test_status_summary_ends_with_one_evidence_line(cards, notices) -> None:
+    """서버 작성 상태 답도 끝에 근거 줄을 한 번 붙인다(배포 #7 — 근거 없는 한 줄 답)."""
+    out = ig.summary(cards, notices, machine_names={}, other_cards=True, other_evidence=True)
+    lines = out.splitlines()
+    assert lines[-1].startswith("근거:") and lines[-1] == ig.EVIDENCE_LINE
+    assert sum(1 for line in lines if line.startswith("근거:")) == 1
+    assert ig.STATUS_TOOL in lines[-1]

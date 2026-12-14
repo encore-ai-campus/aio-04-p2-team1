@@ -47,7 +47,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from ...services.skill_registration import registration_status
-from ..deps import principal_id, require_machine_owner_or_operator, require_org
+from ..deps import principal_id, require_machine_in_org_scope, require_org
 from ..idempotency import IdempotencyGuard
 from ..pagination import parse_limit as _parse_limit
 
@@ -241,7 +241,7 @@ def register(app: FastAPI, ctx: Any) -> None:
                 request,
                 details={"field": "machine_id"},
             )
-        denied = require_machine_owner_or_operator(request, ctx, store, scope, [machine_id])
+        denied = require_machine_in_org_scope(request, ctx, store, scope, [machine_id])
         if denied is not None:
             guard.release()
             return denied
@@ -407,7 +407,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         row = store.get_skill_action(action_id)
         if row is None or str(row.get("organization_id") or "") != scope.org_id:
             return ctx.err(404, "not_found", "skill action not found", request)
-        denied = require_machine_owner_or_operator(
+        denied = require_machine_in_org_scope(
             request,
             ctx,
             store,

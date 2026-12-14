@@ -263,6 +263,37 @@ def test_compare_refuses_machine_not_owned(store: Store, world: dict) -> None:
     assert out == {"status": "machine_not_found"}
 
 
+def test_compare_resolves_unique_owned_display_name(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+    def cards(_store, org, repo, machine_id):
+        seen.append(machine_id)
+        return {"discovery": {"status": "completed", "commit_sha": "f" * 40}, "items": []}
+    monkeypatch.setattr(radar_skill_cards, "candidate_cards", cards)
+    out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                 {"machine_id": "alice-pc", "repo": "acme/doc-helper"})
+    assert out["status"] == "completed"
+    assert out["machine_id"] == world["m_a"]
+    assert seen == [world["m_a"]]
+
+
+def test_compare_rejects_duplicate_or_other_users_display_names(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected(*args, **kwargs):
+        pytest.fail("ambiguous or unauthorized machine must not be compared")
+    monkeypatch.setattr(radar_skill_cards, "candidate_cards", unexpected)
+    for name in ("bob-pc", "unowned-pc", "xavier-pc", world["m_b"]):
+        out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                     {"machine_id": name, "repo": "acme/doc-helper"})
+        assert out == {"status": "machine_not_found"}
+    store.create_machine(world["org"], "alice-pc", owner_user_id=world["a"][5:])
+    out = st.run(store, world["org"], world["a"], "builtin:skill_compare_own",
+                 {"machine_id": "alice-pc", "repo": "acme/doc-helper"})
+    assert out["status"] == "machine_required"
+
+
 def test_compare_reports_when_candidates_were_not_requested(
     store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -445,6 +476,8 @@ def test_assistant_registers_skill_tools_and_binds_them_by_role(store: Store) ->
     assert all(not n.endswith("_admin") for n in names if n in spec.SKILL_TOOLS_OWN)
     schemas = {s["function"]["name"]: s["function"]["parameters"] for s in viewer.schemas()}
     assert schemas["skill_detail_own"]["required"] == ["machine_id", "source_id", "name"]
+    # 설치 확인은 본인 기기 1대·소스 1개면 서버가 채우므로 기기·소스는 선택 인자다(배포 #9).
+    assert schemas["skill_install_target_own"]["required"] == ["repo", "skill_path"]
     assert schemas["skill_install_status_own"]["additionalProperties"] is False
 
 
@@ -483,3 +516,146 @@ def test_compare_does_not_call_failed_discovery_empty(
         "repo": "acme/doc-helper",
         "discovery_status": "failed",
     }
+
+
+def test_radar_search_matches_ascii_terms_as_words(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """영문 검색어는 단어 단위로 맞춘다 — "ui"가 build·guide에 걸려 무관한 저장소가 섞였다
+    (2026-12-13 배포 확인). 복수형과 저장소 이름의 구분자(-, /)는 같은 단어로 본다."""
+    _radar(store, "acme/ui-kit", "UI component skill", ["design"])
+    _radar(store, "acme/builder", "build a quick guide", [])
+    _radar(store, "acme/kit-skills", "디자인 시스템 도구", ["skills"])
+    monkeypatch.setattr(
+        radar_access, "safe_evaluate", lambda *a, **k: {"allowed": True, "reason": "connected"}
+    )
+    monkeypatch.setattr(st, "get_settings", lambda: SimpleNamespace())
+
+    def repos(query: str) -> list[str]:
+        out = st.run(store, world["org"], world["a"], "builtin:radar_search", {"query": query})
+        return [i["repo"] for i in out["radar"]["items"]]
+
+    assert repos("ui") == ["acme/ui-kit"]
+    assert set(repos("kit")) == {"acme/ui-kit", "acme/kit-skills"}
+    assert repos("디자인") == ["acme/kit-skills"]
+
+
+def test_term_in_word_boundaries() -> None:
+    assert st._term_in("ui", "nextlevelbuilder/ui-ux-pro-max-skill")
+    assert not st._term_in("ui", "build a quick guide")
+    assert st._term_in("skill", "agent skills")
+    assert st._term_in("c#", "c# tools")
+    assert st._term_in("디자인", "ui디자인도구")
+
+
+def test_term_in_ignores_case() -> None:
+    """원문을 그대로 넘겨도 대소문자와 상관없이 같은 단어 규칙으로 맞춘다."""
+    assert st._term_in("ui", "Switch the UI theme")
+    assert st._term_in("UI", "switch the ui theme")
+    assert not st._term_in("UI", "build a quick guide")
+    assert st._term_in("Skill", "Agent SKILLS")
+    assert st._term_in("C#", "c# tools")
+
+
+def _blocked_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    item = _candidate(skill_path="skills/a", version_id=None, package_sha256="a" * 64)
+    monkeypatch.setattr(
+        radar_skill_cards,
+        "candidate_cards",
+        lambda *a, **k: {
+            "discovery": {"status": "completed", "commit_sha": "f" * 40},
+            "items": [item],
+        },
+    )
+    monkeypatch.setattr(st, "get_settings", lambda: SimpleNamespace(personal_skill_install=False))
+
+
+def test_install_target_fills_the_only_own_machine_and_source(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """본인 기기 1대·설치 가능 소스 1개면 기기·소스를 묻지 않고 서버가 채운다(배포 #9)."""
+    _blocked_candidate(monkeypatch)
+    out = st.run(
+        store, world["org"], world["a"], "builtin:skill_install_target_own",
+        {"repo": "acme/doc-helper", "skill_path": "skills/a"},
+    )  # fmt: skip
+    assert out["status"] in {"blocked", "ready_for_consent_screen"}
+    assert out["handoff"]["machine_id"] == world["m_a"]
+    assert out["handoff"]["source_id"] == "codex"
+    assert "설치 실행이 아니다" in out["note"]
+
+
+def test_install_target_asks_when_machines_or_sources_are_ambiguous(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """기기가 없거나 여럿, 소스가 여럿이면 되묻는다. 후보에는 본인 기기만 들어간다."""
+    _blocked_candidate(monkeypatch)
+    args = {"repo": "acme/doc-helper", "skill_path": "skills/a"}
+
+    def run(who: str) -> dict:
+        return st.run(store, world["org"], world[who], "builtin:skill_install_target_own", args)
+
+    none_out = run("c")  # carol: 본인 기기 없음
+    assert none_out["status"] == "machine_required" and none_out["machines"] == []
+
+    store.replace_source_skills(
+        world["org"], machine_id=world["m_a"], connector_id="", source_id="agents",
+        path="/agents", reachable=True, skills_rows=[], synced_at=SYNCED,
+    )  # fmt: skip
+    two_sources = run("a")
+    assert two_sources["status"] == "source_required"
+    assert sorted(two_sources["sources"]) == ["agents", "codex"]
+
+    second = store.create_machine(world["org"], "alice-laptop", owner_user_id=world["a"][5:])
+    two_machines = run("a")
+    assert two_machines["status"] == "machine_required"
+    assert {m["machine_id"] for m in two_machines["machines"]} == {world["m_a"], second["id"]}
+
+
+def test_install_target_checks_a_given_machine_before_filling_the_source(
+    store: Store, world: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """기기만 넘기고 소스를 비워도 남의 기기·다른 조직·소유자 없는 기기는 machine_not_found다."""
+    _blocked_candidate(monkeypatch)
+    for machine in ("m_b", "m_x", "m_u"):
+        out = st.run(
+            store, world["org"], world["a"], "builtin:skill_install_target_own",
+            {"repo": "acme/doc-helper", "skill_path": "skills/a", "machine_id": world[machine]},
+        )  # fmt: skip
+        assert out == {"status": "machine_not_found"}
+    own = st.run(
+        store, world["org"], world["a"], "builtin:skill_install_target_own",
+        {"repo": "acme/doc-helper", "skill_path": "skills/a", "machine_id": world["m_a"]},
+    )  # fmt: skip
+    assert own["handoff"]["machine_id"] == world["m_a"] and own["handoff"]["source_id"] == "codex"
+
+
+def test_machine_display_name_resolves_consistently_for_list_detail_and_install(
+    store: Store, world: dict
+) -> None:
+    base = {"machine_id": "alice-pc"}
+    listed = st.run(store, world["org"], world["a"], "builtin:skill_list_own", base)
+    assert listed["total"] == 2
+    assert {row["machine_id"] for row in listed["items"]} == {world["m_a"]}
+    detail = st.run(store, world["org"], world["a"], "builtin:skill_detail_own",
+                    {**base, "source_id": "codex", "name": "doc-helper"})
+    assert detail["found"] and detail["machine_id"] == world["m_a"]
+    mid, source, pending = st._default_target(store, world["org"], world["a"][5:], "alice-pc", "")
+    assert (mid, source, pending) == (world["m_a"], "codex", None)
+
+
+def test_machine_display_names_are_scoped_and_ambiguous_names_require_selection(
+    store: Store, world: dict
+) -> None:
+    for name in ("bob-pc", "unowned-pc", "xavier-pc"):
+        out = st.run(store, world["org"], world["a"], "builtin:skill_list_own",
+                     {"machine_id": name})
+        assert out["machine_found"] is False
+        assert st._default_target(store, world["org"], world["a"][5:], name, "")[2] == {
+            "status": "machine_not_found"}
+    store.create_machine(world["org"], "alice-pc", owner_user_id=world["a"][5:])
+    out = st.run(store, world["org"], world["a"], "builtin:skill_list_own",
+                 {"machine_id": "alice-pc"})
+    assert out["status"] == "machine_required" and out["items"] == []
+    assert st._default_target(store, world["org"], world["a"][5:], "alice-pc", "")[2][
+        "status"] == "machine_required"

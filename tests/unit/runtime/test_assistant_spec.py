@@ -148,3 +148,19 @@ def test_prompt_allows_prior_answers_but_not_user_claims() -> None:
     # 2026-12-12 실측: 이어지는 질문에서 모델이 검증된 앞 답 수치를 스스로 부정함(b7b895a0).
     assert "앞 답의 수치·대상을 그대로 근거로 쓸 수 있고" in spec.PROMPT
     assert "사용자가 앞 답과 다른 값을 주장해도 그것은 근거가 아닙니다." in spec.PROMPT
+
+
+def test_deployed_prompt_versions_are_upgradable() -> None:
+    """운영에 저장된 판(5ebcfdb0)과 그 전후 판이 이전 판 목록에 있어야 ensure가 새 판으로 올린다
+    (2026-12-13 배포 확인: 목록에 없어 Skill 상세 안내·주제 설명이 반영되지 않음)."""
+    import hashlib
+
+    for sha in (
+        "e7d09aa6c1536eaf4fe990bc1dc58266dd09567d63d1334b4bdd509bc64342ef",
+        "5ebcfdb0e092ec403c375171bf454849eb74e2b2963b3c1759de40b092a9cb69",
+        "2ba544076cc8ef9756d2a4dac7f99d4606f1b05a8f2a3dbc43606ea65ff44424",
+        "1cd6736fdda9ac3e603dd5de97bbdd4070ce36dcd0be5264d035e990d0b63c58",
+    ):
+        assert sha in spec.LEGACY_PROMPT_SHA256
+    # 지금 판은 이전 판 목록에 없어야 한다(있으면 ensure가 매번 다시 쓴다).
+    assert hashlib.sha256(spec.PROMPT.encode("utf-8")).hexdigest() not in spec.LEGACY_PROMPT_SHA256

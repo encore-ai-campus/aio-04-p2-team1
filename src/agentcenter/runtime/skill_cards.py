@@ -51,7 +51,7 @@ INSTALL_STATE_TEXT = {
 }
 # 도구가 "정상 결과가 아님"을 알리는 status 값 — 빈 정상 결과와 구분해 notices로 전한다.
 _NOTICE_STATUSES = frozenset({
-    "collector_required", "machine_not_found", "candidates_not_requested",
+    "collector_required", "machine_not_found", "machine_required", "candidates_not_requested",
     "candidates_not_ready", "candidate_not_found",
 })  # fmt: skip
 
@@ -154,6 +154,7 @@ def _catalog(item: dict[str, Any]) -> dict[str, Any]:
         "asset_id": _s(item.get("asset_id"), 128),
         "version_id": _s(item.get("version_id"), 128),
         "source_ref": _s(item.get("source_ref"), 200),
+        "repo": _s(item.get("repo"), 200),
         "match": {"method": "keyword_bm25f", "rank": item.get("keyword_rank")},
         "install_ready": False,
         "navigation": None,
@@ -298,14 +299,14 @@ def collect(tool: str, result: Any) -> tuple[list[dict[str, Any]], list[dict[str
         cards = [_own_skill(i, detail=False) for i in result.get("items") or []]
         if result.get("machine_found") is False:
             notices.append({"tool": tool, "status": "machine_not_found", "reason": None})
-        elif not cards:
+        elif not cards and status != "machine_required":
             notices.append({"tool": tool, "status": "empty", "reason": None})
         if (result.get("total") or 0) > len(cards):
             notices.append({"tool": tool, "status": "truncated", "reason": None})
     elif tool == "skill_detail_own":
         if result.get("found"):
             cards = [_own_skill(result, detail=True)]
-        else:
+        elif status != "machine_required":
             notices.append(
                 {"tool": tool, "status": "not_found", "reason": _s(result.get("reason"), 64)}
             )
@@ -338,6 +339,21 @@ def collect(tool: str, result: Any) -> tuple[list[dict[str, Any]], list[dict[str
             if not cards:
                 notices.append({"tool": tool, "status": "empty", "reason": None})
     return cards, notices
+
+
+def server_answer_notices(answer: str) -> list[str]:
+    """Keep server-written non-list lines; new notices need no client-side string list."""
+    lines: list[str] = []
+    for line in answer.splitlines():
+        text = line.strip()
+        if not text or re.match(r"^(?:[-*]\s+|\d+[.)]\s+)", text):
+            continue
+        if re.match(r"^(?:#{1,3}\s*|\*\*)?근거(?:\*\*)?(?:\s*:|\s*$)", text):
+            break
+        lines.append(text)
+        if len(lines) == 30:
+            break
+    return lines
 
 
 class CardCollector:
@@ -375,7 +391,10 @@ class CardCollector:
         if notice not in self.notices and len(self.notices) < MAX_NOTICES:
             self.notices.append(notice)
 
-    def envelope(self, run_id: str, *, attach: bool, withheld_reason: str = "") -> dict[str, Any]:
+    def envelope(
+        self, run_id: str, *, attach: bool, withheld_reason: str = "",
+        answer_notices: list[str] | None = None,
+    ) -> dict[str, Any]:
         cards = list(self.cards.values()) if attach else []
         status = "attached" if cards else ("empty" if attach else "withheld")
         return {
@@ -388,6 +407,8 @@ class CardCollector:
             "observed_at": _now(),
             "cards": cards,
             "notices": self.notices if attach else [],
+            **({"answer_notices": answer_notices if attach else []}
+               if answer_notices is not None else {}),
             "truncated": self.truncated if attach else False,
             "limits": {"max_cards": MAX_CARDS, "max_notices": MAX_NOTICES},
             "redacted_count": 0,
@@ -431,7 +452,7 @@ def with_machine_name(
 
 def _withheld(base: dict[str, Any], reason: str) -> dict[str, Any]:
     return {**base, "status": "withheld", "withheld_reason": reason, "cards": [], "notices": [],
-            "redacted_count": len(base.get("cards") or [])}  # fmt: skip
+            "answer_notices": [], "redacted_count": len(base.get("cards") or [])}  # fmt: skip
 
 
 def revalidate(
@@ -470,6 +491,9 @@ def revalidate(
                 else:
                     current = "present"
                 card = {**card, "current_state": current}
+                if current == "present" and "enabled" in card:
+                    # 조작 단추가 쓰는 값 — 답변 시점이 아니라 지금 인벤토리를 준다.
+                    card["enabled"] = bool(row.get("enabled"))
         elif kind == "candidate_comparison":
             machine_id = str((card.get("local_target") or {}).get("machine_id") or "")
             allow = own(machine_id)

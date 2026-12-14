@@ -36,7 +36,7 @@ from ..redaction import REDACTED, redact_secrets
 from ..store.db import Store
 from ..workers.jobs import is_final_attempt, register_handler
 from . import korean_content
-from .korean_contract import Violation, decode
+from .korean_contract import Violation, decode_list
 from .readme_analysis import _as_dict, _untrusted
 from .rules import ScannedText, run_static_rules
 from .skill_inspection import inspection_view
@@ -186,10 +186,9 @@ def _cap_bytes(text: str, limit: int) -> tuple[str, bool]:
 
 def _loads_list(raw: Any) -> list[Any]:
     try:
-        value = decode(str(raw or "[]"))
+        return decode_list(str(raw or "[]"))
     except (Violation, UnicodeError):
         return ["stored_validation_invalid_json"]
-    return value if isinstance(value, list) else []
 
 
 # ---------------------------------------------------------------- generator

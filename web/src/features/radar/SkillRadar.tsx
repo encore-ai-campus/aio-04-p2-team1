@@ -284,7 +284,7 @@ export function ConnectedSkillRadar() {
               </select>
             </label>
             {targets.length > 0 && (
-              <label className="radar-field radar-field-machine">
+              <label className="radar-field radar-field-machine" hidden>
                 <span>{t("radar.machine")}</span>
                 <select value={machineId} onChange={(e) => setMachineId(e.target.value)} aria-label={t("radar.machineAria")}>
                   {targets.map((tg) => (

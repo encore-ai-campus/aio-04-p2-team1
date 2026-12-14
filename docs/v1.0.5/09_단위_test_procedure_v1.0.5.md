@@ -30,8 +30,8 @@ editable 설치가 `agentcenter`를 import하지 못한다(2026-12-03 재현). �
 5. 결과 해석: `N passed` 외에 `failed`/`error`/`skipped`를 구분한다. skip은 미검증으로 별도 기록한다.
 6. 실패 시 `-x --tb=short`로 첫 실패만 재현하고, fixture는 `tests/conftest.py`의 독립 상태를 사용한다.
 7. 정리: 테스트는 임시 SQLite·tmp_path만 사용하며 실제 머신·외부 서비스를 변경하지 않는다.
-   수집기 테스트는 `connector/`의 스캔 함수를 tmp 디렉터리 fixture로 실행하며
-   실제 `~/.claude`·`~/.codex` 등 사용자 홈을 읽지 않는다.
+   수집기 테스트는 Rust `v2/collector/`의 인라인 테스트(`cd v2/collector && cargo test --workspace`)로
+   tmp 디렉터리 fixture에서 `scan_*`를 실행하며 실제 `~/.claude`·`~/.codex` 등 사용자 홈을 읽지 않는다.
 
 ## 3. 케이스별 수행·관찰 절차
 
@@ -88,10 +88,9 @@ H1·규칙R1 scan 결과가 H2 자산·다른 규칙 요구에 재사용되지 �
 
 ### UT-016 허용 출처·SSRF → `tests/unit/test_fetcher_ssrf.py` — 통과
 비허용 스킴·사설/metadata 목적지·자격증명 포함 URL·redirect chain이 차단됨을 확인한다.
-v1.0.3 추가(커넥터 측): `connector/collector_common.py`의 `_NoRedirect` opener가
-3xx를 오류로 처리해 Bearer token이 다른 호스트로 새지 않음을,
-`MAX_RESPONSE_BYTES`(4MiB) 초과 응답이 잘림/파싱 실패로 수렴함을
-수집기 단위 테스트로 확인한다.
+수집기 측: Rust `crates/ac-net`이 리디렉션을 따르지 않아 Bearer credential이 다른 호스트로
+새지 않음을, `MAX_RESPONSE_BYTES`(4MiB) 초과 응답이 전체 버퍼링 전에 거부됨을
+`ac-net` 인라인 테스트로 확인한다.
 
 ### UT-017 승인 해시 결합 → `tests/unit/test_approval_binding.py`, `test_writegrants.py` — 통과
 승인 후 plan/config hash 변경 시 approval invalidated·쓰기 불가를 확인한다.
@@ -126,8 +125,8 @@ fake clock으로 89/90/299/300초 경계의 online/stale/offline 전이와 run �
 
 ### UT-026 이벤트 중복 → `tests/unit/test_observability_fixes.py` — 통과
 동일 connector_id/event_id의 중복 반영 방지와 커넥터별 고유 범위를 확인한다(배치 수준은 IT-017).
-수집기 측은 결정적 `_event_id`(내용 태그 포함 sha1)로 동일 내용 재전송이 duplicate로 수렴함을
-`test_*_collector.py`가 검증한다.
+수집기 측은 결정적 이벤트 id(`v2/collector/crates/ac-core/src/event.rs::event_id`, 내용 태그 포함 sha1)로
+동일 내용 재전송이 duplicate로 수렴하며, 골든 테스트 `event_id_matches_python_golden`이 id 형식을 고정한다.
 
 ### UT-027 이벤트 역순·종료 → `tests/unit/test_run_projection.py` — 통과
 seq 역순·지연 이벤트·epoch 변경에서 종료 상태 불변과 이력 보존을 확인한다.
@@ -141,8 +140,8 @@ receive_cursor 단조성과 보존 경계 밖 Last-Event-ID의 410 resync 지시
 ### UT-030 비밀 최소화 → `tests/unit/test_ops_secrets.py` — 통과
 시크릿 파일 참조·마스킹·예외 경로의 비밀 미포함을 확인한다(canary 종단 확인은 IT-021).
 v1.0.3 추가 확인 지점: `services/audit.py::sanitize_details`의 재귀 마스킹과
-`connector/collector_common.py::_redact_secrets`(PEM·Bearer·JWT·토큰 접두사·
-`NAME=value`)가 관측 payload 발행 전 단일 지점에서 적용됨을 수집기 테스트가 검증한다.
+Rust 수집기 `crates/ac-sources/src/claude.rs::redact_secrets`(PEM·Bearer·JWT·토큰 접두사·
+`NAME=value`)가 관측 payload 발행 전에 적용됨을 수집기 인라인 테스트가 검증한다.
 
 ### UT-031 파생 후보 수정 → `tests/unit/test_spec004_review_fixes.py` — 통과
 merge proposal PATCH가 revision+1·draft 복귀·승인 무효화를 만들고 원본을 보존함을 확인한다.
@@ -157,12 +156,6 @@ merge proposal PATCH가 revision+1·draft 복귀·승인 무효화를 만들고 
 
 | 파일 | 검증 요약 |
 |---|---|
-| `tests/unit/test_claude_code_collector.py` | Claude Code transcript 스캔→이벤트 변환, 세션 수명주기·상태 매핑 |
-| `tests/unit/test_codex_collector.py` | Codex rollout(jsonl/zst)+codex.db 스레드 카탈로그 스캔, ChatGPT 스레드 귀속 |
-| `tests/unit/test_devin_collector.py` | Devin ATIF transcript+session_locks+sessions.db 스캔, 재개형 세션 상태 |
-| `tests/unit/test_gemini_collector.py` | Gemini/Antigravity 대화 db+presence lock 스캔, protobuf best-effort degrade |
-| `tests/unit/test_local_agent_collector.py` | 호스트 하트비트·프로세스 스캔(comm만)·usage 미emit 이중계산 방지·인스턴스 락 |
-| `tests/unit/test_devin_adapter.py` | `connector/adapters/devin.py` 어댑터 계약 |
 | `tests/architecture/test_layering.py` | store/services/workers→상위 계층 역참조 금지 (spec 008 FR-002) |
 
 ## 4. 종료·기록·재검증

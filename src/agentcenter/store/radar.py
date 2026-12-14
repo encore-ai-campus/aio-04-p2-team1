@@ -42,6 +42,46 @@ class RadarStoreMixin:
             # 경합 삭제 등으로 행이 없으면 row가 None — int(None["id"]) TypeError 방지
             return int(row["id"]) if row is not None else 0
 
+    def replace_radar_snapshot(
+        self,
+        platform: str,
+        date_str: str,
+        metrics: dict[str, Any],
+        items: list[dict[str, Any]],
+    ) -> int:
+        """당일 스냅샷의 metrics/items를 한 트랜잭션으로 교체한다.
+
+        스냅샷 행은 유지하고 item만 지워 다시 쓴다 — 읽기 경로는 커밋 전
+        이전 내용 또는 커밋 후 새 내용만 보므로 delete-then-insert의 빈
+        창이 없다."""
+        now = _iso(_now())
+        with self.tx(immediate=True) as c:
+            cur = c.execute(
+                "INSERT OR IGNORE INTO radar_snapshots"
+                "(platform,collected_date,metrics_json,created_at)"
+                " VALUES(?,?,?,?) RETURNING id",
+                (platform, date_str, json.dumps(metrics), now),
+            )
+            row = cur.fetchone()
+            if row:
+                snapshot_id = int(row["id"] if isinstance(row, dict) else row[0])
+            else:
+                row = c.execute(
+                    "SELECT id FROM radar_snapshots WHERE platform=? AND collected_date=?",
+                    (platform, date_str),
+                ).fetchone()
+                if row is None:
+                    raise RuntimeError("radar snapshot upsert failed")
+                snapshot_id = int(row["id"])
+                c.execute(
+                    "UPDATE radar_snapshots SET metrics_json=?, created_at=? WHERE id=?",
+                    (json.dumps(metrics), now, snapshot_id),
+                )
+            c.execute("DELETE FROM radar_items WHERE snapshot_id=?", (snapshot_id,))
+            for item in items:
+                self.add_radar_item(snapshot_id, item)
+        return snapshot_id
+
     def delete_radar_snapshot(self, snapshot_id: int) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM radar_items WHERE snapshot_id=?", (snapshot_id,))

@@ -244,7 +244,7 @@ class SkillActionsStoreMixin:
             " c.revoked_at AS revoked_at, c.last_seen_at AS last_seen_at"
             " FROM machines m LEFT JOIN connectors c"
             " ON c.machine_id=m.id AND c.organization_id=m.organization_id"
-            " WHERE m.organization_id=?"
+            " WHERE m.organization_id=? AND m.retired_at IS NULL"
             " ORDER BY c.created_at DESC, c.id DESC",
             (organization_id,),
         ).fetchall()

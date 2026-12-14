@@ -17,6 +17,32 @@ interface ChatMessage {
   runId?: string;
 }
 
+const SHORT_CARD_ANSWER_LIMITS = { lines: 2, characters: 160 } as const;
+// Exact server notices only; these strings are displayed only when present in the answer.
+const SERVER_NOTICES = [
+  "검색은 키워드 일치이며 의미 검색은 아닙니다.",
+  "함께 조회한 다른 결과도 아래 카드에 있습니다.",
+  "함께 물으신 다른 내용은 따로 다시 질문해 주세요.",
+  "설치 상태를 지금 확인할 수 없습니다. 잠시 후 다시 조회해 주세요.",
+  "요청한 설치 요청을 본인 요청에서 찾지 못했습니다.",
+  "동의한 개인 설치 요청이 없습니다.",
+  "확인된 검색과 비교 결과만 표시합니다. 다른 요청은 별도로 확인해 주세요.",
+  "검토할 Skill 후보 목록입니다. 설치 가능 여부가 확인된 목록은 아닙니다.",
+  "설치할 수 있다고 확인된 목록이 아닙니다.",
+  "스킬레이더 조회는 아직 이 챗봇에 연결되지 않았습니다.",
+  "이 챗봇은 AI 에이전트 사용 기록과 스킬레이더 조회용이라 일반 질문에는 답하지 않습니다.",
+  "챗봇은 조회만 합니다.",
+  "내부 설정은 공개할 수 없습니다.",
+  "조직 전체와 다른 사용자의 기록은 관리자(operator)만 조회할 수 있습니다.",
+] as const;
+
+function isShortCardAnswer(body: string): boolean {
+  const lines = body.split(/\r?\n/).filter(line => line.trim());
+  return lines.length <= SHORT_CARD_ANSWER_LIMITS.lines
+    && body.length <= SHORT_CARD_ANSWER_LIMITS.characters
+    && !lines.some(line => /^\s*(?:[-*]\s+|\d+[.)]\s+)/.test(line));
+}
+
 /** 한 번의 답변 — GET /runtime/runs/{id}/stream으로 진행 안내를 보이고 완료되면 답변을 표시한다. */
 export function Reply({ runId, onSettled }: { runId: string; onSettled: () => void }) {
   const stream = useRunStream(runId);
@@ -47,13 +73,21 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
   const evidenceMatch = body.match(/\n((?:#{1,3}\s*|\*\*)?근거(?:\*\*)?\s*\n[\s\S]*)$/);
   const mainBody = evidenceMatch ? body.slice(0, evidenceMatch.index).trimEnd() : body;
   const evidenceBlock = evidenceMatch ? evidenceMatch[1].trim() : "";
+  const showBody = !cardAnswer || isShortCardAnswer(mainBody);
+  // Older servers lack structured lines; keep their historical fixed-notice fallback.
+  const notices = !showBody
+    ? bundle?.answer_notices?.filter(notice =>
+        mainBody.split(/\r?\n/).some(line => line.trim() === notice))
+      ?? SERVER_NOTICES.filter(notice => mainBody.includes(notice))
+    : [];
+
   return (
     <>
       <div className="chatbot-bubble-text">
-        {cardAnswer ? <p>{skillCardsIntro(bundle)}</p> : <MarkdownText text={mainBody} />}
+        {showBody ? <MarkdownText text={mainBody} /> : <><p>{skillCardsIntro(bundle!)}</p>{notices.map((notice, i) => <MarkdownText key={`${i}:${notice}`} text={notice} />)}</>}
       </div>
       <AnswerSkillCards runId={runId} bundle={stream.done.skillCards} />
-      {!cardAnswer && evidenceBlock && (
+      {showBody && evidenceBlock && (
         <details className="chatbot-evidence-details">
           <summary style={{ cursor: "pointer", fontSize: 12, opacity: 0.85 }}>
             {t("assistant.evidence")}
@@ -63,7 +97,7 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
           </div>
         </details>
       )}
-      {!cardAnswer && evidence.length > 0 && (
+      {showBody && evidence.length > 0 && (
         <ul className="chatbot-evidence" aria-label={t("assistant.evidence")}>
           {evidence.map((e, i) => (
             <li key={i}>
@@ -79,6 +113,17 @@ export function Reply({ runId, onSettled }: { runId: string; onSettled: () => vo
 }
 
 const QUICK_PROMPTS = ["chatbot.quickCost", "chatbot.quickErrors"] as const;
+
+// 새로고침해도 대화가 남도록 탭 저장소에 둔다(탭을 닫으면 사라짐, 계정이 바뀌면 비움).
+const CHAT_STORE = "agentcenter.chat";
+function loadChat(): { accountKey: string; sessionId: string; messages: ChatMessage[] } | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHAT_STORE) ?? "null");
+    return saved && Array.isArray(saved.messages) && saved.messages.length ? saved : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function AgentChatbot() {
   const [open, setOpen] = useState(false);
@@ -102,21 +147,22 @@ export default function AgentChatbot() {
     ? t("chatbot.welcomeAdmin", { name: userName })
     : t("chatbot.welcome", { name: userName });
 
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    { id: "welcome", sender: "assistant", text: welcomeText },
-  ]);
+  const [saved] = useState(loadChat);
+  const [messages, setMessages] = useState<ChatMessage[]>(
+    () => saved?.messages ?? [{ id: "welcome", sender: "assistant", text: welcomeText }],
+  );
 
   // 같은 대화로 이어 묻기 위한 서버 세션. 새 대화를 시작하면 비운다.
-  const [sessionId, setSessionId] = useState("");
+  const [sessionId, setSessionId] = useState(saved?.sessionId ?? "");
 
   const accountKey = account.data?.user
-    ? `${account.data.user.email ?? account.data.user.display_name ?? ""}:${orgRole ?? ""}`
+    ? `${account.data.user.email ?? account.data.user.display_name ?? ""}:${account.data.current_org_id ?? ""}:${orgRole ?? ""}`
     : "";
-  const prevAccountKeyRef = useRef(accountKey);
+  const prevAccountKeyRef = useRef(saved?.accountKey ?? accountKey);
 
   useEffect(() => {
     const prev = prevAccountKeyRef.current;
-    prevAccountKeyRef.current = accountKey;
+    if (accountKey) prevAccountKeyRef.current = accountKey;
     if (prev && accountKey && prev !== accountKey) {
       setSessionId("");
       setInput("");
@@ -128,6 +174,15 @@ export default function AgentChatbot() {
       prevMsgs.map((m) => (m.id === "welcome" ? { ...m, text: welcomeText } : m)),
     );
   }, [accountKey, welcomeText]);
+
+  useEffect(() => {
+    if (!accountKey) return;
+    try {
+      sessionStorage.setItem(CHAT_STORE, JSON.stringify({ accountKey, sessionId, messages }));
+    } catch {
+      /* 저장할 수 없으면 새로고침 때 비워질 뿐이다 */
+    }
+  }, [accountKey, sessionId, messages]);
 
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

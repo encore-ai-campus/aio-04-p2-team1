@@ -5,22 +5,31 @@
 | 문서 버전 | 1.0.5 |
 | 기준일 | 2026-12-11 |
 | 제품 | agentcenter |
-| 문서 상태 | AS-BUILT — 대상 UI(`web/`)는 11개 뷰로 확장됐으나 브라우저 자동화 테스트 미구축 |
-| 테스트 상태 | UI-001~UI-020 전부 **미실행**. `web/`에는 vitest 러너가 있으나 `features/*/model.test.ts` 순수 로직 346건만 커버 — 컴포넌트 렌더링·네트워크·SSE 브라우저 검증은 없다. e2e runner·`tests/ui/` 디렉터리 없음 |
+| 문서 상태 | AS-BUILT — 대상 UI(`web/`)는 9개 실제 뷰이나 브라우저 자동화 테스트 미구축 |
+| 테스트 상태 | UI-001~UI-020 전부 **미실행**. `web/`의 vitest는 **591건(63 파일)**이며 model 순수 로직뿐 아니라 여러 component/page의 **server-rendered static markup** 테스트를 포함한다. 그러나 실제 브라우저 DOM 상호작용·네트워크·SSE 검증은 없고 e2e runner·`tests/ui/` 디렉터리도 없음 |
 
 ## 1. 범위와 판정
 
-대상은 `web/`의 React+TypeScript SPA(Vite)다. v1.0.1 대비 화면이 대폭 확장됐다 —
-사이드바 4그룹(관제센터 / 실행 관측·실행 내역·세션·실행 분석 / 운영 관리·
-변경 운영·인프라·활동 로그 / 자산·분석·토큰 사용량·스킬 매니저·Skill Radar)과
-헤더 EN/KO 언어 토글(`i18n/` 모듈, localStorage `agentcenter-lang`)이 추가됐다(18 문서 참조).
+대상은 `web/`의 React+TypeScript SPA(Vite)다. 현재 `App.tsx`의 실제 뷰는 9개다 —
+관제센터, 세션/실행 내역(`#sessions`·`#runs` 모드), 런타임, 실행 분석, 인프라,
+활동 로그, 토큰 사용량, 스킬 매니저, Skill Radar. 사이드바는 관제센터 /
+실행 관측(세션·런타임·실행 분석) / 운영 관리(인프라·활동 로그) /
+자산·분석(토큰 사용량·스킬 매니저·Skill Radar) 4그룹이고 헤더 EN/KO 언어 토글
+(`i18n/` 모듈, localStorage `agentcenter-lang`)이 있다(18 문서 참조).
+`#device`는 인프라 별칭이고 `#ops`·`#approvals`는 별도 뷰가 아니라 대시보드로 fallback한다.
 
 v1.0.3에서 `web`에 vitest가 도입돼 `features/*/model.test.ts` 12개 파일 269건이
-표시 포맷·집계·분류의 순수 로직을 검증한다(`cd web && npm test`). 그러나
-Playwright/Cypress 등 브라우저 자동화 러너와 e2e 테스트 코드는 없어
-아래 UI-001~UI-020은 전부 **미실행**이다. vitest model 통과를 브라우저 자동화 통과로
-집계하지 않는다. 아래 기대결과는 합격 기준이며 실제 관찰 결과가 아니다.
+표시 포맷·집계·분류의 순수 로직을 검증하기 시작했다(`cd web && npm test`).
+현재는 **591건(63 파일)**이며 model 외에도 component/page를 `renderToStaticMarkup` 등으로
+검사하는 테스트가 있다. 그래도 Playwright/Cypress 등 실제 브라우저 자동화 러너와
+e2e 테스트 코드는 없어 아래 UI-001~UI-020은 전부 **미실행**이다. vitest 통과를
+브라우저 자동화 통과로 집계하지 않는다. 아래 기대결과는 합격 기준이며 실제 관찰 결과가 아니다.
 수동 확인이나 코드 리뷰를 자동화 통과로 집계하지 않는다.
+
+주의: 여러 케이스는 아직 라우트가 연결되지 않은 변경 운영(`#ops`), 제거된 승인 센터,
+존재하지 않는 MCP 상세/diff/머신 철회/수동 에이전트 수정 화면을 전제로 한다.
+현재 UI에서 실행할 수 없는 부분은 성공·실패가 아니라 **blocked/미적용**으로 기록하고,
+화면이 다시 연결되거나 케이스가 현재 화면 기준으로 재작성된 뒤 재개한다.
 
 행동 계약의 일부는 `specs/005-agent-observability/ui_scenarios.md`가 고정한다
 (UI-012 연결 상태 표시, UI-014 중복·역순 드롭, UI-015 410 resync, UI-019 접근성).
@@ -173,13 +182,15 @@ Playwright/Cypress 등 브라우저 자동화 러너와 e2e 테스트 코드는 
   미확인으로 표시하며 실측 Run을 생성하지 않는다. 서버 확인자·시각을 임의 편집하지 못하고
   수동 상태를 실시간 관측으로 표현하지 않는다. 머신 OS와 조회기기 구분·모바일 타 앱 관측 미주장.
   (백엔드 계약은 IT-019 통합 테스트로 검증됨 — `test_manual_agents_lifecycle`)
-  v1.0.3 비고: 수동 에이전트 등록 **화면은 여전히 미구현** — `manual-agents` API만 존재한다(18 §8).
+  현재 비고: 실행 분석 상단에는 간단한 수동 에이전트 생성 폼이 있으나 machine/model만 입력하고
+  client/provider/surface는 `codex`/`openai`/`cli`로 고정된다. 생성 결과는 서버가 등록하며 화면이 목록을
+  자동 재조회하지 않고, PATCH 수정 화면·ChatGPT/Gemini 웹 선택·서버 확인자/시각 편집 UI는 없다(18 §3.10, §8).
 
 ## 3. 실행 기록 계약
 
 실행일·구현 commit·환경·fixture 버전·실행자·실제 결과·증거 경로·결함 ID는 아직 없다.
 미실행을 통과로 집계하지 않으며 blocked는 차단 원인과 재개 조건을 별도 기록한다.
 분석 모델 응답은 결정적 정책 검증의 대체 증거가 아니다.
-vitest `model.test.ts` 통과(346건)는 순수 로직 검증이며 본 문서의 UI-001~020 판정과 무관하다.
+vitest 통과(**591건, 63 파일**)는 순수 로직·정적 렌더링 검증이며 본 문서의 UI-001~020 브라우저 판정과 무관하다.
 재개 조건: 브라우저 자동화 runner 선정(후보: Playwright)·테스트 배치·
 모형 API/스트림 서버 구성 — 14 문서 §1 참조.

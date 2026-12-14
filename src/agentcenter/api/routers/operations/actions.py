@@ -50,7 +50,7 @@ from ....services.operations import (
     retry_operation,
 )
 from ....services.recovery import RecoveryError, execute_rollback, prepare_rollback
-from ...deps import principal_id, require_machine_owner_or_operator, require_org
+from ...deps import principal_id, require_machine_in_org_scope, require_org
 from .common import (
     _approval_error,
     _begin_guard,
@@ -64,19 +64,20 @@ from .common import (
 )
 
 
-def _existing_operation_owner_guard(
+def _existing_operation_scope_guard(
     request: Request, ctx: Any, store: Any, scope: Any, operation_id: str
 ) -> JSONResponse | None:
-    """기존 operation의 현재 target machine 소유권 검사.
+    """기존 operation의 현재 target machine 조직 스코프 검사.
 
     대상이 없거나 operation이 조직에 없으면 여기서 판단하지 않고 기존 서비스의
     not_found/invalid_state 의미를 유지한다. rollback 원본 target도 포함해
-    viewer가 다른 사람 머신의 쓰기 결과를 복원 명령으로 바꾸지 못하게 한다."""
+    스코프 밖 머신의 쓰기 결과를 복원 명령으로 바꾸지 못하게 한다."""
+
     operation = store.get_change_operation(operation_id)
     if operation is None or str(operation.get("organization_id") or "") != scope.org_id:
         return None
     machine_ids = operation_covered_machine_ids(store, scope.org_id, operation_id)
-    return require_machine_owner_or_operator(
+    return require_machine_in_org_scope(
         request,
         ctx,
         store,
@@ -230,7 +231,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         if denied is not None:
             return denied
         assert scope is not None
-        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        denied = _existing_operation_scope_guard(request, ctx, store, scope, operation_id)
         if denied is not None:
             return denied
         body = await request.body()
@@ -325,7 +326,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         if denied is not None:
             return denied
         assert scope is not None
-        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        denied = _existing_operation_scope_guard(request, ctx, store, scope, operation_id)
         if denied is not None:
             return denied
         body = await request.body()
@@ -385,7 +386,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         if denied is not None:
             return denied
         assert scope is not None
-        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        denied = _existing_operation_scope_guard(request, ctx, store, scope, operation_id)
         if denied is not None:
             return denied
         body = await request.body()
@@ -529,7 +530,7 @@ def register(app: FastAPI, ctx: Any) -> None:
         if denied is not None:
             return denied
         assert scope is not None
-        denied = _existing_operation_owner_guard(request, ctx, store, scope, operation_id)
+        denied = _existing_operation_scope_guard(request, ctx, store, scope, operation_id)
         if denied is not None:
             return denied
         body = await request.body()

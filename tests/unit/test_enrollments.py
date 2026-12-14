@@ -114,7 +114,7 @@ def test_enroll_unbound_token_ignores_client_org_claim(store: Store) -> None:
 
 
 def test_enroll_fingerprint_scoped_to_org(store: Store) -> None:
-    """fingerprint 교체는 조직 내부에서만 — 타 조직 같은 fp/hostname은 건드리지 않는다."""
+    """user principal/operator 증거가 없으면 타 조직 같은 fp/hostname은 건드리지 않는다."""
     org1 = _org(store, "Org1")
     org2 = _org(store, "Org2")
     t1, _ = connector_svc.issue_enrollment(store, org1["id"], None)
@@ -520,7 +520,9 @@ def test_api_unbound_enrollment_full_flow(api_env) -> None:
             "organization_id",
             "credential",
             "recovery_epoch",
+            "cross_org_match_count",
         }
+        assert enrolled["cross_org_match_count"] == 0
         assert enrolled["organization_id"] == str(org["id"])
         machine = store.get_machine(str(enrolled["machine_id"]))
         assert machine is not None
@@ -725,6 +727,36 @@ def test_install_key_revoked_and_expired_rejected(store: Store) -> None:
     assert connector_svc.enroll_with_token(store, key2, machine={"name": "x", "os": "y"}) is None
 
 
+def test_install_key_revocation_cascades_derived_connector_credentials(store: Store) -> None:
+    """키 폐기는 그 키로 발급된 활성 credential을 함께 회수한다.
+
+    머신 행은 조직의 인벤토리·이력 자산이므로 남기고 credential만 죽인다.
+    다른 경로(일회용 enrollment/직접 생성)의 credential은 회수 대상이 아니다."""
+    org = _org(store)
+    key, key_row = connector_svc.issue_install_key(store, org["id"])
+    enrolled = connector_svc.enroll_with_token(
+        store, key, machine={"name": "edge-revoke", "os": "linux"}
+    )
+    assert enrolled is not None
+    connector, credential = enrolled
+    machine_id = str(connector["machine_id"])
+    assert store.get_connector_by_credential(hash_token(credential)) is not None
+
+    unrelated_machine = store.create_machine(str(org["id"]), "manual-pc")
+    unrelated = store.create_connector(
+        str(org["id"]), str(unrelated_machine["id"]), hash_token("manual-credential")
+    )
+
+    revoked = connector_svc.revoke_install_key(store, str(org["id"]), str(key_row["id"]))
+
+    assert revoked is not None
+    assert store.get_connector_by_credential(hash_token(credential)) is None
+    assert store.get_connector(str(connector["id"]))["revoked_at"] is not None
+    assert store.get_machine(machine_id) is not None
+    assert store.get_connector_by_credential(hash_token("manual-credential")) is not None
+    assert store.get_connector(str(unrelated["id"]))["revoked_at"] is None
+
+
 def test_install_key_ttl_validation(store: Store) -> None:
     org = _org(store)
     with pytest.raises(ValueError):
@@ -779,9 +811,19 @@ def test_api_install_key_full_flow(api_env) -> None:
             assert r.status_code == 201, r.text
             assert r.json()["machine_name"] if "machine_name" in r.json() else True
 
-        # 폐기 → enroll 401
+        # 폐기 → enroll 401. 감사에는 연쇄 회수된 connector 수를 남긴다.
         r = c.post(f"/api/v1/install-keys/{issued['install_key_id']}/revoke")
         assert r.status_code == 200
+        audits = [
+            row
+            for row in store.list_audit_logs(str(org["id"]))
+            if row["action"] == "install_key_revoked"
+        ]
+        assert len(audits) == 1
+        details = audits[0]["redacted_details"]
+        if isinstance(details, str):
+            details = json.loads(details)
+        assert details["cascaded_connectors"] == 2
         r = c.post(
             "/api/v1/connectors/enroll",
             json={

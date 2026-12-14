@@ -17,11 +17,10 @@ Gemini, Devin, and OpenCode across multiple machines.
 > Token usage dashboard in the control center.
 
 - Backend: FastAPI with SQLite/PostgreSQL (`src/agentcenter`)
-- Frontend: React SPA with 12 views (`web`)
+- Frontend: React SPA with 9 views (`web`)
 - Collector: single Rust binary for macOS, Windows, and Linux (`v2/collector`)
-- Legacy Python collectors: `connector/` (per-platform logs and sessions, migrating to Rust)
 
-The current design and verification status live in [`docs/v1.0.4/`](docs/v1.0.4/README.md).
+The current design and verification status live in [`docs/v1.0.5/`](docs/v1.0.5/README.md).
 
 ## Features
 
@@ -33,14 +32,13 @@ The current design and verification status live in [`docs/v1.0.4/`](docs/v1.0.4/
 | Usage | Token and cost totals per LLM model, usage share, 30-day summary, provider account state |
 | Audit and operations | Access, auth, and admin audit logs; backup and restore; release and recovery epochs |
 | Multi-tenancy | Organization isolation, roles ordered `viewer < approver < operator`, idempotency-key based writes |
-| Collector install | One-click installer in the web UI (operator-only, embedded org install key), SHA-256 verification, launchd/systemd/Task Scheduler registration. Manual enrollment uses device-code approval |
+| Collector install | One-click installer in the web UI (any org member); the script starts device-code enrollment and registration finishes after approval in the control center. SHA-256 verification, launchd/systemd/Windows Startup folder registration. Unattended manual rollout can use an enrollment token or org install key |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   C[Rust collector<br/>macOS · Windows · Linux] -->|events · usage · config| API[FastAPI]
-  P[Python collector] -->|events| API
   W[React SPA /app] -->|/api/v1| API
   API --> DB[(SQLite / PostgreSQL)]
   API --> WK[worker: analysis · radar]
@@ -52,9 +50,8 @@ flowchart LR
 | `src/agentcenter/services/` | Observability, skills, approvals, conflicts, usage, installer services |
 | `src/agentcenter/store/` | Shared SQLite/PostgreSQL store and migrations |
 | `src/agentcenter/workers/` | Radar, analysis, and background jobs |
-| `web/src/` | React SPA: dashboard, runs, sessions, monitor, device, operations, audit, infra, skills, radar, usage |
+| `web/src/` | React SPA: dashboard, sessions/runs, runtime, monitor, infra/device approval, audit, skills, radar, usage |
 | `v2/collector/` | Rust workspace: collector binary and `ac-*` crates |
-| `connector/` | Legacy Python collectors and platform adapters |
 | `deploy/`, `scripts/` | Docker Compose, deployment, backup, and restore |
 | `tests/`, `web/**/*.test.ts(x)` | pytest, vitest, and Rust inline tests |
 
@@ -81,9 +78,11 @@ uv run uvicorn agentcenter.api.app:app --host 0.0.0.0 --port 8000
 
 ## Install the collector
 
-Use the install button in the web header or call the installer API directly (operator
-role required). The script embeds a dedicated org install key (1-year TTL); running it
-enrolls the machine into the organization immediately — keep the script private.
+Use the install button in the web header or call the installer API directly (any org
+member role). The script does not embed an org install key. When it runs, the collector
+prints an approval URL and a `user code`, then waits for approval. Enter the same code in
+the control center's device approval screen to finish enrollment. The code is valid for
+10 minutes.
 
 ```bash
 curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
@@ -95,7 +94,9 @@ curl -fsS -X POST http://localhost:8000/api/v1/collector/installer \
 - Supported: macOS universal, Windows x86_64, Linux x86_64/aarch64
 - The installer checks the SHA-256 of the release asset and stops on a mismatch.
 - Remote servers must use HTTPS. HTTP is allowed for loopback development only.
-- It registers a logon service with macOS launchd, Linux systemd (user), or Windows Task Scheduler.
+- It registers a logon service with macOS launchd, Linux systemd (user), or the Windows Startup folder.
+- The script writes or updates the server `base_url` in the collector's `collector.toml`. Without it, a collector started as a login service cannot connect to the server.
+- For unattended rollout without interactive approval, use a separately issued enrollment token or org install key with `enroll --token`.
 
 ## Verification
 
@@ -117,7 +118,7 @@ uv run mypy src
   then an automatic build and deploy. The public URL is
   `https://agentcenter.tail9fdb3c.ts.net`.
 - Self-hosting: `deploy/compose.yml` (api, worker, postgres, migration, proxy) and
-  `scripts/deploy.sh`. See the [deployment guide](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md).
+  `scripts/deploy.sh`. See the [deployment guide](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md).
 - Collector release tags and asset hashes are pinned in
   `src/agentcenter/services/installer.py`. Every new release must update both
   `_PINNED_RELEASE` and `_ASSET_SHA256`, or the installer is not issued.
@@ -136,11 +137,11 @@ uv run mypy src
 
 ## Documentation
 
-- [v1.0.4 development docs](docs/v1.0.4/README.md): as-built structure, API, DB, tests, deployment
-- [API design](docs/v1.0.4/06_API_설계서_v1.0.4.md)
-- [Deployment and installation guide](docs/v1.0.4/16_배포_설치_가이드_v1.0.4.md)
-- [Operations and security guide](docs/v1.0.4/17_운영_보안_가이드_v1.0.4.md)
-- [Screen design](docs/v1.0.4/18_화면설계서_v1.0.4.md)
+- [v1.0.5 development docs](docs/v1.0.5/README.md): as-built structure, API, DB, tests, deployment
+- [API design](docs/v1.0.5/06_API_설계서_v1.0.5.md)
+- [Deployment and installation guide](docs/v1.0.5/16_배포_설치_가이드_v1.0.5.md)
+- [Operations and security guide](docs/v1.0.5/17_운영_보안_가이드_v1.0.5.md)
+- [Screen design](docs/v1.0.5/18_화면설계서_v1.0.5.md)
 
 Unverified items are listed separately from implemented features. Windows and Linux
 collector E2E on real hardware, full browser UI automation, and write capability against
