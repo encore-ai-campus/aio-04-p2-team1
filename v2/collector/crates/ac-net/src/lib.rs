@@ -335,6 +335,7 @@ impl ApiClient {
         machine_os: &str,
         fingerprint: Option<&str>,
         ca_file: Option<&str>,
+        install_nonce: Option<&str>,
     ) -> Result<DeviceStartResponse> {
         validate_base(base)?;
         let client = build_http_client(ca_file)?;
@@ -348,6 +349,11 @@ impl ApiClient {
         });
         if let Some(fp) = fingerprint.filter(|s| !s.is_empty()) {
             machine["fingerprint"] = serde_json::json!(fp);
+        }
+        // 설치 스크립트가 심어준 난수 — 서버는 승인 조직을 다운로드 주체의
+        // 조직에 결합해 타 조직 승인 가로채기(H-1)를 막는다.
+        if let Some(nonce) = install_nonce.filter(|s| !s.is_empty()) {
+            machine["install_nonce"] = serde_json::json!(nonce);
         }
         let resp = client
             .post(url)
@@ -830,13 +836,32 @@ mod device_tests {
     #[tokio::test]
     async fn start_parses_response() {
         let base = serve_once(201, sample_start());
-        let start = ApiClient::device_start(&base, "host", "macos", Some("fp"), None)
+        let start = ApiClient::device_start(&base, "host", "macos", Some("fp"), None, None)
             .await
             .unwrap();
         assert_eq!(start.device_code, "abc");
         assert_eq!(start.user_code, "ABCD-EFGH");
         assert_eq!(start.interval, 5);
         assert!(start.verification_uri.ends_with("ABCD-EFGH"));
+    }
+
+    #[tokio::test]
+    async fn start_forwards_install_nonce_when_present() {
+        let (base, rx) = serve_capturing(201, sample_start());
+        ApiClient::device_start(&base, "host", "macos", Some("fp"), None, Some("nonce-1"))
+            .await
+            .unwrap();
+        let body = rx.recv().unwrap();
+        let parsed: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(parsed["machine"]["install_nonce"], "nonce-1");
+
+        let (base, rx) = serve_capturing(201, sample_start());
+        ApiClient::device_start(&base, "host", "macos", Some("fp"), None, None)
+            .await
+            .unwrap();
+        let body = rx.recv().unwrap();
+        let parsed: Value = serde_json::from_str(&body).unwrap();
+        assert!(parsed["machine"].get("install_nonce").is_none());
     }
 
     #[tokio::test]

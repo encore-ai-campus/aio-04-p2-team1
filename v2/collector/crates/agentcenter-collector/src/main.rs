@@ -168,12 +168,16 @@ fn open_approval_page(url: &str) {
 async fn enroll_device(url: &str, name: &str, ca_file: &str) -> Result<()> {
     // 서버가 해시를 저장하므로 응답이 유실돼도 같은 값으로 재시도할 수 있다.
     let credential = ac_net::device_credential();
+    let install_nonce = std::env::var("AGENTCENTER_INSTALL_NONCE")
+        .ok()
+        .filter(|v| !v.trim().is_empty());
     let start = ApiClient::device_start(
         url,
         name,
         std::env::consts::OS,
         ac_platform::machine_fingerprint(),
         Some(ca_file),
+        install_nonce.as_deref(),
     )
     .await?;
     println!("to approve this device, open: {}", start.verification_uri);
