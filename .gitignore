@@ -231,6 +231,8 @@ data/
 !.env.example
 *.pem
 *credential*
+# 수집기 credential 저장 코드는 비밀이 아니라 필수 소스 — 예외로 추적한다.
+!v2/collector/crates/ac-platform/src/credential.rs
 auth.json
 service-account*.json
 
